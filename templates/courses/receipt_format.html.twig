@@ -1,0 +1,146 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Régler la lecture d'une enseigne{% endblock %}
+
+{% macro column(group, position, value, columns) %}
+    <select name="format[{{ group }}][]" aria-label="Colonne {{ position }}" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+        <option value="">—</option>
+        {% for key, label in columns %}
+            <option value="{{ key }}" {{ value == key ? 'selected' }}>{{ label }}</option>
+        {% endfor %}
+    </select>
+{% endmacro %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set input_class = 'mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm' %}
+<div class="space-y-5">
+    <div>
+        <a href="{{ path(receipt.isConfirmed ? 'app_courses_receipt_show' : 'app_courses_receipt_review', {publicId: receipt.publicId}) }}" class="text-sm text-teal-700">← Retour au ticket</a>
+        <h1 class="mt-1 text-2xl font-semibold">Régler la lecture d'une enseigne</h1>
+        <p class="max-w-4xl text-sm text-slate-500">Décrivez comment sont faits les tickets de cette enseigne. Le résultat à droite se met à jour à chaque changement, sur le texte de ce ticket. Une fois enregistré, votre format passe devant la lecture intégrée pour tous les tickets où figure le texte de reconnaissance ; si vous le supprimez, la lecture intégrée revient.</p>
+    </div>
+
+    {% if formats|length %}
+        <div class="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+            <h2 class="text-base font-semibold">Vos formats</h2>
+            <ul class="mt-2 divide-y divide-slate-100">
+                {% for item in formats %}
+                    <li class="flex flex-wrap items-center justify-between gap-3 py-2">
+                        <span><span class="font-medium">{{ item.name }}</span> <span class="text-slate-500">reconnu au texte « {{ item.detectText }} »</span>{% if format and format.publicId == item.publicId %} <span class="ml-1 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-800">en cours de réglage</span>{% endif %}</span>
+                        <span class="flex items-center gap-2">
+                            <a href="{{ path('app_courses_receipt_format', {publicId: receipt.publicId, format: item.publicId}) }}" class="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium hover:bg-slate-50">Régler avec ce ticket</a>
+                            <form method="post" action="{{ path('app_courses_format_delete', {publicId: item.publicId}) }}" data-controller="confirm" data-confirm-title-value="Supprimer ce format ?" data-confirm-text-value="La lecture intégrée reprendra pour cette enseigne." data-confirm-confirm-text-value="Supprimer" data-action="confirm#submit">
+                                <input type="hidden" name="_token" value="{{ csrf_token('courses_format_delete_' ~ item.publicId) }}">
+                                <input type="hidden" name="receipt" value="{{ receipt.publicId }}">
+                                <button class="rounded-md px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50">Supprimer</button>
+                            </form>
+                        </span>
+                    </li>
+                {% endfor %}
+            </ul>
+            {% if format %}<a href="{{ path('app_courses_receipt_format', {publicId: receipt.publicId, format: 'new'}) }}" class="mt-2 inline-block text-xs font-medium text-teal-700">+ Créer un autre format avec ce ticket</a>{% endif %}
+        </div>
+    {% endif %}
+
+    <form method="post" data-controller="course-receipt-format" data-course-receipt-format-url-value="{{ path('app_courses_receipt_format_preview', {publicId: receipt.publicId}) }}" data-action="input->course-receipt-format#changed change->course-receipt-format#changed" class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+        <input type="hidden" name="_token" value="{{ csrf_token('courses_format_' ~ receipt.publicId) }}">
+        <input type="hidden" name="formatId" value="{{ format ? format.publicId : 'new' }}">
+
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <h2 class="border-b border-slate-200 px-4 py-3 text-base font-semibold">Texte lu sur ce ticket</h2>
+            <ol class="max-h-[70vh] overflow-auto px-2 py-2 font-mono text-xs leading-5" data-course-receipt-format-target="text">
+                {% for line in textLines %}
+                    <li class="flex gap-2 rounded px-2" data-line="{{ loop.index }}"><span class="w-7 shrink-0 select-none text-right text-slate-400">{{ loop.index }}</span><span class="whitespace-pre-wrap break-all">{{ line }}</span></li>
+                {% endfor %}
+            </ol>
+            <p class="border-t border-slate-200 px-4 py-2 text-xs text-slate-500"><span class="rounded bg-amber-100 px-1 text-amber-900">Fond orange</span> : ligne de la zone des articles restée sans emploi.</p>
+        </section>
+
+        <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-4 text-sm">
+            <h2 class="text-base font-semibold">Description de la forme</h2>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                    <label class="text-xs text-slate-500" for="format-name">Nom du format (l'enseigne)</label>
+                    <input id="format-name" name="format[name]" value="{{ input.name }}" required maxlength="120" class="{{ input_class }}">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-500" for="format-country">Pays</label>
+                    <select id="format-country" name="format[country]" class="{{ input_class }}">
+                        {% for code, label in {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'} %}
+                            <option value="{{ code }}" {{ input.country == code ? 'selected' }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div>
+                <label class="text-xs text-slate-500" for="format-detect">Texte qui figure sur tous les tickets de cette enseigne</label>
+                <input id="format-detect" name="format[detectText]" value="{{ input.detectText }}" required minlength="3" maxlength="120" placeholder="Par exemple : E.LECLERC" class="{{ input_class }}">
+                <p class="mt-1 text-xs" data-course-receipt-format-target="recognised"></p>
+            </div>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                    <label class="text-xs text-slate-500" for="format-start">Les articles commencent après la ligne qui contient</label>
+                    <input id="format-start" name="format[start]" value="{{ input.start }}" maxlength="80" placeholder="Vide : dès le début" class="{{ input_class }}">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-500" for="format-end">Ils finissent à la ligne qui contient</label>
+                    <input id="format-end" name="format[end]" value="{{ input.end }}" maxlength="80" class="{{ input_class }}">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-500" for="format-total">Le total à payer est sur la ligne qui contient</label>
+                    <input id="format-total" name="format[totalWord]" value="{{ input.totalWord }}" maxlength="80" class="{{ input_class }}">
+                </div>
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Où est le libellé de l'article ?</p>
+                <div class="mt-1 space-y-1">
+                    {% for key, label in labels %}
+                        <label class="flex items-center gap-2"><input type="radio" name="format[label]" value="{{ key }}" {{ input.label == key ? 'checked' }}> {{ label }}</label>
+                    {% endfor %}
+                </div>
+                <label class="mt-2 flex items-start gap-2"><input type="checkbox" name="format[wrap]" value="1" {{ input.wrap ? 'checked' }} class="mt-1"> <span>Le libellé peut s'étaler sur plusieurs lignes avant les montants <span class="text-slate-500">(libellé sur la ligne des montants seulement)</span></span></label>
+            </div>
+            <div>
+                <p class="text-xs text-slate-500">Colonnes d'une ligne d'article, de gauche à droite. Laissez « — » pour une colonne absente.</p>
+                <p class="mt-2 text-xs font-semibold text-slate-600">Avant le libellé</p>
+                <div class="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {% for position in 0..3 %}{{ _self.column('before', position + 1, input.before[position] ?? '', columns) }}{% endfor %}
+                </div>
+                <p class="mt-3 text-xs font-semibold text-slate-600">Après le libellé</p>
+                <div class="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {% for position in 0..7 %}{{ _self.column('after', position + 1, input.after[position] ?? '', columns) }}{% endfor %}
+                </div>
+            </div>
+            <div>
+                <label class="text-xs text-slate-500" for="format-detail">Ligne de détail « quantité x prix » à part</label>
+                <select id="format-detail" name="format[detail]" class="{{ input_class }}">
+                    {% for key, label in details %}
+                        <option value="{{ key }}" {{ input.detail == key ? 'selected' }}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <p class="mt-1 text-xs text-slate-500">Une ligne « libellé −montant » est toujours lue comme la remise de l'article du dessus.</p>
+            </div>
+            <button class="w-full rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800">Enregistrer ce format et relire le ticket</button>
+        </section>
+
+        <section class="rounded-lg border border-slate-200 bg-white text-sm">
+            <h2 class="border-b border-slate-200 px-4 py-3 text-base font-semibold">Résultat sur ce ticket</h2>
+            <dl class="grid grid-cols-3 gap-3 border-b border-slate-200 px-4 py-3">
+                <div><dt class="text-xs text-slate-500">Total à payer lu</dt><dd class="font-semibold tabular-nums" data-course-receipt-format-target="total">—</dd></div>
+                <div><dt class="text-xs text-slate-500">Somme des lignes lues</dt><dd class="font-semibold tabular-nums" data-course-receipt-format-target="sum">—</dd></div>
+                <div><dt class="text-xs text-slate-500">Écart</dt><dd class="font-semibold tabular-nums" data-course-receipt-format-target="gap">—</dd></div>
+            </dl>
+            <p class="border-b border-slate-200 px-4 py-2 text-xs text-slate-500" data-course-receipt-format-target="meta"></p>
+            <div class="max-h-[60vh] overflow-auto">
+                <table class="min-w-full divide-y divide-slate-200">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-3 py-2">Libellé</th><th class="px-3 py-2 text-right">Quantité</th><th class="px-3 py-2 text-right">Prix unité</th><th class="px-3 py-2 text-right">Remise</th><th class="px-3 py-2 text-right">Montant</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100" data-course-receipt-format-target="rows"></tbody>
+                </table>
+            </div>
+        </section>
+    </form>
+</div>
+{% endblock %}

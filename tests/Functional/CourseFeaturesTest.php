@@ -1,0 +1,214 @@
+<?php
+
+namespace App\Tests\Functional;
+
+use App\Entity\BankAccount;
+use App\Entity\BankCategory;
+use App\Entity\CourseAiUsage;
+use App\Entity\CourseCategory;
+use App\Entity\CourseOffer;
+use App\Entity\CourseProduct;
+use App\Entity\CourseReceipt;
+use App\Entity\CourseReceiptFormat;
+use App\Entity\CourseReceiptLine;
+use App\Entity\CourseSettings;
+use App\Entity\CourseShoppingList;
+use App\Entity\CourseStore;
+use App\Entity\User;
+use App\Repository\CourseReceiptRepository;
+use App\Service\BankEncryptionService;
+use App\Tests\Support\FakeReceiptAiClient;
+use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
+use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+
+/**
+ * Ecrans de la partie Courses ajoutes en novembre 2026: reglage d'un format de ticket depuis un
+ * ticket importe, relecture par Claude a la demande (service remplace par une reponse connue),
+ * reglages, offres, liste de courses avec article libre.
+ */
+final class CourseFeaturesTest extends WebTestCase
+{
+    private KernelBrowser $client;
+    private EntityManagerInterface $entityManager;
+    private BankEncryptionService $encryption;
+
+    protected function setUp(): void
+    {
+        FakeReceiptAiClient::$response = null;
+        FakeReceiptAiClient::$calls = [];
+        $this->client = static::createClient();
+        $this->entityManager = static::getContainer()->get(EntityManagerInterface::class);
+        $this->encryption = static::getContainer()->get(BankEncryptionService::class);
+        $metadata = $this->entityManager->getMetadataFactory()->getAllMetadata();
+        $schemaTool = new SchemaTool($this->entityManager);
+        $schemaTool->dropSchema($metadata);
+        $schemaTool->createSchema($metadata);
+    }
+
+    public function testAFormatIsSetFromAnImportedReceiptThenServesAndCanBeDeleted(): void
+    {
+        $user = $this->user('format');
+        $text = "MARCHE EXEMPLE\n99000 EXEMPLEVILLE\nArticle PU Qte Montant\nPommes golden 2,10 2 4,20 A\nRemise fidélité -0,50\nPain complet 1,80 1 1,80 A\nTOTAL A REGLER 5,50\nCarte 5,50\n12/10/2026 09:12";
+        $receipt = (new CourseReceipt())->setUser($user)->setSourceFormat(CourseReceipt::SOURCE_PHOTO)->setStatus(CourseReceipt::STATUS_PENDING_REVIEW)->setPurchaseDate(null)
+            ->setEncryptedOcrRawText($this->encryption->encrypt($text));
+        $this->entityManager->persist($receipt);
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $url = '/courses/receipts/' . $receipt->getPublicId();
+
+        // L'ecran de relecture propose le reglage; l'ecran de reglage montre le texte lu, numerote.
+        $crawler = $this->client->request('GET', $url . '/review');
+        self::assertCount(1, $crawler->filter('a[href="' . $url . '/format"]'));
+        $crawler = $this->client->request('GET', $url . '/format');
+        self::assertResponseIsSuccessful();
+        self::assertSame('Pommes golden 2,10 2 4,20 A', trim($crawler->filter('[data-line="4"] span')->last()->text()));
+        $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
+        $format = ['name' => 'Marché Exemple', 'detectText' => 'MARCHE EXEMPLE', 'country' => 'FR', 'start' => 'Article', 'end' => 'TOTAL', 'totalWord' => 'A REGLER', 'label' => 'same', 'before' => ['', ''], 'after' => ['unit', 'qty', 'total', 'skip?', ''], 'detail' => 'none'];
+
+        // Apercu en direct: rien n'est enregistre.
+        $this->client->request('POST', $url . '/format/preview', ['_token' => $token, 'format' => $format]);
+        $preview = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertSame([true, 5.5, 5.5, true, 2], [$preview['recognised'], $preview['total'], $preview['sum'], $preview['balanced'], count($preview['lines'])]);
+        self::assertSame(['Pommes golden', 2, 0.5], [$preview['lines'][0]['label'], $preview['lines'][0]['quantity'], $preview['lines'][0]['discount']]);
+        self::assertCount(0, $this->entityManager->getRepository(CourseReceiptFormat::class)->findAll());
+
+        // Un format sans colonne "montant" est refuse.
+        $crawler = $this->client->request('POST', $url . '/format', ['_token' => $token, 'formatId' => 'new', 'format' => ['after' => ['unit']] + $format]);
+        self::assertStringContainsString('Montant de la ligne', (string) $crawler->filter('#flash-messages')->attr('data-flashes'));
+
+        $this->client->request('POST', $url . '/format', ['_token' => $token, 'formatId' => 'new', 'format' => $format]);
+        self::assertResponseRedirects($url . '/review');
+        $this->entityManager->clear();
+        $saved = $this->entityManager->getRepository(CourseReceiptFormat::class)->findAll();
+        self::assertCount(1, $saved);
+        $reread = static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $receipt->getPublicId());
+        // Le ticket a ete relu avec le format: deux lignes, la remise sur la premiere, le total et la date.
+        self::assertSame(['custom:' . $saved[0]->getPublicId(), 2, 5.5, '2026-10-12', 'Marché Exemple'], [$reread->getReadingFormat(), $reread->getLines()->count(), $reread->getDetectedTotal(), $reread->getPurchaseDate()?->format('Y-m-d'), $reread->getStoreChainGuess()]);
+        self::assertSame(0.5, $reread->getLines()->first()->getDiscountAmount());
+
+        // Suppression: la lecture integree reprend, le ticket est relu sans le format.
+        $crawler = $this->client->request('GET', $url . '/format');
+        $this->client->request('POST', '/courses/formats/' . $saved[0]->getPublicId() . '/delete', ['_token' => (string) $crawler->filter('form[action$="/delete"] input[name="_token"]')->attr('value'), 'receipt' => $receipt->getPublicId()]);
+        self::assertResponseRedirects($url . '/review');
+        $this->entityManager->clear();
+        self::assertSame('generic', static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $receipt->getPublicId())->getReadingFormat());
+    }
+
+    public function testClaudeRereadsOnDemandReplacesTheLinesAndIsCounted(): void
+    {
+        $user = $this->user('claude');
+        $receipt = (new CourseReceipt())->setUser($user)->setSourceFormat(CourseReceipt::SOURCE_PHOTO)->setStatus(CourseReceipt::STATUS_PENDING_REVIEW)->setPurchaseDate(null)
+            ->setEncryptedOcrRawText($this->encryption->encrypt("AUCHAN\nVous avez été accueilli par PRENOM\n#CAROLA BLEUE EAU M.. 2,15\nTotal 2,75 €"));
+        $this->entityManager->persist($receipt);
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $url = '/courses/receipts/' . $receipt->getPublicId();
+
+        // Sans cle: pas de bouton.
+        $crawler = $this->client->request('GET', $url . '/review');
+        self::assertCount(0, $crawler->filter('form[action="' . $url . '/ai-read"]'));
+
+        FakeReceiptAiClient::$response = [
+            'store_name' => 'Auchan Exempleville', 'chain' => 'Auchan', 'country' => 'FR', 'purchase_date' => '2026-11-07', 'total_to_pay' => 2.75,
+            'lines' => [['label' => 'CAROLA BLEUE EAU M', 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 2.75, 'line_total' => 2.75, 'discount' => 0, 'barcode' => null]],
+            'payments' => [['label' => 'CARTE BANCAIRE', 'kind' => 'card', 'amount' => 2.75]],
+            'notes' => '',
+        ];
+        $crawler = $this->client->request('GET', $url . '/review');
+        $form = $crawler->filter('form[action="' . $url . '/ai-read"]');
+        self::assertCount(1, $form);
+        $this->client->request('POST', $url . '/ai-read', ['_token' => (string) $form->filter('input[name="_token"]')->attr('value')]);
+        self::assertResponseRedirects($url . '/review');
+        $crawler = $this->client->followRedirect();
+
+        self::assertStringContainsString('Lignes lues par Claude Opus 5.5', $crawler->filter('main')->text());
+        self::assertSame('2.75', $crawler->filter('[data-review-row] [data-review-amount]')->attr('value'));
+        self::assertSame(['2.75', '2026-11-07'], [$crawler->filter('#review-total')->attr('value'), $crawler->filter('#review-purchase-date')->attr('value')]);
+        // Ce qui est parti: le texte sans le nom du caissier, et aucune image (le ticket n'a pas de fichier).
+        self::assertCount(1, FakeReceiptAiClient::$calls);
+        self::assertStringNotContainsString('PRENOM', FakeReceiptAiClient::$calls[0]['instruction']);
+        self::assertSame(0, FakeReceiptAiClient::$calls[0]['images']);
+
+        $this->entityManager->clear();
+        $usages = $this->entityManager->getRepository(CourseAiUsage::class)->findAll();
+        self::assertCount(1, $usages);
+        self::assertSame([CourseAiUsage::TRIGGER_MANUAL, CourseAiUsage::STATUS_OK, true, 5000, 1000, 0.04], [$usages[0]->getTrigger(), $usages[0]->getStatus(), $usages[0]->isAdopted(), $usages[0]->getInputTokens(), $usages[0]->getOutputTokens(), $usages[0]->getEstimatedCost()]);
+
+        // Les reglages montrent le compteur et s'enregistrent.
+        $crawler = $this->client->request('GET', '/courses/settings');
+        self::assertResponseIsSuccessful();
+        self::assertSame(['1', '0 sur 50', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl dd')->each(static fn ($node): string => trim($node->text())));
+        $this->client->request('POST', '/courses/settings', ['_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'), 'aiModel' => 'claude-haiku-5-5', 'aiMonthlyCap' => '5', 'priceMaxAgeDays' => '90']);
+        self::assertResponseRedirects('/courses/settings');
+        $this->entityManager->clear();
+        $settings = $this->entityManager->getRepository(CourseSettings::class)->findAll()[0];
+        self::assertSame([false, 'claude-haiku-5-5', 5, 90], [$settings->isAiAutoEnabled(), $settings->getAiModel(), $settings->getAiMonthlyCap(), $settings->getPriceMaxAgeDays()]);
+    }
+
+    public function testAnOfferIsEnteredAndAShoppingListTakesItWithAFreeItem(): void
+    {
+        $user = $this->user('offers');
+        $bank = (new BankCategory())->setUser($user)->setName('Alimentation')->setType(BankCategory::TYPE_EXPENSE);
+        $this->entityManager->persist($bank);
+        $category = (new CourseCategory())->setUser($user)->setName('Cremerie')->setParentCategory($bank)->setColor('#0891b2')->setIcon('cheese');
+        $store = (new CourseStore())->setUser($user)->setEncryptedName($this->encryption->encrypt('Super U Exempleville') ?? '');
+        $milk = (new CourseProduct())->setUser($user)->setEncryptedName($this->encryption->encrypt('Lait') ?? '')->setCategory($category);
+        $receipt = (new CourseReceipt())->setUser($user)->setStore($store)->setPurchaseDate(new \DateTime('-10 days'))->setTotalAmount(0.98)->markConfirmed();
+        $receipt->addLine((new CourseReceiptLine())->setUser($user)->setEncryptedRawLabel($this->encryption->encrypt('LAIT UHT 1L') ?? '')->setProduct($milk)->setCategory($category)->setQuantity(1)->setUnitPrice(0.98)->setLineTotal(0.98));
+        $list = (new CourseShoppingList())->setUser($user)->setName('Semaine 49');
+        foreach ([$category, $store, $milk, $receipt, $list] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+
+        $crawler = $this->client->request('GET', '/courses/offers');
+        self::assertResponseIsSuccessful();
+        $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
+        $offer = ['_token' => $token, 'product' => $milk->getPublicId(), 'store' => $store->getPublicId(), 'unitPrice' => '0,79', 'unit' => 'piece', 'startsOn' => (new \DateTime('-1 day'))->format('Y-m-d'), 'endsOn' => (new \DateTime('-2 days'))->format('Y-m-d'), 'note' => 'avec la carte'];
+        // Une fin avant le debut est refusee.
+        $crawler = $this->client->request('POST', '/courses/offers', $offer);
+        self::assertStringContainsString('la fin après le début', (string) json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true)['error'][0]);
+        $this->client->request('POST', '/courses/offers', ['endsOn' => (new \DateTime('+5 days'))->format('Y-m-d')] + $offer);
+        self::assertResponseRedirects('/courses/offers');
+        self::assertCount(1, $this->entityManager->getRepository(CourseOffer::class)->findAll());
+
+        // Liste de courses: 3 laits et un article libre.
+        $listUrl = '/courses/shopping-lists/' . $list->getPublicId();
+        $crawler = $this->client->request('GET', $listUrl);
+        $form = $crawler->filter('form[action="' . $listUrl . '/items"]')->form();
+        $this->client->submit($form, ['course_shopping_list_item[product]' => '0', 'course_shopping_list_item[desiredQuantity]' => '3', 'course_shopping_list_item[unit]' => 'piece']);
+        $crawler = $this->client->request('GET', $listUrl);
+        $form = $crawler->filter('form[action="' . $listUrl . '/items"]')->form();
+        $this->client->submit($form, ['course_shopping_list_item[product]' => '', 'course_shopping_list_item[label]' => 'Piles LR6', 'course_shopping_list_item[desiredQuantity]' => '1', 'course_shopping_list_item[unit]' => 'piece']);
+        $crawler = $this->client->request('GET', $listUrl);
+        self::assertResponseIsSuccessful();
+        $text = $crawler->filter('main')->text();
+        self::assertStringContainsString('Piles LR6', $text);
+        // L'offre a 0,79 remplace le prix du ticket (0,98): 3 x 0,79 = 2,37.
+        self::assertStringContainsString('2,37 €', $text);
+        self::assertStringContainsString('offre saisie valable jusqu', $text);
+        self::assertStringContainsString('Non chiffrés (article libre, ou aucun prix comparable connu) : Piles LR6', $text);
+
+        // La vue d'ensemble des prix et la page du produit s'affichent.
+        $this->client->request('GET', '/courses/analytics');
+        self::assertResponseIsSuccessful();
+        $crawler = $this->client->request('GET', '/courses/analytics?product=' . $milk->getPublicId());
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('offre saisie, valable jusqu', $crawler->filter('main')->text());
+        self::assertStringContainsString('0,98 € / l', $crawler->filter('main')->text());
+    }
+
+    private function user(string $username): User
+    {
+        $user = (new User())->setUsername($username)->setPassword('test-password')->setEmail($username . '@example.test')->setEmailVerified(true);
+        $account = (new BankAccount())->setUser($user)->setEncryptedName($this->encryption->encrypt('Compte courant') ?? '')->setType(BankAccount::TYPE_CURRENT);
+        $this->entityManager->persist($user);
+        $this->entityManager->persist($account);
+        $this->entityManager->flush();
+
+        return $user;
+    }
+}

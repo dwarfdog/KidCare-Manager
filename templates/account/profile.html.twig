@@ -10,6 +10,7 @@
     </div>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="space-y-5">
         <section class="rounded-lg border border-slate-200 bg-white p-5">
             <div class="flex items-start justify-between gap-4">
                 <div>
@@ -25,7 +26,7 @@
                 {% if app.user.emailVerified %}
                     <span class="rounded-full bg-teal-100 px-2.5 py-1 text-xs font-medium text-teal-800">Valide</span>
                 {% elseif emailRequired %}
-                    <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">A valider</span>
+                    <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">À valider</span>
                 {% endif %}
             </div>
 
@@ -44,20 +45,51 @@
                     </div>
                 </div>
                 <div class="flex justify-end">
-                    <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">Enregistrer</button>
+                    <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
                 </div>
             {{ form_end(profileForm) }}
         </section>
 
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">Région</h2>
+            <p class="mt-1 text-sm text-slate-500">Sert à afficher les jours fériés et les vacances scolaires dans le planning des gardes.</p>
+            {% set calendar = school_calendar_status(app.user.schoolZone) %}
+            <form method="post" action="{{ path('app_account_region') }}" class="mt-4 space-y-4">
+                <input type="hidden" name="_token" value="{{ csrf_token('account_region') }}">
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label class="text-sm font-medium text-slate-700">Zone scolaire
+                        <select name="school_zone" class="mt-2 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                            <option value="">Non réglée (pas de vacances affichées)</option>
+                            {% for zone, academies in {A: 'Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers', B: 'Aix-Marseille, Amiens, Lille, Nancy-Metz, Nantes, Nice, Normandie, Orléans-Tours, Reims, Rennes, Strasbourg', C: 'Créteil, Montpellier, Paris, Toulouse, Versailles'} %}
+                                <option value="{{ zone }}" {{ app.user.schoolZone == zone ? 'selected' : '' }}>Zone {{ zone }} ({{ academies }})</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="flex items-start gap-2 self-end pb-2 text-sm text-slate-700"><input type="checkbox" name="alsace_moselle" value="1" {{ app.user.alsaceMoselle ? 'checked' : '' }} class="mt-0.5 rounded border-slate-300"><span><span class="font-medium">Alsace-Moselle.</span> Le Vendredi saint et le 26 décembre sont fériés.</span></label>
+                </div>
+                <p class="text-xs text-slate-500">
+                    {% if app.user.schoolZone and calendar.fetched %}Calendrier scolaire officiel copié le {{ calendar.fetched|date('d/m/Y') }}, connu jusqu'au {{ calendar.until|date('d/m/Y') }}. Il se met à jour tout seul, une fois par mois.
+                    {% elseif app.user.schoolZone %}Le calendrier scolaire n'a pas encore été téléchargé.
+                    {% else %}Les jours fériés sont calculés sur place. Les vacances viennent du calendrier public de l'Éducation nationale : seule la zone est transmise.{% endif %}
+                </p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    {% if app.user.schoolZone %}<button name="refresh" value="1" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-rotate mr-2"></i>Mettre à jour le calendrier</button>{% endif %}
+                    <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+                </div>
+            </form>
+        </section>
+        </div>
+
         <aside class="space-y-5">
-            <section class="rounded-lg border border-slate-200 bg-white p-5">
+            
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
                 <h2 class="text-base font-semibold">Mot de passe</h2>
                 {{ form_start(passwordForm, {'attr': {'class': 'mt-5 space-y-4'}}) }}
                     {{ form_errors(passwordForm) }}
                     {{ form_row(passwordForm.currentPassword, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'current-password'}}) }}
                     {{ form_row(passwordForm.newPassword.first, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'new-password'}}) }}
                     {{ form_row(passwordForm.newPassword.second, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'new-password'}}) }}
-                    <button class="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Mettre a jour</button>
+                    <button class="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Mettre à jour</button>
                 {{ form_end(passwordForm) }}
             </section>
 

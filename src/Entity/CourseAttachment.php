@@ -42,6 +42,10 @@ class CourseAttachment
     #[ORM\Column(length: 64)]
     private string $contentHash = '';
 
+    /** Vrai quand $content est chiffre avec la cle de l'application (toujours, depuis novembre 2026). */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $encrypted = false;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
 
@@ -127,6 +131,9 @@ class CourseAttachment
     public function getContent(): string
     {
         if (is_resource($this->content)) {
+            // Le contenu peut etre lu plusieurs fois (lecture du ticket, puis allegement): on repart du debut.
+            @rewind($this->content);
+
             return stream_get_contents($this->content) ?: '';
         }
 
@@ -167,5 +174,29 @@ class CourseAttachment
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function isEncrypted(): bool
+    {
+        return $this->encrypted;
+    }
+
+    public function setEncrypted(bool $encrypted): static
+    {
+        $this->encrypted = $encrypted;
+
+        return $this;
+    }
+
+    /**
+     * Remet la taille et l'empreinte du contenu en clair, apres que setContent() les a recalculees
+     * sur le contenu chiffre.
+     */
+    public function restoreMeasures(int $sizeBytes, string $contentHash): static
+    {
+        $this->sizeBytes = $sizeBytes;
+        $this->contentHash = $contentHash;
+
+        return $this;
     }
 }

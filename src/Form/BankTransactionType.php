@@ -3,9 +3,11 @@
 namespace App\Form;
 
 use App\Entity\BankAccount;
+use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
 use App\Service\BankTransactionManager;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
@@ -28,17 +30,20 @@ final class BankTransactionType extends AbstractType
 
         $builder
             ->add('account', ChoiceType::class, [
-                'label' => 'Compte source',
+                'label' => 'Compte',
                 'choices' => $options['account_choices'],
+                'choice_attr' => static fn (BankAccount $account): array => ['data-public-id' => $account->getPublicId()],
             ])
             ->add('targetAccount', ChoiceType::class, [
-                'label' => 'Compte destination',
+                'label' => 'Vers le compte',
                 'choices' => $options['account_choices'],
                 'required' => false,
             ])
             ->add('category', ChoiceType::class, [
-                'label' => 'Categorie',
+                'label' => 'Catégorie',
+                'placeholder' => '— Sans catégorie —',
                 'choices' => $options['category_choices'],
+                'choice_attr' => static fn (BankCategory $category): array => ['data-public-id' => $category->getPublicId()],
                 'required' => false,
             ])
             ->add('type', ChoiceType::class, [
@@ -50,17 +55,36 @@ final class BankTransactionType extends AbstractType
                 'widget' => 'single_text',
             ])
             ->add('label', TextType::class, [
-                'label' => 'Libelle',
+                'label' => 'Libellé',
                 'constraints' => [new NotBlank()],
             ])
             ->add('amount', NumberType::class, [
                 'label' => 'Montant',
                 'scale' => 2,
+                'html5' => true,
                 'constraints' => [new GreaterThan(0)],
             ])
             ->add('status', ChoiceType::class, [
                 'label' => 'Statut',
                 'choices' => array_flip(BankTransactionManager::STATUSES),
+            ])
+            ->add('nature', ChoiceType::class, [
+                'label' => 'Nature de l\'entrée',
+                'required' => false,
+                'placeholder' => 'D\'après la catégorie',
+                'choices' => array_flip(BankTransaction::NATURES),
+                'help' => 'Seul un « revenu » compte dans tes revenus. Un remboursement diminue les dépenses de sa catégorie.',
+            ])
+            ->add('memberToken', ChoiceType::class, [
+                'label' => 'Pour qui',
+                'required' => false,
+                'placeholder' => 'D\'après le compte',
+                'choices' => $options['member_choices'],
+            ])
+            ->add('isExceptional', CheckboxType::class, [
+                'label' => 'Opération exceptionnelle',
+                'required' => false,
+                'help' => 'Elle reste affichée partout, mais ne compte pas dans les moyennes ni dans les comparaisons.',
             ]);
     }
 
@@ -71,6 +95,7 @@ final class BankTransactionType extends AbstractType
             'account_choices' => [],
             'category_choices' => [],
             'allow_internal_transfer' => false,
+            'member_choices' => [],
             'constraints' => [new Callback([self::class, 'validateOperation'])],
         ]);
     }
@@ -92,7 +117,7 @@ final class BankTransactionType extends AbstractType
         }
 
         if ($source instanceof BankAccount && $source->getPublicId() === $target->getPublicId()) {
-            $context->buildViolation('Les comptes source et destination doivent etre differents.')
+            $context->buildViolation('Les comptes source et destination doivent être différents.')
                 ->atPath('[targetAccount]')
                 ->addViolation();
         }

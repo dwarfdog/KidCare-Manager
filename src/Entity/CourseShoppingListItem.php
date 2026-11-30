@@ -23,9 +23,14 @@ class CourseShoppingListItem
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?CourseShoppingList $shoppingList = null;
 
+    /** Produit du catalogue; null pour un article libre (voir $encryptedLabel). */
     #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'CASCADE')]
     private ?CourseProduct $product = null;
+
+    /** Nom d'un article libre, qui n'est pas au catalogue des produits. */
+    #[ORM\Column(length: 2048, nullable: true)]
+    private ?string $encryptedLabel = null;
 
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3)]
     private string $desiredQuantity = '1.000';
@@ -118,5 +123,17 @@ class CourseShoppingListItem
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function getEncryptedLabel(): ?string
+    {
+        return $this->encryptedLabel;
+    }
+
+    public function setEncryptedLabel(?string $encryptedLabel): static
+    {
+        $this->encryptedLabel = $encryptedLabel;
+
+        return $this;
     }
 }

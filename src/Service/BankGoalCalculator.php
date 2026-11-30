@@ -3,17 +3,22 @@
 namespace App\Service;
 
 use App\Entity\BankGoal;
+use App\Repository\BankTransactionRepository;
 
 /**
  * Evalue les objectifs financiers.
  *
  * Le montant actuel d'un objectif lie a un compte suit automatiquement le solde
- * de ce compte; un objectif non lie s'alimente manuellement. Le statut "Atteint"
+ * de ce compte; un objectif non lie part d'un montant de depart et avance avec les echeances
+ * realisees de la recurrence qui l'alimente. Le statut "Atteint"
  * est synchronise automatiquement avec le montant effectif.
  */
 final class BankGoalCalculator
 {
-    public function __construct(private readonly BankAccountManager $accountManager)
+    public function __construct(
+        private readonly BankAccountManager $accountManager,
+        private readonly BankTransactionRepository $transactionRepository,
+    )
     {
     }
 
@@ -55,14 +60,19 @@ final class BankGoalCalculator
         return $rows;
     }
 
-    /** Montant effectif: solde du compte lie, sinon montant saisi manuellement. */
+    /**
+     * Montant effectif: le solde du compte lie; sinon le montant de depart, augmente des echeances
+     * realisees de la recurrence liee.
+     */
     public function currentAmount(BankGoal $goal): float
     {
         if ($goal->getLinkedAccount() !== null) {
             return $this->accountManager->balance($goal->getLinkedAccount());
         }
 
-        return $goal->getCurrentAmount();
+        $fed = $goal->getLinkedRule() !== null ? $this->transactionRepository->sumRealForRule($goal->getLinkedRule()) : 0.0;
+
+        return round($goal->getCurrentAmount() + $fed, 2);
     }
 
     /**

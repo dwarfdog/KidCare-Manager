@@ -2,7 +2,7 @@
 {% block title %}Archives{% endblock %}
 {% block body %}
 <div class="space-y-5">
-    <div><h1 class="text-2xl font-semibold">Archives du foyer</h1><p class="mt-1 max-w-3xl text-sm text-slate-500">Mémoire en lecture seule de tous les éléments supprimés du point de vue utilisateur. Aucun élément archivé ne peut être restauré ni supprimé définitivement.</p></div>
+    <div><h1 class="text-2xl font-semibold">Archives du foyer</h1><p class="mt-1 max-w-3xl text-sm text-slate-500">Mémoire en lecture seule de tous les éléments supprimés du point de vue utilisateur. Aucun élément archivé ne peut être restauré. Seule exception à la conservation : un prêt saisi par erreur peut être supprimé définitivement, avec ses échéances, depuis sa fiche.</p></div>
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {% for title,items in groups %}
             <details class="rounded-lg border border-slate-200 bg-white">

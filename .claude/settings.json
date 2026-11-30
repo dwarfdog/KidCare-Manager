@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-Content src/Controller/CareAbsenceController.php)",
+      "Bash(Select-Object -First 60)",
+      "Bash(php bin/console doctrine:migrations:diff --formatted --no-interaction)"
+    ]
+  }
+}

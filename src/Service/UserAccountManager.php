@@ -53,7 +53,7 @@ final class UserAccountManager
             $candidateNannies[$nanny->getPublicId()] = $nanny;
         }
 
-        $this->activityLogger->record($user, 'account.delete', 'Compte utilisateur supprime.', ['username' => $username]);
+        $this->activityLogger->record($user, 'account.delete', 'Compte utilisateur supprimé.', ['username' => $username]);
         $this->entityManager->flush();
 
         foreach ($candidateNannies as $nanny) {

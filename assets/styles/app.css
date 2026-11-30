@@ -19,7 +19,7 @@
 }
 
 .bank-transaction-row.is-focused {
-    background-color: rgb(204 251 241);
+    background-color: rgb(240 253 250);
     box-shadow: inset 4px 0 0 rgb(13 148 136);
     outline: none;
 }
@@ -29,3 +29,30 @@
         transition: none;
     }
 }
+
+/* Champ verrouille d'une operation verifiee: lisible, mais visiblement non modifiable. */
+.bank-locked {
+    background-color: rgb(241 245 249) !important;
+    color: rgb(71 85 105) !important;
+    pointer-events: none;
+}
+
+html[data-theme="dark"] .bank-locked {
+    background-color: #1f2b45 !important;
+    color: #8e9db3 !important;
+}
+
+/* Fenetres de confirmation (SweetAlert2): boutons aux couleurs de l'application, lisibles sur fond blanc comme sombre.
+   Une couleur passee par le script (suppression en rouge, par exemple) reste prioritaire. */
+.swal2-styled.swal2-confirm { background-color: #0f766e; }
+.swal2-styled.swal2-cancel { background-color: #475569; }
+.swal2-styled.swal2-deny { background-color: #be123c; }
+.swal2-styled:focus { box-shadow: 0 0 0 3px rgba(20, 184, 166, .45); }
+
+/* Majuscule a la premiere lettre seulement ("Paiement de novembre 2026", "Octobre 2026"). */
+.capitalize-first::first-letter { text-transform: uppercase; }
+
+/* Planning: vignettes a glisser, champ d'heure illisible. */
+.care-preset { cursor: grab; user-select: none; touch-action: none; }
+.care-preset:active { cursor: grabbing; }
+input[aria-invalid="true"] { border-color: rgb(225 29 72) !important; box-shadow: 0 0 0 1px rgb(225 29 72); }

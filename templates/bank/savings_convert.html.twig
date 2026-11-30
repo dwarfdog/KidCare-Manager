@@ -1,0 +1,84 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Épargne déjà saisie{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+<div class="space-y-4">
+    <div>
+        <p class="text-sm"><a href="{{ path('app_bank_goals') }}" class="font-medium text-teal-700 hover:text-teal-900">← Épargne et objectifs</a></p>
+        <h1 class="mt-1 text-xl font-semibold">Transformer l'épargne saisie en virements</h1>
+        <p class="text-sm text-slate-500">L'argent mis de côté n'est pas une dépense : c'est un virement vers un livret. Choisis la catégorie où tu rangeais ton épargne, coche les opérations concernées et désigne le livret. Les versements deviennent des virements vers lui, les retraits des virements depuis lui.</p>
+    </div>
+
+    {% if not savingsAccounts %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <i class="fa-solid fa-circle-info"></i> Aucun compte de type « Livret / épargne » n'existe encore.
+            <a href="{{ path('app_bank_account_new') }}" class="font-semibold underline">Crée d'abord tes livrets</a>, avec leur solde du jour.
+        </div>
+    {% endif %}
+
+    <form method="get" class="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4">
+        <label class="text-sm font-medium text-slate-700">Catégorie à examiner
+            <select name="category" class="mt-1 block w-72 max-w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="">— Choisir —</option>{{ ui.category_options(categoryGroups, category ? category.publicId : null) }}</select>
+        </label>
+        <button class="rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white">Afficher ses opérations</button>
+    </form>
+
+    {% if category %}
+        {% if rows %}
+            <form method="post" action="{{ path('app_bank_savings_convert', {category: category.publicId}) }}" class="rounded-lg border border-slate-200 bg-white" x-data="{ all: false }">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_savings_convert') }}">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                            <tr>
+                                <th class="w-10 py-3 pl-5 pr-1"><input type="checkbox" x-model="all" @change="$root.querySelectorAll('input[name=\'ids[]\']').forEach((box) => box.checked = all)" aria-label="Tout cocher" class="h-4 w-4 rounded border-slate-300"></th>
+                                <th class="px-3 py-3">Date</th><th class="px-3 py-3">Libellé</th><th class="px-3 py-3">Compte</th><th class="px-3 py-3">État</th><th class="px-5 py-3 text-right">Montant</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {% for row in rows %}
+                                <tr>
+                                    <td class="py-2 pl-5 pr-1"><input type="checkbox" name="ids[]" value="{{ row.transaction.publicId }}" aria-label="Cocher {{ row.label }}" class="h-4 w-4 rounded border-slate-300"></td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-slate-500">{{ row.transaction.date|date('d/m/Y') }}</td>
+                                    <td class="max-w-xs truncate px-3 py-2 font-medium text-slate-900">{{ row.label }}{% if row.transaction.recurringRule %} <span class="text-xs font-normal text-slate-500">· récurrence</span>{% endif %}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ accountManager.displayName(row.transaction.account) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ row.transaction.real ? (row.transaction.verified ? 'Réalisée, vérifiée' : 'Réalisée') : 'Prévue' }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums {{ ui.tone(row.transaction.amount) }}">{{ ui.eur(row.transaction.amount) }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="space-y-3 border-t border-slate-200 px-5 py-4">
+                    <label class="block text-sm font-medium text-slate-700">Livret concerné
+                        <select name="target" required class="mt-1 block w-72 max-w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                            <option value="">— Choisir —</option>
+                            {% for account in savingsAccounts %}<option value="{{ account.publicId }}">{{ accountManager.displayName(account) }}</option>{% endfor %}
+                            {% if accounts|length > savingsAccounts|length %}
+                                <optgroup label="Autres comptes">
+                                    {% for account in accounts %}{% if not account.savings %}<option value="{{ account.publicId }}">{{ accountManager.displayName(account) }}</option>{% endif %}{% endfor %}
+                                </optgroup>
+                            {% endif %}
+                        </select>
+                    </label>
+                    <label class="flex items-start gap-2 text-sm text-slate-700">
+                        <input type="checkbox" name="keep_balance" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300">
+                        <span>Le solde que j'ai saisi pour ce livret tient déjà compte de ces mouvements. <span class="text-slate-500">Son solde actuel ne changera pas : seul son solde de départ est recalculé. Décoche si le solde saisi date d'avant ces mouvements.</span></span>
+                    </label>
+                    <label class="flex items-start gap-2 text-sm text-slate-700">
+                        <input type="checkbox" name="update_rules" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300">
+                        <span>Les récurrences concernées verseront désormais sur ce livret. <span class="text-slate-500">Leurs prochaines échéances seront des virements, plus des dépenses.</span></span>
+                    </label>
+                    <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800" {{ accounts|length < 2 ? 'disabled' }}><i class="fa-solid fa-right-left"></i> Transformer en virements</button>
+                </div>
+            </form>
+        {% else %}
+            <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">Aucune dépense ni entrée dans « {{ category.name }} » : tout y est déjà en virements, ou la catégorie est vide.</p>
+        {% endif %}
+    {% endif %}
+</div>
+{% endblock %}

@@ -99,11 +99,15 @@ class CareRepository extends ServiceEntityRepository
             ->leftJoin('App\Entity\MonthlyPayment', 'mp', 'WITH', 'mp.user = c.user AND mp.nanny = c.nanny AND mp.month = c.month')
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
-            ->andWhere('(c.date >= :today OR mp.isPaid = false OR mp.id IS NULL)')
+            // Bloquent le detachement: une garde a venir non annulee, ou une garde facturable d'un mois pas encore paye.
+            // Une garde annulee non remuneree, ou restee "prevue" dans le passe, ne doit rien et ne bloque rien.
+            ->andWhere('((c.date >= :today AND c.status != :cancelled) OR ((c.status = :realized OR (c.status = :cancelled AND c.remuneratedOverride = true)) AND (mp.id IS NULL OR mp.isPaid = false)))')
             ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
             ->setParameter('nanny', $nanny)
             ->setParameter('today', $today->format('Y-m-d'))
+            ->setParameter('realized', Care::STATUS_REALIZED)
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
             ->getQuery()
             ->getSingleScalarResult();
 
@@ -192,6 +196,69 @@ class CareRepository extends ServiceEntityRepository
         }
 
         return false;
+    }
+
+    /**
+     * Gardes de la nounou (non annulees, toutes familles confondues) qui en chevauchent une autre.
+     * Une seule requete pour tout le planning, au lieu d'une par garde.
+     *
+     * @return array<int, true> identifiant de garde => true
+     */
+    public function conflictingCareIds(Nanny $nanny): array
+    {
+        $rows = $this->createQueryBuilder('c')
+            ->select('c.id, c.date, c.startTime, c.endTime')
+            ->andWhere('c.nanny = :nanny')
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.status != :cancelled')
+            ->setParameter('nanny', $nanny)
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
+            ->getQuery()
+            ->getArrayResult();
+        $intervals = [];
+        foreach ($rows as $row) {
+            $start = new \DateTimeImmutable($row['date']->format('Y-m-d') . ' ' . $row['startTime']->format('H:i:s'));
+            $end = new \DateTimeImmutable($row['date']->format('Y-m-d') . ' ' . $row['endTime']->format('H:i:s'));
+            if ($end <= $start) {
+                $end = $end->modify('+1 day');
+            }
+            $intervals[] = [(int) $row['id'], $start->getTimestamp(), $end->getTimestamp()];
+        }
+        usort($intervals, static fn (array $a, array $b): int => $a[1] <=> $b[1]);
+        $conflicts = [];
+        $count = count($intervals);
+        for ($i = 0; $i < $count; ++$i) {
+            for ($j = $i + 1; $j < $count && $intervals[$j][1] < $intervals[$i][2]; ++$j) {
+                $conflicts[$intervals[$i][0]] = true;
+                $conflicts[$intervals[$j][0]] = true;
+            }
+        }
+
+        return $conflicts;
+    }
+
+    /**
+     * Horaires les plus utilises sur les six derniers mois (debuts et fins confondus), dans l'ordre de la journee.
+     *
+     * @return list<string> horaires HH:MM
+     */
+    public function frequentTimes(User $user, ?Nanny $nanny = null, int $limit = 8): array
+    {
+        $parameters = ['user' => $user->getId(), 'since' => (new \DateTimeImmutable('-6 months'))->format('Y-m-d')];
+        $filter = '';
+        if ($nanny !== null) {
+            $filter = ' AND nanny_id = :nanny';
+            $parameters['nanny'] = $nanny->getId();
+        }
+        $where = 'FROM care WHERE user_id = :user AND archived_at IS NULL AND date >= :since' . $filter;
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT substr(t, 1, 5) AS time, COUNT(*) AS uses FROM (SELECT start_time AS t ' . $where . ' UNION ALL SELECT end_time AS t ' . $where . ') GROUP BY substr(t, 1, 5) ORDER BY uses DESC, time ASC LIMIT ' . max(1, min(20, $limit)),
+            $parameters,
+        );
+        $times = array_map(static fn (array $row): string => (string) $row['time'], $rows);
+        sort($times);
+
+        return $times;
     }
 
     /** @return Care[] */

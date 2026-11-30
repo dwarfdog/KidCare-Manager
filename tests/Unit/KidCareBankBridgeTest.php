@@ -6,6 +6,7 @@ use App\Entity\BankAccount;
 use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
 use App\Entity\MonthlyPayment;
+use App\Entity\MonthlyPaymentInstallment;
 use App\Entity\User;
 use App\Repository\BankCategoryRepository;
 use App\Repository\BankTransactionRepository;
@@ -18,7 +19,7 @@ use Psr\Log\NullLogger;
 
 final class KidCareBankBridgeTest extends TestCase
 {
-    public function testItCreatesOneNegativeBankExpenseFromPaidKidCarePayment(): void
+    public function testItCreatesOneNegativeBankExpenseForAnInstallment(): void
     {
         $user = (new User())->setUsername('parent')->setPassword('hash');
         $payment = (new MonthlyPayment())
@@ -51,10 +52,14 @@ final class KidCareBankBridgeTest extends TestCase
             new BankAuditLogger($entityManager, new NullLogger()),
         );
 
-        $transaction = $bridge->createExpense($user, $payment, $account, null, new \DateTimeImmutable('2026-06-30'));
+        // Un acompte de 100,00 sur un mois de 250,75: l'operation porte le montant verse, pas le du du mois.
+        $installment = (new MonthlyPaymentInstallment())->setUser($user)->setPayment($payment)->setAmount(100.0)->setPaidOn(new \DateTime('2026-06-30'));
+        $transaction = $bridge->createExpenseForInstallment($user, $installment, $account, null);
 
         self::assertInstanceOf(BankTransaction::class, $transaction);
-        self::assertSame(-250.75, $transaction->getAmount());
+        self::assertSame(-100.0, $transaction->getAmount());
+        self::assertSame('2026-06-30', $transaction->getDate()->format('Y-m-d'));
+        self::assertSame($transaction, $installment->getBankTransaction());
         self::assertSame(BankTransaction::SOURCE_KIDCARE, $transaction->getSource());
         self::assertSame($payment, $transaction->getMonthlyPayment());
     }

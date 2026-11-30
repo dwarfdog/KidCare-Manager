@@ -13,10 +13,7 @@ class BankAccount
 {
     public const TYPE_CURRENT = 'current';
     public const TYPE_SAVINGS = 'savings';
-    public const TYPE_DEFERRED_CARD = 'deferred_card';
-    public const TYPE_CREDIT = 'credit';
     public const TYPE_LOAN = 'loan';
-    public const TYPE_CASH = 'cash';
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -48,8 +45,16 @@ class BankAccount
     #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, nullable: true)]
     private ?string $loanInitialCapital = null;
 
+    /**
+     * Capital restant du constate a la date de reference (releve bancaire ou saisie).
+     * Le capital restant du jour s'en deduit: voir BankLoanCalculator.
+     */
     #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, nullable: true)]
-    private ?string $loanRemainingCapital = null;
+    private ?string $loanReferenceCapital = null;
+
+    /** Date a laquelle le capital de reference a ete constate (echeances de ce jour comprises). */
+    #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $loanReferenceDate = null;
 
     #[ORM\Column(type: Types::DECIMAL, precision: 6, scale: 3, nullable: true)]
     private ?string $loanAnnualRate = null;
@@ -70,6 +75,32 @@ class BankAccount
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?BankCategory $loanCategory = null;
+
+    /** Part d'assurance comprise dans la mensualite d'un pret: elle n'amortit pas le capital. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, nullable: true)]
+    private ?string $loanInsuranceMonthly = null;
+
+    /** Titulaire du compte ou du pret; null = compte du foyer. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankHouseholdMember $ownerMember = null;
+
+    /** Personne a qui les operations de ce compte sont attribuees par defaut; null = le foyer. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankHouseholdMember $defaultMember = null;
+
+    /** Seuil sous lequel le tableau de bord previent d'un solde prevu trop bas. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, nullable: true)]
+    private ?string $lowBalanceThreshold = null;
+
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankSyncConnection $syncConnection = null;
+
+    /** Identifiant du compte chez le prestataire de synchronisation. */
+    #[ORM\Column(length: 80, nullable: true)]
+    private ?string $syncAccountUid = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -197,15 +228,30 @@ class BankAccount
         return $this;
     }
 
-    public function getLoanRemainingCapital(): ?float
+    public function getLoanReferenceCapital(): ?float
     {
-        return $this->loanRemainingCapital !== null ? (float) $this->loanRemainingCapital : null;
+        return $this->loanReferenceCapital !== null ? (float) $this->loanReferenceCapital : null;
     }
 
-    public function setLoanRemainingCapital(float|string|null $loanRemainingCapital): static
+    public function setLoanReferenceCapital(float|string|null $loanReferenceCapital): static
     {
-        $this->loanRemainingCapital = $loanRemainingCapital !== null && $loanRemainingCapital !== ''
-            ? number_format(max(0, (float) $loanRemainingCapital), 2, '.', '')
+        $this->loanReferenceCapital = $loanReferenceCapital !== null && $loanReferenceCapital !== ''
+            ? number_format(max(0, (float) $loanReferenceCapital), 2, '.', '')
+            : null;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getLoanReferenceDate(): ?\DateTimeImmutable
+    {
+        return $this->loanReferenceDate !== null ? \DateTimeImmutable::createFromInterface($this->loanReferenceDate)->setTime(0, 0) : null;
+    }
+
+    public function setLoanReferenceDate(?\DateTimeInterface $loanReferenceDate): static
+    {
+        $this->loanReferenceDate = $loanReferenceDate !== null
+            ? \DateTime::createFromInterface($loanReferenceDate)->setTime(0, 0)
             : null;
         $this->touch();
 
@@ -294,15 +340,6 @@ class BankAccount
         return $this;
     }
 
-    public function decreaseLoanRemainingCapital(float $amount): static
-    {
-        if ($this->loanRemainingCapital === null) {
-            return $this;
-        }
-
-        return $this->setLoanRemainingCapital(max(0, (float) $this->loanRemainingCapital - abs($amount)));
-    }
-
     public function isLoan(): bool
     {
         return $this->type === self::TYPE_LOAN;
@@ -341,5 +378,81 @@ class BankAccount
         $this->updatedAt = new \DateTime();
 
         return $this;
+    }
+
+    public function getLoanInsuranceMonthly(): ?float
+    {
+        return $this->loanInsuranceMonthly !== null ? (float) $this->loanInsuranceMonthly : null;
+    }
+
+    public function setLoanInsuranceMonthly(?float $amount): static
+    {
+        $this->loanInsuranceMonthly = $amount !== null && $amount > 0 ? number_format($amount, 2, '.', '') : null;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getOwnerMember(): ?BankHouseholdMember
+    {
+        return $this->ownerMember;
+    }
+
+    public function setOwnerMember(?BankHouseholdMember $member): static
+    {
+        $this->ownerMember = $member;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getDefaultMember(): ?BankHouseholdMember
+    {
+        return $this->defaultMember;
+    }
+
+    public function setDefaultMember(?BankHouseholdMember $member): static
+    {
+        $this->defaultMember = $member;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getLowBalanceThreshold(): ?float
+    {
+        return $this->lowBalanceThreshold !== null ? (float) $this->lowBalanceThreshold : null;
+    }
+
+    public function setLowBalanceThreshold(?float $threshold): static
+    {
+        $this->lowBalanceThreshold = $threshold !== null ? number_format($threshold, 2, '.', '') : null;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getSyncConnection(): ?BankSyncConnection
+    {
+        return $this->syncConnection;
+    }
+
+    public function getSyncAccountUid(): ?string
+    {
+        return $this->syncAccountUid;
+    }
+
+    public function linkSync(?BankSyncConnection $connection, ?string $accountUid): static
+    {
+        $this->syncConnection = $connection;
+        $this->syncAccountUid = $connection !== null ? $accountUid : null;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function isSavings(): bool
+    {
+        return $this->type === self::TYPE_SAVINGS;
     }
 }

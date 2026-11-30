@@ -47,17 +47,67 @@ final class CourseProductMatcher
         return $catalog;
     }
 
-    /** @param array<int, array{product: CourseProduct, normalizedName: string}> $catalog */
-    public function match(User $user, string $rawLabel, array $catalog, ?CourseStore $store): ?CourseProduct
+    /** @var array<string, CourseProductAlias> alias appris pendant la requete en cours, pas encore enregistres */
+    private array $pending = [];
+
+    /**
+     * Correspondance sûre ou, a defaut, approchee (le nom d'un produit figure en mots entiers dans le
+     * libelle, ou l'inverse). La correspondance approchee n'est qu'une proposition pour la relecture.
+     *
+     * @param array<int, array{product: CourseProduct, normalizedName: string}> $catalog
+     */
+    public function match(User $user, string $rawLabel, array $catalog, ?CourseStore $store, ?string $barcode = null): ?CourseProduct
     {
+        $exact = $this->matchExact($user, $rawLabel, $catalog, $store, $barcode);
+        if ($exact !== null) {
+            return $exact;
+        }
+        $normalized = CourseStoreAlias::normalize($rawLabel);
+        if ($normalized === '') {
+            return null;
+        }
+
+        $best = null;
+        $bestLength = 0;
+        foreach ($catalog as $entry) {
+            $name = $entry['normalizedName'];
+            if ($name === '' || mb_strlen($name) < 3) {
+                continue;
+            }
+            if ((self::containsWords($normalized, $name) || self::containsWords($name, $normalized)) && mb_strlen($name) > $bestLength) {
+                $best = $entry['product'];
+                $bestLength = mb_strlen($name);
+            }
+        }
+
+        return $best;
+    }
+
+    /**
+     * Correspondance sûre seulement: meme code-barres, libelle deja associe a un produit dans ce magasin,
+     * ou nom de produit identique au libelle. C'est la seule admise quand un ticket est confirme sans relecture.
+     *
+     * @param array<int, array{product: CourseProduct, normalizedName: string}> $catalog
+     */
+    public function matchExact(User $user, string $rawLabel, array $catalog, ?CourseStore $store, ?string $barcode = null): ?CourseProduct
+    {
+        // Le code-barres identifie le produit sans ambiguite, quel que soit le libelle du magasin.
+        if ($barcode !== null && $barcode !== '') {
+            foreach ($catalog as $entry) {
+                if ($entry['product']->getBarcode() === $barcode) {
+                    return $entry['product'];
+                }
+            }
+        }
+
         $normalized = CourseStoreAlias::normalize($rawLabel);
         if ($normalized === '') {
             return null;
         }
 
         if ($store !== null) {
-            $alias = $this->aliases->findOneForUserStoreAndLabel($user, $store, $normalized);
-            if ($alias !== null) {
+            $alias = $this->aliasFor($user, $store, $normalized);
+            if ($alias !== null && $alias->getProduct() !== null && !$alias->getProduct()->isArchived()) {
                 return $alias->getProduct();
             }
         }
@@ -68,20 +118,28 @@ final class CourseProductMatcher
             }
         }
 
-        $best = null;
-        $bestLength = 0;
-        foreach ($catalog as $entry) {
-            $name = $entry['normalizedName'];
-            if ($name === '' || mb_strlen($name) < 3) {
-                continue;
-            }
-            if ((str_contains($normalized, $name) || str_contains($name, $normalized)) && mb_strlen($name) > $bestLength) {
-                $best = $entry['product'];
-                $bestLength = mb_strlen($name);
-            }
+        return null;
+    }
+
+    /** Alias magasin + libelle, y compris celui appris plus tot dans la meme requete. */
+    private function aliasFor(User $user, CourseStore $store, string $normalized): ?CourseProductAlias
+    {
+        $pending = $this->pending[spl_object_id($store) . '|' . $normalized] ?? null;
+        if ($pending !== null && $this->entityManager->contains($pending)) {
+            return $pending;
         }
 
-        return $best;
+        // Un magasin qui vient d'etre cree n'a encore aucun alias en base.
+        return $store->getId() !== null ? $this->aliases->findOneForUserStoreAndLabel($user, $store, $normalized) : null;
+    }
+
+    /**
+     * Vrai si $needle figure dans $haystack en mots entiers: "lait" est dans "lait demi ecreme", pas dans
+     * "laitue" ni dans "chocolait". Evite d'associer un libelle a un produit sur un simple morceau de mot.
+     */
+    public static function containsWords(string $haystack, string $needle): bool
+    {
+        return $needle !== '' && preg_match('/(?<![\p{L}\p{N}])' . preg_quote($needle, '/') . '(?![\p{L}\p{N}])/u', $haystack) === 1;
     }
 
     /**
@@ -95,7 +153,8 @@ final class CourseProductMatcher
             return;
         }
 
-        $existing = $this->aliases->findOneForUserStoreAndLabel($user, $store, $normalized);
+        // Le meme libelle peut figurer deux fois sur un ticket: l'alias n'est cree qu'une fois.
+        $existing = $this->aliasFor($user, $store, $normalized);
         if ($existing !== null) {
             if ($existing->getProduct() !== $product) {
                 $existing->setProduct($product);
@@ -111,5 +170,6 @@ final class CourseProductMatcher
             ->setNormalizedLabel($normalized);
 
         $this->entityManager->persist($alias);
+        $this->pending[spl_object_id($store) . '|' . $normalized] = $alias;
     }
 }

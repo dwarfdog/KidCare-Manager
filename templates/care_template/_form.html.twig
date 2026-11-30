@@ -1,44 +1,92 @@
-{{ form_start(form, {'attr': {'class': 'mt-6 space-y-6'}}) }}
+{# Formulaire d'une semaine type: la semaine en une seule grille de sept jours.
+   Composant Alpine "templateWeek" (assets/alpine/kidcare_templates.js). Un jour est actif des qu'il porte un creneau. #}
+{% set suggestions = care_time_suggestions()|json_encode %}
+{% set field = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm' %}
+{{ form_start(form, {'attr': {'class': 'mt-6 space-y-6', 'x-data': 'templateWeek(' ~ week_config|json_encode ~ ')', '@submit': 'normalizeAll()'}}) }}
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
         {{ form_row(form.name, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2'}}) }}
-        {{ form_row(form.nanny, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2'}}) }}
+        {{ form_row(form.nanny, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2', 'x-model': 'nanny', '@change': 'armed = null'}}) }}
     </div>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2" x-data>
-        {% for day, label in days %}
-            {% set dayConfig = template.weekSchedule[day] ?? {'isActive': false, 'slots': []} %}
-            {% set initialSlots = dayConfig.slots|length > 0 ? dayConfig.slots : [{'startTime': default_start, 'endTime': default_end, 'mealsCount': default_meals}] %}
-            <section
-                class="rounded-lg border border-slate-200 p-4"
-                x-data="{ active: {{ dayConfig.isActive ? 'true' : 'false' }}, slots: {{ initialSlots|json_encode|e('html_attr') }} }"
-            >
-                <div class="flex items-center justify-between gap-4">
-                    <label class="inline-flex items-center gap-2 text-sm font-semibold">
-                        <input type="checkbox" x-model="active" class="rounded border-slate-300 text-teal-600">
-                        {{ label }}
-                    </label>
-                    <button type="button" x-show="active" @click="slots.push({ startTime: '{{ default_start }}', endTime: '{{ default_end }}', mealsCount: {{ default_meals }} })" class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium">
-                        <i class="fa-solid fa-plus mr-1"></i>Creneau
-                    </button>
-                </div>
+    {# Vignettes a poser #}
+    <section class="rounded-lg border border-slate-200 p-4" aria-label="Vignettes à poser">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-sm font-semibold text-slate-700">Vignettes</h2>
+            <a href="{{ path('app_care_template_index', {tab: 'vignettes'}) }}" class="text-xs font-medium text-teal-700 hover:text-teal-900">Gérer les vignettes</a>
+        </div>
+        <div class="mt-2 flex flex-wrap gap-2" x-show="visiblePresets().length > 0">
+            <template x-for="(preset, index) in visiblePresets()" :key="index">
+                <button type="button" draggable="true" @click="arm(index)" @dragstart="$event.dataTransfer.setData('text/plain', String(index)); $event.dataTransfer.effectAllowed = 'copy'; notice = ''" :aria-pressed="(armed === index).toString()" class="rounded-md border px-2.5 py-1.5 text-left text-sm font-semibold tabular-nums" :class="armed === index ? 'border-teal-700 bg-teal-700 text-white' : 'border-teal-300 bg-teal-50 text-teal-800 hover:bg-teal-100'">
+                    <i class="fa-solid fa-grip-vertical mr-1 text-xs opacity-60"></i><span x-text="preset.start + ' - ' + preset.end"></span>
+                    <span class="block text-xs font-normal" x-show="preset.label || preset.meals > 0" x-text="[preset.label, preset.meals > 0 ? preset.meals + ' repas' : null].filter(Boolean).join(' · ')"></span>
+                </button>
+            </template>
+        </div>
+        <p class="mt-2 text-xs text-slate-500" x-show="visiblePresets().length > 0 && armed === null">Clique sur une vignette puis sur les jours où la poser, ou glisse-la sur un jour.</p>
+        <p class="mt-2 text-xs font-medium text-teal-700" x-show="armedPreset() !== null" x-cloak>
+            <span x-text="armedPreset() ? armedPreset().start + ' - ' + armedPreset().end : ''"></span> : clique sur chaque jour où la poser.
+            <button type="button" @click="armed = null" class="ml-1 underline decoration-teal-300 underline-offset-4 hover:text-teal-900">Terminer</button>
+        </p>
+        <p class="mt-2 text-sm text-slate-500" x-show="visiblePresets().length === 0" x-cloak>Aucune vignette pour l'instant. Tu peux en créer dans l'onglet « Vignettes », ou ajouter les créneaux un par un ci-dessous.</p>
+        <p class="mt-2 text-sm font-medium text-amber-700" x-show="notice !== ''" x-text="notice" role="status" x-cloak></p>
+    </section>
 
-                <input type="hidden" :name="'weekSchedule[{{ day }}][isActive]'" :value="active ? '1' : '0'">
-                <div class="mt-4 space-y-3" x-show="active">
-                    <template x-for="(slot, index) in slots" :key="index">
-                        <div class="grid grid-cols-1 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-4">
-                            <input type="time" :name="'weekSchedule[{{ day }}][slots][' + index + '][startTime]'" :aria-label="'Heure de début du créneau ' + (index + 1)" x-model="slot.startTime" class="rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            <input type="time" :name="'weekSchedule[{{ day }}][slots][' + index + '][endTime]'" :aria-label="'Heure de fin du créneau ' + (index + 1)" x-model="slot.endTime" class="rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            <input type="number" min="0" step="1" :name="'weekSchedule[{{ day }}][slots][' + index + '][mealsCount]'" :aria-label="'Nombre de repas du créneau ' + (index + 1)" x-model="slot.mealsCount" class="rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            <button type="button" @click="slots = slots.filter((_, i) => i !== index)" class="rounded-md border border-red-200 px-3 py-2 text-sm font-medium text-red-700">Retirer</button>
-                        </div>
-                    </template>
+    {# La semaine #}
+    <section aria-label="Semaine type">
+        <div class="grid grid-cols-1 gap-2 lg:grid-cols-7">
+            <template x-for="day in days" :key="day.key">
+                <div class="flex min-h-[4rem] flex-col rounded-lg border p-2 lg:min-h-[13rem]" :class="[dayFault(day.key) ? 'border-amber-400' : 'border-slate-200', armedPreset() !== null ? 'cursor-copy hover:border-teal-500 hover:bg-teal-50' : '']" @click="clickDay(day.key)" @dragover.prevent="$event.dataTransfer.dropEffect = 'copy'" @drop.prevent="dropOn(day.key, $event)" :data-day="day.key">
+                    <input type="hidden" :name="'weekSchedule[' + day.key + '][isActive]'" :value="week[day.key].length > 0 ? '1' : '0'">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <h3 class="text-sm font-semibold" x-text="day.label"></h3>
+                        <span class="text-xs tabular-nums text-slate-500" x-show="week[day.key].length > 0" x-text="hours(dayHours(day.key)) + ' h'"></span>
+                    </div>
+                    <div class="mt-2 flex flex-1 flex-wrap content-start gap-1.5 lg:flex-col lg:flex-nowrap">
+                        <template x-for="(slot, index) in sorted(day.key)" :key="slot.uid">
+                            <div class="flex items-stretch overflow-hidden rounded-md border text-sm" :class="isEditing(slot.uid) ? 'border-teal-600 ring-1 ring-teal-600' : (faulty(day.key, slot) ? 'border-amber-400 bg-amber-50' : 'border-teal-300 bg-teal-50')">
+                                <input type="hidden" :name="'weekSchedule[' + day.key + '][slots][' + index + '][startTime]'" :value="slot.startTime">
+                                <input type="hidden" :name="'weekSchedule[' + day.key + '][slots][' + index + '][endTime]'" :value="slot.endTime">
+                                <input type="hidden" :name="'weekSchedule[' + day.key + '][slots][' + index + '][mealsCount]'" :value="slot.mealsCount">
+                                <button type="button" @click.stop="open(day.key, slot.uid)" class="min-w-0 flex-1 px-2 py-1.5 text-left font-semibold tabular-nums text-teal-900 hover:bg-teal-100" :aria-label="'Modifier le créneau ' + slot.startTime + ' - ' + slot.endTime + ' du ' + day.label" :title="faulty(day.key, slot) ? 'Horaire illisible ou qui chevauche un autre créneau du jour' : 'Modifier ce créneau'">
+                                    <span x-text="slot.startTime + ' - ' + slot.endTime"></span>
+                                    <span class="block text-xs font-normal" x-show="slot.mealsCount > 0" x-text="slot.mealsCount + ' repas'"></span>
+                                </button>
+                                <button type="button" @click.stop="remove(day.key, slot.uid)" class="px-2 text-teal-800 hover:bg-rose-50 hover:text-rose-700" :aria-label="'Retirer le créneau ' + slot.startTime + ' - ' + slot.endTime + ' du ' + day.label" title="Retirer ce créneau"><i class="fa-solid fa-xmark text-xs"></i></button>
+                            </div>
+                        </template>
+                        <p class="text-xs text-slate-500" x-show="week[day.key].length === 0">Pas de garde</p>
+                    </div>
+                    <button type="button" @click.stop="addFree(day.key)" class="mt-2 self-start rounded-md border border-dashed border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 lg:self-stretch" :aria-label="'Ajouter un créneau le ' + day.label"><i class="fa-solid fa-plus mr-1"></i>Créneau</button>
                 </div>
-            </section>
-        {% endfor %}
-    </div>
+            </template>
+        </div>
+        <p class="mt-3 text-sm text-slate-600" aria-live="polite"><span class="font-medium text-slate-900">Semaine :</span> <span class="tabular-nums" x-text="summary()"></span></p>
+    </section>
+
+    {# Reglage du creneau choisi #}
+    <section x-ref="editor" x-show="current() !== null" x-cloak class="rounded-lg border border-teal-600 p-4" aria-label="Créneau en cours de réglage">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-sm font-semibold text-slate-700">Créneau du <span class="lowercase" x-text="currentLabel()"></span> <span class="font-normal text-slate-500" x-text="current() ? '· ' + duration(current()) : ''"></span></h2>
+            <div class="flex items-center gap-3 text-sm">
+                <button type="button" @click="editing !== null && remove(editing.day, editing.uid)" class="font-medium text-rose-700 hover:text-rose-900">Retirer</button>
+                <button type="button" @click="editing = null" class="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">Terminer</button>
+            </div>
+        </div>
+        <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem]">
+            <label class="text-xs font-medium text-slate-600">Début
+                <input type="text" :value="current() ? current().startTime : ''" @input="setField('startTime', $event.target.value)" @keydown.enter.prevent="$nextTick(() => { editing = null })" class="{{ field }} tabular-nums" data-controller="time-input" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+            </label>
+            <label class="text-xs font-medium text-slate-600">Fin
+                <input type="text" :value="current() ? current().endTime : ''" @input="setField('endTime', $event.target.value)" @keydown.enter.prevent="$nextTick(() => { editing = null })" class="{{ field }} tabular-nums" data-controller="time-input" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+            </label>
+            <label class="text-xs font-medium text-slate-600">Repas
+                <input type="number" min="0" max="9" step="1" :value="current() ? current().mealsCount : 0" @input="setField('mealsCount', $event.target.value)" @keydown.enter.prevent="editing = null" class="{{ field }}">
+            </label>
+        </div>
+    </section>
 
     <div class="flex justify-end gap-3">
-        <a href="{{ path('app_care_template_index') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium">Annuler</a>
-        <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white">{{ submit_label }}</button>
+        <a href="{{ path('app_care_template_index', {tab: 'semaines'}) }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium">Annuler</a>
+        <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">{{ submit_label }}</button>
     </div>
 {{ form_end(form) }}

@@ -8,24 +8,55 @@
 
 <div class="space-y-5">
     <div class="rounded-lg border border-slate-200 bg-white">
-        <div class="border-b border-slate-200 px-5 py-4"><h1 class="text-lg font-semibold">A relire</h1></div>
-        <div class="divide-y divide-slate-100">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <h1 class="text-lg font-semibold">À relire</h1>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ path('app_courses_receipt_upload') }}" class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-file-arrow-up"></i> Importer un ticket</a>
+                {% if pending|filter(r => r.status == 'pending_review')|length %}
+                    <form method="post" action="{{ path('app_courses_receipts_recheck') }}" data-controller="busy" data-action="submit->busy#show">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_receipts_recheck') }}">
+                        <button class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50" data-tippy-content="Cherche à nouveau, pour chaque ticket à relire, son opération dans la Banque : à faire après avoir ajouté des opérations, archivé un doublon ou reçu le second ticket d'une opération partagée. Les tickets sûrs sont confirmés."><i class="fa-solid fa-rotate"></i> Revérifier les tickets à relire</button>
+                    </form>
+                {% endif %}
+                <form method="post" action="{{ path('app_courses_receipt_new') }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_new') }}">
+                    <button class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-keyboard"></i> Saisir un ticket à la main</button>
+                </form>
+            </div>
+        </div>
+        <div class="divide-y divide-slate-100" {% if pending|filter(r => r.status == 'processing')|length %}data-controller="auto-refresh" data-auto-refresh-seconds-value="5"{% endif %}>
             {% for receipt in pending %}
+                {% if receipt.status == 'processing' %}
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+                        <div>
+                            <span class="font-medium"><i class="fa-solid fa-spinner fa-spin text-slate-400"></i> Lecture en cours…</span>
+                            <span class="ml-2 text-slate-500">ticket envoyé à {{ receipt.createdAt|date('H:i') }}. Cette page se met à jour toute seule.</span>
+                        </div>
+                        <form method="post" action="{{ path('app_courses_receipt_read_now', {publicId: receipt.publicId}) }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_read_' ~ receipt.publicId) }}">
+                            <button class="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50" data-tippy-content="Si la lecture ne se termine pas, lancez-la ici : la page attendra la fin.">Lire maintenant</button>
+                        </form>
+                    </div>
+                {% else %}
                 <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
                     <div>
                         <span class="font-medium">{{ receipt.purchaseDate ? receipt.purchaseDate|date('d/m/Y') : 'Date inconnue' }}</span>
-                        <span class="ml-2 text-slate-400">{{ receipt.sourceFormat }}</span>
-                        {% if receipt.status == 'failed' %}<span class="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">Echec analyse</span>{% endif %}
+                        <span class="ml-2 text-slate-500">{{ course_receipt_store(receipt) ?? ({photo: 'Photo', pdf: 'PDF', txt: 'Texte', docx: 'Word', csv: 'CSV', xlsx: 'Tableur', manual: 'Saisie à la main'}[receipt.sourceFormat] ?? receipt.sourceFormat) }}</span>
+                        {% if receipt.filePart %}<span class="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600" data-tippy-content="Le fichier envoyé portait plusieurs tickets, chacun avec son paiement.">ticket n° {{ receipt.filePart }} du fichier</span>{% endif %}
+                        {% if receipt.status == 'failed' %}<span class="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-semibold text-rose-700">Échec de l'analyse</span>{% endif %}
+                        {% set why = receipt.readingNotes|filter(note => note starts with 'Non confirmé sans relecture')|last %}
+                        {% if why %}<span class="block text-xs text-slate-500">{{ why }}</span>{% endif %}
                     </div>
                     <div class="flex items-center gap-2">
                         <span class="font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</span>
                         {{ icons.link('magnifying-glass', 'Relire ce ticket', path('app_courses_receipt_review', {publicId: receipt.publicId}), 'primary') }}
-                        <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
+                        <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il n'a pas encore été confirmé : rien n'est écrit dans la Banque." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
                             <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_archive_' ~ receipt.publicId) }}">
                             {{ icons.button('box-archive', 'Archiver ce ticket', 'danger') }}
                         </form>
                     </div>
                 </div>
+                {% endif %}
             {% else %}
                 <p class="px-5 py-8 text-center text-sm text-slate-500">Aucun ticket en attente de relecture.</p>
             {% endfor %}
@@ -33,18 +64,20 @@
     </div>
 
     <div class="rounded-lg border border-slate-200 bg-white">
-        <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Historique</h2></div>
+        <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Historique <span class="text-sm font-normal text-slate-500">({{ confirmed|length }} ticket{{ confirmed|length > 1 ? 's' }} confirmé{{ confirmed|length > 1 ? 's' }})</span></h2></div>
         <div class="divide-y divide-slate-100">
             {% for receipt in confirmed %}
                 <a href="{{ path('app_courses_receipt_show', {publicId: receipt.publicId}) }}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50">
                     <div>
                         <span class="font-medium">{{ receipt.purchaseDate|date('d/m/Y') }}</span>
-                        {% if receipt.store %}<span class="ml-2 text-slate-400">{{ storeManager.name(receipt.store) }}</span>{% endif %}
+                        {% if receipt.store %}<span class="ml-2 text-slate-500">{{ storeManager.name(receipt.store) }}</span>{% endif %}
+                        {% if receipt.autoConfirmed %}<span class="ml-2 rounded-full bg-sky-50 px-2 py-0.5 text-xs text-sky-800" data-tippy-content="Confirmé sans relecture : ses lignes tombaient juste avec le total et son paiement a été retrouvé dans la Banque (ou il date d'avant vos comptes).">sans relecture</span>{% endif %}
+                        {% if receipt.bankedAmount <= 0 %}<span class="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">hors Banque</span>{% endif %}
                     </div>
                     <span class="font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</span>
                 </a>
             {% else %}
-                <p class="px-5 py-8 text-center text-sm text-slate-500">Aucun ticket confirme.</p>
+                <p class="px-5 py-8 text-center text-sm text-slate-500">Aucun ticket confirmé.</p>
             {% endfor %}
         </div>
     </div>

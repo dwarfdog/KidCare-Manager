@@ -22,13 +22,13 @@ final class BankAttachmentManager
 
     public function attach(User $user, BankTransaction $transaction, UploadedFile $file): BankAttachment
     {
-        if ($file->getSize() === null || $file->getSize() > self::MAX_SIZE) {
-            throw new \InvalidArgumentException('La piece jointe ne doit pas depasser 20 Mo.');
+        if ($file->getSize() === false || $file->getSize() > self::MAX_SIZE) {
+            throw new \InvalidArgumentException('La pièce jointe ne doit pas dépasser 20 Mo.');
         }
 
         $mimeType = $file->getMimeType() ?? '';
         if (!in_array($mimeType, self::ALLOWED_MIME_TYPES, true)) {
-            throw new \InvalidArgumentException('Seuls les fichiers PDF et images sont acceptes.');
+            throw new \InvalidArgumentException('Seuls les fichiers PDF et les images sont acceptés.');
         }
 
         $attachment = (new BankAttachment())

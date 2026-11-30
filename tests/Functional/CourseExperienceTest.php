@@ -7,6 +7,7 @@ use App\Entity\BankCategory;
 use App\Entity\CourseCategory;
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
+use App\Entity\BankTransaction;
 use App\Entity\CourseReceiptLine;
 use App\Entity\CourseStore;
 use App\Entity\CourseStoreAlias;
@@ -60,7 +61,7 @@ final class CourseExperienceTest extends WebTestCase
         self::assertResponseIsSuccessful();
         $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
 
-        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', [
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid([
             '_token' => $token,
             'account' => $account->getPublicId(),
             'purchaseDate' => '2026-08-01',
@@ -78,7 +79,7 @@ final class CourseExperienceTest extends WebTestCase
                     'lineTotal' => '2.35',
                 ],
             ],
-        ]);
+        ]));
 
         self::assertResponseRedirects();
         $this->client->followRedirect();
@@ -89,9 +90,9 @@ final class CourseExperienceTest extends WebTestCase
         $confirmed = $receipts->findOneForUserByPublicId($user, $receipt->getPublicId());
         self::assertNotNull($confirmed);
         self::assertTrue($confirmed->isConfirmed());
-        self::assertNotNull($confirmed->getBankTransaction());
+        self::assertNotNull($this->transactionOf($confirmed));
 
-        $transaction = $confirmed->getBankTransaction();
+        $transaction = $this->transactionOf($confirmed);
         self::assertSame(-2.35, $transaction->getAmount());
         self::assertSame($foodCategory->getPublicId(), $transaction->getCategory()?->getPublicId());
         self::assertSame($account->getPublicId(), $transaction->getAccount()?->getPublicId());
@@ -120,7 +121,7 @@ final class CourseExperienceTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
         $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
 
-        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', [
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid([
             '_token' => $token,
             'account' => $account->getPublicId(),
             'purchaseDate' => '2026-08-01',
@@ -130,14 +131,14 @@ final class CourseExperienceTest extends WebTestCase
                 0 => ['rawLabel' => 'Pain de mie', 'product' => $bread->getPublicId(), 'newProductName' => '', 'category' => $foodCourseCategory->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.00'],
                 1 => ['rawLabel' => 'Savon', 'product' => $soap->getPublicId(), 'newProductName' => '', 'category' => $hygieneCourseCategory->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '3.00'],
             ],
-        ]);
+        ]));
 
         self::assertResponseRedirects();
 
         /** @var CourseReceiptRepository $receipts */
         $receipts = static::getContainer()->get(CourseReceiptRepository::class);
         $confirmed = $receipts->findOneForUserByPublicId($user, $receipt->getPublicId());
-        $transaction = $confirmed->getBankTransaction();
+        $transaction = $this->transactionOf($confirmed);
         self::assertNotNull($transaction);
         self::assertSame(-5.0, $transaction->getAmount());
 
@@ -187,7 +188,7 @@ final class CourseExperienceTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
         $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
 
-        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', [
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid([
             '_token' => $token,
             'account' => $account->getPublicId(),
             'purchaseDate' => '2026-08-01',
@@ -198,14 +199,14 @@ final class CourseExperienceTest extends WebTestCase
                 1 => ['rawLabel' => 'Savon', 'product' => $soap->getPublicId(), 'newProductName' => '', 'category' => $hygieneCourseCategory->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '3.00'],
                 2 => ['rawLabel' => 'Croquettes chat', 'product' => $catFood->getPublicId(), 'newProductName' => '', 'category' => $petCourseCategory->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '8.90'],
             ],
-        ]);
+        ]));
 
         self::assertResponseRedirects();
 
         /** @var CourseReceiptRepository $receipts */
         $receipts = static::getContainer()->get(CourseReceiptRepository::class);
         $confirmed = $receipts->findOneForUserByPublicId($user, $receipt->getPublicId());
-        $transaction = $confirmed->getBankTransaction();
+        $transaction = $this->transactionOf($confirmed);
         self::assertNotNull($transaction);
         self::assertSame(-13.90, $transaction->getAmount());
 
@@ -244,7 +245,7 @@ final class CourseExperienceTest extends WebTestCase
         $this->client->loginUser($user);
         $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
         $token = (string) $crawler->filter('input[name="_token"]')->attr('value');
-        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', [
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid([
             '_token' => $token,
             'account' => $account->getPublicId(),
             'purchaseDate' => '2026-08-01',
@@ -253,14 +254,14 @@ final class CourseExperienceTest extends WebTestCase
             'lines' => [
                 0 => ['rawLabel' => 'Gelatine Vahine ST 9 feuilles', 'product' => $wrongProduct->getPublicId(), 'newProductName' => '', 'category' => $courseCategory->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '1.36'],
             ],
-        ]);
+        ]));
         self::assertResponseRedirects();
 
         /** @var CourseReceiptRepository $receipts */
         $receipts = static::getContainer()->get(CourseReceiptRepository::class);
         $confirmed = $receipts->findOneForUserByPublicId($user, $receipt->getPublicId());
         self::assertTrue($confirmed->isConfirmed());
-        $transactionBefore = $confirmed->getBankTransaction();
+        $transactionBefore = $this->transactionOf($confirmed);
         self::assertNotNull($transactionBefore);
         $originalAmount = $transactionBefore->getAmount();
         $originalCategoryId = $transactionBefore->getCategory()?->getPublicId();
@@ -283,7 +284,7 @@ final class CourseExperienceTest extends WebTestCase
         self::assertSame($correctProduct->getPublicId(), $reloadedLine->getProduct()->getPublicId());
 
         // La transaction Bank et sa categorie/montant restent strictement inchanges.
-        $transactionAfter = $reloaded->getBankTransaction();
+        $transactionAfter = $this->transactionOf($reloaded);
         self::assertSame($originalAmount, $transactionAfter->getAmount());
         self::assertSame($originalCategoryId, $transactionAfter->getCategory()?->getPublicId());
 
@@ -292,6 +293,338 @@ final class CourseExperienceTest extends WebTestCase
         $alias = $aliasRepository->findOneForUserStoreAndLabel($user, $store, CourseStoreAlias::normalize('Gelatine Vahine ST 9 feuilles'));
         self::assertNotNull($alias);
         self::assertSame($correctProduct->getPublicId(), $alias->getProduct()->getPublicId());
+    }
+
+    public function testTheReviewScreenComparesTheTicketTotalToItsLinesAndFlagsAPossibleDuplicate(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('review-totals');
+        $category = $this->courseCategory($user, $foodCategory, 'Cremerie');
+        $store = $this->store($user, 'Super U Exempleville');
+        $milk = $this->product($user, 'Lait', $category);
+        $line = ['label' => 'LAIT DEMI ECREME', 'quantity' => 3, 'unit' => CourseProduct::UNIT_PIECE, 'unitPrice' => 0.98, 'total' => 2.94, 'product' => $milk, 'category' => $category];
+
+        // Ticket avec une remise: 2,94 de lignes pour 2,44 a payer.
+        $receipt = $this->pendingReceipt($user, [$line]);
+        $receipt->setDetectedTotal(2.44)->setTotalAmount(2.44);
+        // Un ticket du meme jour et du meme montant est deja confirme.
+        $other = $this->pendingReceipt($user, [$line]);
+        $other->setStore($store)->setTotalAmount(2.44)->markConfirmed();
+        // Un ticket lu sans total, un autre jour.
+        $plain = $this->pendingReceipt($user, [$line]);
+        $plain->setPurchaseDate(new \DateTime('2026-08-02'));
+        $this->entityManager->flush();
+
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
+        self::assertResponseIsSuccessful();
+        self::assertSame('2.44', $crawler->filter('#review-total')->attr('value'));
+        self::assertStringContainsString('Lu sur le ticket : 2,44 €', $crawler->filter('dl dd')->first()->text());
+        self::assertStringContainsString('Doublon possible', $crawler->filter('main')->text());
+        self::assertCount(1, $crawler->filter('a[href$="/courses/receipts/' . $other->getPublicId() . '"]'));
+        // Quantite et prix a l'unite lisibles sur le ticket confirme.
+        $shown = $this->client->request('GET', '/courses/receipts/' . $other->getPublicId());
+        self::assertStringContainsString('0,98 € / pièce', $shown->filter('tbody tr')->text());
+
+        // Ticket lu sans total: la comparaison ne s'affiche pas comme un ecart, et pas d'alerte de doublon.
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $plain->getPublicId() . '/review');
+        self::assertSame('', $crawler->filter('#review-total')->attr('value'));
+        self::assertStringContainsString('Non lu sur le ticket', $crawler->filter('dl dd')->first()->text());
+        self::assertStringNotContainsString('Doublon possible', $crawler->filter('main')->text());
+    }
+
+    public function testConfirmingReusesProductsAndStoresOfTheSameNameAndRefusesAMissingDate(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('review-reuse');
+        $category = $this->courseCategory($user, $foodCategory, 'Cremerie');
+        $this->store($user, 'Super U Exempleville');
+        $milk = $this->product($user, 'Lait demi-écrémé', $category);
+        $receipt = $this->pendingReceipt($user, [
+            ['label' => 'LAIT', 'quantity' => 1, 'unit' => CourseProduct::UNIT_PIECE, 'unitPrice' => null, 'total' => 0.98, 'product' => $milk, 'category' => $category],
+        ]);
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
+        $payload = [
+            '_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'),
+            'account' => $account->getPublicId(),
+            'purchaseDate' => '',
+            'store' => '',
+            'newStoreName' => 'super u  exempleville',
+            'lines' => [
+                ['rawLabel' => 'LAIT UHT', 'product' => '', 'newProductName' => 'lait demi-écrémé', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '0.98'],
+                ['rawLabel' => 'BEURRE DOUX', 'product' => '', 'newProductName' => 'Beurre doux', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.45'],
+                ['rawLabel' => 'BEURRE DOUX 250G', 'product' => '', 'newProductName' => 'beurre doux', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.45'],
+            ],
+        ];
+
+        // Sans date d'achat: refus, rien n'est ecrit, la saisie est conservee.
+        $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid($payload));
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Indiquez la date d', (string) $crawler->filter('#flash-messages')->attr('data-flashes'));
+        self::assertSame('Beurre doux', $crawler->filter('input[name="lines[1][newProductName]"]')->attr('value'));
+        self::assertCount(0, static::getContainer()->get(BankTransactionRepository::class)->findRecentForUser($user, 10));
+
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid(['purchaseDate' => '2026-08-03'] + $payload));
+        self::assertResponseRedirects();
+
+        $this->entityManager->clear();
+        $names = array_map(fn (CourseProduct $product): string => $this->encryption->decrypt($product->getEncryptedName()), $this->entityManager->getRepository(CourseProduct::class)->findAll());
+        sort($names);
+        // "lait demi-écrémé" a repris le produit existant; "Beurre doux" n'a ete cree qu'une fois.
+        self::assertSame(['Beurre doux', 'Lait demi-écrémé'], $names);
+        self::assertCount(1, $this->entityManager->getRepository(CourseStore::class)->findAll());
+    }
+
+    public function testASpreadsheetIsReadFromItsHeadersAndAnEmptyReadingSaysSo(): void
+    {
+        [$user] = $this->baseFixture('upload-sheet');
+        $this->client->loginUser($user);
+        $directory = sys_get_temp_dir() . '/course-test-' . bin2hex(random_bytes(4));
+        mkdir($directory);
+        file_put_contents($directory . '/drive.csv', "Produit;Quantite;Prix unitaire;Total\nLait demi ecreme 1L;3;0,98;2,94\nBananes vrac;0,845;1,99;1,68\n");
+        file_put_contents($directory . '/vide.txt', "Bonjour\nMerci de votre visite\n");
+
+        $crawler = $this->client->request('GET', '/courses/upload');
+        $form = $crawler->filter('main form')->form();
+        $this->fileField($form)->upload($directory . '/drive.csv');
+        $this->client->submit($form);
+        self::assertResponseRedirects();
+        $crawler = $this->client->followRedirect();
+        self::assertSame(['Lait demi ecreme 1L', 'Bananes vrac'], $crawler->filter('[data-review-row] input[name$="[rawLabel]"]')->each(static fn ($input): string => (string) $input->attr('value')));
+        self::assertSame(['3', '0.845'], $crawler->filter('[data-review-row] input[name$="[quantity]"]')->each(static fn ($input): string => (string) $input->attr('value')));
+
+        $crawler = $this->client->request('GET', '/courses/upload');
+        $form = $crawler->filter('main form')->form();
+        $this->fileField($form)->upload($directory . '/vide.txt');
+        $this->client->submit($form);
+        $crawler = $this->client->followRedirect();
+        $flashes = json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true);
+        self::assertArrayNotHasKey('success', $flashes);
+        self::assertStringContainsString('aucune ligne de produit', $flashes['warning'][0]);
+        self::assertStringContainsString('Aucune ligne de produit', $crawler->filter('main')->text());
+
+        array_map('unlink', glob($directory . '/*') ?: []);
+        rmdir($directory);
+    }
+
+    /**
+     * Remise sur une ligne, consigne et remise sur tout le ticket: la Banque recoit le montant
+     * reellement paye, et un ticket dont les lignes ne tombent pas juste avec le total est refuse.
+     */
+    public function testDiscountsDepositAndAdjustmentGiveTheAmountReallyPaid(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('discounts');
+        $drinksParent = (new BankCategory())->setUser($user)->setName('Boissons')->setType(BankCategory::TYPE_EXPENSE);
+        $this->entityManager->persist($drinksParent);
+        $food = $this->courseCategory($user, $foodCategory, 'Epicerie');
+        $drinks = $this->courseCategory($user, $drinksParent, 'Boissons');
+        $store = $this->store($user, 'Kaufland Exempelstadt');
+        $chicken = $this->product($user, 'Sauté de poulet', $food);
+        $soda = $this->product($user, 'Limonade', $drinks);
+        $receipt = $this->pendingReceipt($user, []);
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
+        $lines = [
+            ['kind' => 'product', 'rawLabel' => 'Sauté de poulet', 'product' => $chicken->getPublicId(), 'category' => $food->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '5.65', 'lineTotal' => '5.65', 'discount' => '1.16'],
+            ['kind' => 'product', 'rawLabel' => 'Limonade', 'product' => $soda->getPublicId(), 'category' => $drinks->getPublicId(), 'quantity' => '2', 'unit' => 'piece', 'unitPrice' => '1.39', 'lineTotal' => '2.78'],
+            ['kind' => 'deposit', 'rawLabel' => 'Pfandartikel', 'category' => $drinks->getPublicId(), 'quantity' => '2', 'lineTotal' => '0.50'],
+            ['kind' => 'adjustment', 'rawLabel' => 'K Card Rabatt', 'category' => '', 'lineTotal' => '-0.77'],
+        ];
+        $payload = [
+            '_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'),
+            'purchaseDate' => '2026-08-04',
+            'store' => $store->getPublicId(),
+            'newStoreName' => '',
+            'lines' => $lines,
+            'payments' => [['kind' => 'card', 'amount' => '7.00', 'account' => $account->getPublicId(), 'operation' => 'new']],
+        ];
+
+        // 5,65 - 1,16 + 2,78 + 0,50 - 0,77 = 7,00. Avec un total a payer de 7,50, le ticket est refuse.
+        $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', ['totalToPay' => '7.50'] + $payload);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('n\'est pas égale au total à payer', $this->flashes($crawler));
+        self::assertCount(0, static::getContainer()->get(BankTransactionRepository::class)->findRecentForUser($user, 10));
+
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', ['totalToPay' => '7.00'] + $payload);
+        self::assertResponseRedirects();
+
+        $this->entityManager->clear();
+        $confirmed = static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $receipt->getPublicId());
+        self::assertSame(7.0, $confirmed->getTotalAmount());
+        $transaction = $this->transactionOf($confirmed);
+        self::assertSame(-7.0, $transaction->getAmount());
+        // Epicerie 4,49 et Boissons 3,28 avant l'ajustement de -0,77, reparti au prorata: 4,04 et 2,96.
+        $byCategory = [];
+        foreach (static::getContainer()->get(BankTransactionSplitRepository::class)->findForTransaction($transaction) as $split) {
+            $byCategory[$split->getCategory()->getName()] = $split->getAmount();
+        }
+        self::assertSame(['Alimentation' => -4.05, 'Boissons' => -2.95], $byCategory);
+
+        // Le prix normal reste celui du produit, la remise est gardee a part.
+        $first = $confirmed->getLines()->first();
+        self::assertSame(5.65, $first->getUnitPrice());
+        self::assertSame(1.16, $first->getDiscountAmount());
+        self::assertSame(4.49, $first->getPaidAmount());
+    }
+
+    /**
+     * Paiement en deux parties: le bon d'achat reste hors Banque, la carte est rattachee a l'operation
+     * deja presente (verifiee), qui garde montant, date et libelle. Archiver le ticket lui rend sa categorie.
+     */
+    public function testAVoucherStaysOutsideTheBankAndTheCardPartIsAttachedToTheExistingOperation(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('attach');
+        $misc = (new BankCategory())->setUser($user)->setName('Divers')->setType(BankCategory::TYPE_EXPENSE);
+        $hygieneParent = (new BankCategory())->setUser($user)->setName('Hygiene')->setType(BankCategory::TYPE_EXPENSE);
+        $this->entityManager->persist($misc);
+        $this->entityManager->persist($hygieneParent);
+        $food = $this->courseCategory($user, $foodCategory, 'Epicerie');
+        $hygiene = $this->courseCategory($user, $hygieneParent, 'Hygiene');
+        $store = $this->store($user, 'Auchan Exempleville');
+        $cheese = $this->product($user, 'Mimolette', $food);
+        $soap = $this->product($user, 'Savon', $hygiene);
+        $existing = $this->bankOperation($user, $account, $misc, -52.65, '2026-09-07', 'CB AUCHAN 0509')->markVerified();
+        $otherAmount = $this->bankOperation($user, $account, $misc, -52.66, '2026-09-06', 'CB AUTRE');
+        $tooFar = $this->bankOperation($user, $account, $misc, -52.65, '2026-06-01', 'CB ANCIEN');
+        $receipt = $this->pendingReceipt($user, []);
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+
+        // L'ecran propose l'operation du meme montant proche de la date, pas les autres.
+        $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/bank-candidates', ['account' => $account->getPublicId(), 'amount' => '52.65', 'date' => '2026-09-05']);
+        $candidates = json_decode((string) $this->client->getResponse()->getContent(), true)['candidates'];
+        self::assertSame([$existing->getPublicId(), $tooFar->getPublicId()], array_column($candidates, 'id'));
+        self::assertSame([true, false], array_column($candidates, 'proposed'));
+        self::assertTrue($candidates[0]['verified']);
+        self::assertSame('CB AUCHAN 0509', $candidates[0]['label']);
+
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
+        $payload = [
+            '_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'),
+            'purchaseDate' => '2026-09-05',
+            'store' => $store->getPublicId(),
+            'newStoreName' => '',
+            'totalToPay' => '57.65',
+            'lines' => [
+                ['kind' => 'product', 'rawLabel' => 'MIMOLETTE EXTRA VI..', 'product' => $cheese->getPublicId(), 'category' => $food->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '46.12'],
+                ['kind' => 'product', 'rawLabel' => 'SAVON', 'product' => $soap->getPublicId(), 'category' => $hygiene->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '11.53'],
+            ],
+            'payments' => [
+                ['kind' => 'voucher', 'amount' => '5.00', 'account' => 'outside', 'operation' => ''],
+                ['kind' => 'card', 'amount' => '52.65', 'account' => $account->getPublicId(), 'operation' => ''],
+            ],
+        ];
+
+        // Sans choix entre rattacher et creer: refus.
+        $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('choisissez l\'opération de la Banque à rattacher', $this->flashes($crawler));
+
+        // Une operation d'un autre montant ne peut pas porter ce paiement.
+        $payload['payments'][1]['operation'] = $otherAmount->getPublicId();
+        $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
+        self::assertStringContainsString('Les deux montants doivent être égaux', $this->flashes($crawler));
+
+        $payload['payments'][1]['operation'] = $existing->getPublicId();
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
+        self::assertResponseRedirects();
+
+        $this->entityManager->clear();
+        $transactions = static::getContainer()->get(BankTransactionRepository::class);
+        // Aucune operation creee: toujours les trois du depart.
+        self::assertCount(3, $transactions->findRecentForUser($user, 10));
+        $attached = $transactions->findOneForUserByPublicId($user, $existing->getPublicId());
+        self::assertSame(-52.65, $attached->getAmount());
+        self::assertSame('2026-09-07', $attached->getDate()->format('Y-m-d'));
+        self::assertSame('CB AUCHAN 0509', $this->encryption->decrypt($attached->getEncryptedLabel()));
+        self::assertTrue($attached->isVerified());
+        $splits = [];
+        foreach (static::getContainer()->get(BankTransactionSplitRepository::class)->findForTransaction($attached) as $split) {
+            $splits[$split->getCategory()->getName()] = $split->getAmount();
+        }
+        // 52,65 reparti au prorata de 46,12 et 11,53 (80 % et 20 %).
+        self::assertSame(['Alimentation' => -42.12, 'Hygiene' => -10.53], $splits);
+
+        $confirmed = static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $receipt->getPublicId());
+        self::assertSame(57.65, $confirmed->getTotalAmount());
+        self::assertSame(52.65, $confirmed->getBankedAmount());
+        self::assertCount(2, $confirmed->getPayments());
+
+        // Depuis la Banque, l'operation montre son ticket; elle n'est plus proposee a un autre ticket.
+        $page = $this->client->request('GET', '/bank/transactions/' . $existing->getPublicId() . '/edit');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $page->filter('a[href="/courses/receipts/' . $receipt->getPublicId() . '"]'));
+
+        // Archiver le ticket: l'operation reste, retrouve sa categorie d'avant et perd sa ventilation.
+        $shown = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId());
+        $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/archive', ['_token' => (string) $shown->filter('form[action$="/archive"] input[name="_token"]')->attr('value')]);
+        self::assertResponseRedirects();
+        $this->entityManager->clear();
+        $restored = $transactions->findOneForUserByPublicId($user, $existing->getPublicId());
+        self::assertNotNull($restored);
+        self::assertSame('Divers', $restored->getCategory()?->getName());
+        self::assertCount(0, static::getContainer()->get(BankTransactionSplitRepository::class)->findForTransaction($restored));
+    }
+
+    /**
+     * Un ticket confirme se corrige: l'operation creee par le ticket suit le nouveau montant; archive,
+     * le ticket retire son operation de la Banque. Un ticket se saisit aussi sans fichier.
+     */
+    public function testAConfirmedReceiptCanBeCorrectedAndAManualReceiptNeedsNoFile(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('correct');
+        $food = $this->courseCategory($user, $foodCategory, 'Epicerie');
+        $store = $this->store($user, 'Lidl Exempleville');
+        $bread = $this->product($user, 'Pain', $food);
+        $this->client->loginUser($user);
+
+        // Saisie a la main: un ticket vide est cree et ouvre l'ecran de relecture.
+        $list = $this->client->request('GET', '/courses/receipts');
+        $this->client->request('POST', '/courses/receipts/new', ['_token' => (string) $list->filter('form[action="/courses/receipts/new"] input[name="_token"]')->attr('value')]);
+        self::assertResponseRedirects();
+        $crawler = $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+        $reviewUrl = $this->client->getRequest()->getPathInfo();
+        $publicId = explode('/', $reviewUrl)[3];
+        $line = ['kind' => 'product', 'rawLabel' => 'Pain', 'product' => $bread->getPublicId(), 'category' => $food->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '1.20'];
+        $payload = [
+            '_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'),
+            'purchaseDate' => '2026-08-10',
+            'store' => $store->getPublicId(),
+            'newStoreName' => '',
+            'totalToPay' => '1.20',
+            'lines' => [$line],
+            'payments' => [['kind' => 'card', 'amount' => '1.20', 'account' => $account->getPublicId(), 'operation' => 'new']],
+        ];
+        $this->client->request('POST', $reviewUrl, $payload);
+        self::assertResponseRedirects('/courses/receipts/' . $publicId);
+
+        // Chaque requete redemarre le noyau: les depots sont repris du conteneur courant a chaque lecture.
+        $transactions = static fn (): BankTransactionRepository => static::getContainer()->get(BankTransactionRepository::class);
+        $receipts = static fn (): CourseReceiptRepository => static::getContainer()->get(CourseReceiptRepository::class);
+        $created = $this->transactionOf($receipts()->findOneForUserByPublicId($user, $publicId));
+        self::assertSame(-1.2, $created->getAmount());
+
+        // Correction: le montant passe a 1,35 en gardant l'operation actuelle.
+        $crawler = $this->client->request('GET', '/courses/receipts/' . $publicId . '/edit');
+        self::assertResponseIsSuccessful();
+        self::assertSame($created->getPublicId(), $crawler->filter('[data-payment-row]')->attr('data-selected-operation'));
+        $payload['_token'] = (string) $crawler->filter('input[name="_token"]')->attr('value');
+        $payload['totalToPay'] = '1.35';
+        $payload['lines'][0]['lineTotal'] = '1.35';
+        $payload['payments'][0] = ['kind' => 'card', 'amount' => '1.35', 'account' => $account->getPublicId(), 'operation' => $created->getPublicId()];
+        $this->client->request('POST', '/courses/receipts/' . $publicId . '/edit', $payload);
+        self::assertResponseRedirects();
+                self::assertCount(1, $transactions()->findRecentForUser($user, 10));
+        $updated = $transactions()->findOneForUserByPublicId($user, $created->getPublicId());
+        self::assertSame(-1.35, $updated->getAmount());
+        self::assertSame(1.35, $receipts()->findOneForUserByPublicId($user, $publicId)->getTotalAmount());
+
+        // Archivage: l'operation creee par le ticket quitte la Banque.
+        $shown = $this->client->request('GET', '/courses/receipts/' . $publicId);
+        $this->client->request('POST', '/courses/receipts/' . $publicId . '/archive', ['_token' => (string) $shown->filter('form[action$="/archive"] input[name="_token"]')->attr('value')]);
+        self::assertResponseRedirects();
+                self::assertCount(0, $transactions()->findRecentForUser($user, 10));
+        self::assertTrue($receipts()->findOneForUserByPublicId($user, $publicId)->isArchived());
     }
 
     /** @return array{User, BankAccount, BankCategory} */
@@ -335,7 +668,7 @@ final class CourseExperienceTest extends WebTestCase
         return $product;
     }
 
-    /** @param array<int,array{label:string,quantity:float,unit:string,unitPrice:?float,total:float,product:CourseProduct,category:CourseCategory}> $lines */
+    /** @param array<int,array{label:string,quantity:float|int,unit:string,unitPrice:?float,total:float,product:CourseProduct,category:CourseCategory}> $lines */
     private function pendingReceipt(User $user, array $lines): CourseReceipt
     {
         $receipt = (new CourseReceipt())
@@ -363,6 +696,71 @@ final class CourseExperienceTest extends WebTestCase
         $this->entityManager->flush();
 
         return $receipt;
+    }
+
+    /**
+     * Complete une saisie de relecture a l'ancienne (un compte) par le total a payer et un paiement
+     * par carte du montant des lignes, sur une nouvelle operation.
+     *
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function paid(array $payload): array
+    {
+        $account = (string) ($payload['account'] ?? '');
+        unset($payload['account']);
+        $total = 0.0;
+        foreach ($payload['lines'] ?? [] as $line) {
+            $total += (float) ($line['lineTotal'] ?? 0) - (float) ($line['discount'] ?? 0);
+        }
+        $amount = number_format($total, 2, '.', '');
+
+        return $payload + ['totalToPay' => $amount, 'payments' => [['kind' => 'card', 'amount' => $amount, 'account' => $account, 'operation' => 'new']]];
+    }
+
+    /** Messages affiches apres une action, tous niveaux confondus. */
+    private function flashes(\Symfony\Component\DomCrawler\Crawler $crawler): string
+    {
+        $flashes = json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true);
+
+        return is_array($flashes) ? implode(' ', array_merge(...array_values($flashes))) : '';
+    }
+
+    private function transactionOf(?CourseReceipt $receipt): ?BankTransaction
+    {
+        self::assertNotNull($receipt);
+        foreach ($receipt->getPayments() as $payment) {
+            if ($payment->getBankTransaction() !== null) {
+                return $payment->getBankTransaction();
+            }
+        }
+
+        return null;
+    }
+
+    private function bankOperation(User $user, BankAccount $account, BankCategory $category, float $amount, string $date, string $label): BankTransaction
+    {
+        $transaction = (new BankTransaction())
+            ->setUser($user)
+            ->setAccount($account)
+            ->setCategory($category)
+            ->setDate(new \DateTime($date))
+            ->setEncryptedLabel($this->encryption->encrypt($label) ?? '')
+            ->setSignedAmount(abs($amount), BankTransaction::TYPE_EXPENSE)
+            ->setStatus(BankTransaction::STATUS_REAL)
+            ->setSource(BankTransaction::SOURCE_IMPORT);
+        $this->entityManager->persist($transaction);
+        $this->entityManager->flush();
+
+        return $transaction;
+    }
+
+    private function fileField(\Symfony\Component\DomCrawler\Form $form): \Symfony\Component\DomCrawler\Field\FileFormField
+    {
+        $field = $form->get('course_receipt_upload[file]');
+        self::assertInstanceOf(\Symfony\Component\DomCrawler\Field\FileFormField::class, $field);
+
+        return $field;
     }
 
     private function encryptionOrPlaceholder(string $value): string

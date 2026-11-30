@@ -1,0 +1,59 @@
+{# Navigation de la partie Nounou, sur le modele des onglets du module Banque.
+   Les outils portent sur une nounou: ils visent la nounou "courante" (la derniere ouverte). Sur les ecrans
+   propres a une nounou, un selecteur permet d'en changer quand il y en a plusieurs. #}
+{% set current_route = app.request.attributes.get('_route')|default('') %}
+{% set nav = kidcare_nav() %}
+{% set nanny = kidcare_nanny|default(nav.current) %}
+{% set tools = [
+    {route: 'app_care_absence_index', prefixes: ['app_care_absence'], label: 'Indisponibilités', icon: 'calendar-xmark', scoped: true},
+    {route: 'app_nanny_documents', prefixes: ['app_nanny_document'], label: 'Documents', icon: 'file-lines', scoped: true},
+    {route: 'app_care_calendar_manage', prefixes: ['app_care_calendar'], label: 'Calendrier à partager', icon: 'calendar-days', scoped: true},
+    {route: 'app_kidcare_report', prefixes: ['app_kidcare_report'], label: 'Rapports et exports', icon: 'chart-column', scoped: false},
+] %}
+{% set tools_active = false %}
+{% for item in tools %}{% for prefix in item.prefixes %}{% if current_route starts with prefix %}{% set tools_active = true %}{% endif %}{% endfor %}{% endfor %}
+{% set nannies_active = current_route starts with 'app_nanny_' and not (current_route starts with 'app_nanny_document') %}
+{% set switch_routes = ['app_care_index', 'app_care_absence_index', 'app_nanny_documents', 'app_care_calendar_manage'] %}
+{% set tab_on = 'border-b-2 border-teal-600 text-teal-700' %}
+{% set tab_off = 'border-b-2 border-transparent text-slate-600 hover:text-slate-950' %}
+<div class="mb-5 border-b border-slate-200">
+    <nav class="flex flex-wrap items-center gap-1 text-sm" aria-label="Navigation de la partie Nounou">
+        <a href="{{ nanny ? path('app_care_index', {publicId: nanny.publicId}) : path('app_care_index') }}" class="px-3 py-2 font-medium {{ current_route == 'app_care_index' ? tab_on : tab_off }}">Planning</a>
+        <a href="{{ path('app_monthly_payment_index') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_monthly_payment_' ? tab_on : tab_off }}">Paiements</a>
+        <a href="{{ path('app_nanny_index') }}" class="px-3 py-2 font-medium {{ nannies_active ? tab_on : tab_off }}">Nounous</a>
+        <a href="{{ path('app_care_template_index') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_care_template_' ? tab_on : tab_off }}">Templates</a>
+        <div class="relative" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+            <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex items-center gap-1.5 px-3 py-2 font-medium {{ tools_active ? tab_on : tab_off }}">
+                <i class="fa-solid fa-toolbox text-xs"></i>
+                Outils
+                <i class="fa-solid fa-chevron-down text-[10px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
+            </button>
+            <div x-show="open" x-cloak x-transition class="absolute left-0 top-full z-20 mt-1 w-64 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                {% for item in tools %}
+                    {% set item_active = false %}
+                    {% for prefix in item.prefixes %}{% if current_route starts with prefix %}{% set item_active = true %}{% endif %}{% endfor %}
+                    {% if item.scoped and not nanny %}
+                        <span class="flex items-center gap-2 px-4 py-2 text-sm text-slate-500" data-tippy-content="Ajoute d'abord une nounou."><i class="fa-solid fa-{{ item.icon }} w-4 text-center text-xs"></i>{{ item.label }}</span>
+                    {% else %}
+                        <a href="{{ item.scoped ? path(item.route, {publicId: nanny.publicId}) : path(item.route, nanny ? {nanny: nanny.publicId} : {}) }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ item_active ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}">
+                            <i class="fa-solid fa-{{ item.icon }} w-4 text-center text-xs"></i>
+                            {{ item.label }}
+                        </a>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        {% if current_route in switch_routes and nav.nannies|length > 1 %}
+            <label class="ml-auto flex items-center gap-2 py-1 text-sm text-slate-600">
+                <span>Nounou</span>
+                <select aria-label="Changer de nounou" onchange="if (this.value) { window.location.assign(this.value); }" class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                    {% for option in nav.nannies %}
+                        <option value="{{ path(current_route, {publicId: option.publicId}) }}" {{ nanny and nanny.publicId == option.publicId ? 'selected' : '' }}>{{ option.fullName }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+        {% elseif current_route in switch_routes and nanny %}
+            <span class="ml-auto py-2 text-sm text-slate-500"><i class="fa-solid fa-user text-xs"></i> {{ nanny.fullName }}</span>
+        {% endif %}
+    </nav>
+</div>

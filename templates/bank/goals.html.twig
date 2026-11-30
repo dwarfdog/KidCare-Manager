@@ -1,11 +1,26 @@
 {% extends 'base.html.twig' %}
 {% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Objectifs financiers{% endblock %}
+{% block title %}Épargne et objectifs{% endblock %}
 
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
 
+<div class="mb-5">
+    <h1 class="text-xl font-semibold">Épargne et objectifs</h1>
+    <p class="text-sm text-slate-500">{% if savings.window > 0 %}Moyennes sur les {{ savings.window }} dernier{{ savings.window > 1 ? 's' : '' }} mois terminé{{ savings.window > 1 ? 's' : '' }}, opérations réalisées, hors opérations exceptionnelles.{% else %}Pas encore de mois terminé à analyser.{% endif %}</p>
+</div>
+<div class="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+    {{ ui.stat('Taux d\'épargne', savings.saving_rate is not null ? savings.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—', 'part des revenus non dépensée', savings.saving_rate is not null and savings.saving_rate < 0 ? 'text-rose-700' : '', 'Revenus moins dépenses, divisé par les revenus. Les dépenses des catégories classées « Épargne » comptent comme de l\'argent mis de côté.') }}
+    {{ ui.stat('Revenus moins dépenses', ui.eur(savings.average_saved, true), 'par mois en moyenne', savings.average_saved < 0 ? 'text-rose-700' : 'text-emerald-700') }}
+    {{ ui.stat('Sur les comptes d\'épargne', savings.savings_accounts > 0 ? ui.eur(savings.savings_balance) : '—', savings.savings_accounts > 0 ? savings.savings_accounts ~ ' compte' ~ (savings.savings_accounts > 1 ? 's' : '') ~ ' de type « Livret / épargne »' : 'aucun compte de type « Livret / épargne » n\'est suivi') }}
+    {{ ui.stat('Matelas de sécurité', savings.months_covered is not null ? savings.months_covered|number_format(1, ',', ' ') ~ ' mois' : '—', savings.months_covered is not null ? 'de dépenses couverts (' ~ ui.eur(savings.average_expense) ~ ' par mois) · repère : 3 à 6 mois' : 'crée un compte d\'épargne pour le mesurer', savings.months_covered is not null and savings.months_covered < 3 ? 'text-amber-700' : '') }}
+</div>
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3 text-sm">
+    <p class="text-slate-600"><i class="fa-solid fa-right-left text-slate-400"></i> {% if savings.savings_accounts > 0 %}Une épargne encore saisie comme une dépense ou une entrée ? Transforme-la en virement vers son livret.{% else %}Tu notes ton épargne comme une dépense ? Suis plutôt tes livrets comme des comptes : l'argent mis de côté devient un virement, et le matelas de sécurité se calcule tout seul.{% endif %}</p>
+    <a href="{{ path('app_bank_savings_convert') }}" class="shrink-0 rounded-md border border-slate-300 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50">Transformer l'épargne déjà saisie</a>
+</div>
 <div class="mb-5 rounded-lg border border-teal-200 bg-teal-50" x-data="{ open: false }">
     <button type="button" class="flex w-full items-center justify-between gap-3 px-5 py-3 text-left" x-on:click="open = !open">
         <span class="flex items-center gap-2 text-sm font-semibold text-teal-900">
@@ -15,22 +30,35 @@
         <i class="fa-solid text-xs text-teal-700" x-bind:class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
     </button>
     <div x-show="open" x-cloak class="border-t border-teal-200 px-5 py-4 text-sm text-teal-900">
-        <p class="mb-2"><strong>A quoi ca sert ?</strong> Un objectif represente une somme a atteindre (vacances, matelas de securite, gros achat...) et suit ta progression vers cette cible.</p>
+        <p class="mb-2"><strong>À quoi ça sert ?</strong> Un objectif représente une somme à atteindre (vacances, matelas de sécurité, gros achat…) et suit ta progression vers cette cible.</p>
         <ul class="mb-2 list-disc space-y-1 pl-5">
-            <li><strong>Suivi automatique</strong> : lie l'objectif a un compte (un livret par exemple) et le montant actuel suivra son solde, sans aucune saisie.</li>
-            <li><strong>Suivi manuel</strong> : sans compte lie, utilise le bouton « Alimenter » pour ajouter ce que tu mets de cote.</li>
-            <li><strong>Date cible</strong> : si tu en definis une, l'epargne mensuelle necessaire pour arriver a temps est calculee automatiquement.</li>
-            <li><strong>Objectif atteint</strong> : des que le montant cible est atteint, l'objectif passe automatiquement en « Atteint ».</li>
+            <li><strong>Suivi automatique</strong> : lie l'objectif à un compte (un livret par exemple) et le montant actuel suivra son solde, sans aucune saisie. Le rythme et la date d'atteinte estimée sont alors calculés sur la progression réelle du compte.</li>
+            <li><strong>Suivi par une récurrence</strong> : sans compte lié, choisis la récurrence qui alimente l'objectif (un virement mensuel vers un livret, par exemple). Chaque échéance réalisée fait avancer la progression, à partir du montant de départ.</li>
+            <li><strong>Date cible</strong> : si tu en définis une, l'épargne mensuelle nécessaire pour arriver à temps est calculée automatiquement.</li>
+            <li><strong>Objectif atteint</strong> : dès que le montant cible est atteint, l'objectif passe automatiquement en « Atteint ».</li>
         </ul>
-        <p>L'alimentation manuelle est un suivi virtuel : elle ne cree aucune operation bancaire.</p>
+        <p>Un objectif ne crée jamais d'opération : il lit ce qui existe déjà dans tes comptes et tes récurrences.</p>
     </div>
 </div>
 
+{% if savings.months|length > 0 %}
+    <details class="mb-5 rounded-lg border border-slate-200 bg-white">
+        <summary class="cursor-pointer px-5 py-3 text-sm font-semibold">Revenus moins dépenses, mois par mois</summary>
+        <table class="min-w-full border-t border-slate-100 text-sm">
+            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="px-5 py-2">Mois</th><th class="px-3 py-2 text-right">Revenus</th><th class="px-3 py-2 text-right">Dépenses</th><th class="px-3 py-2 text-right">Revenus moins dépenses</th><th class="px-5 py-2 text-right">Taux</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+                {% for month in savings.months|reverse %}
+                    <tr><td class="px-5 py-2 font-medium">{{ month.month|slice(5, 2) }}/{{ month.month|slice(0, 4) }}</td><td class="px-3 py-2 text-right tabular-nums text-emerald-700">{{ ui.eur(month.income) }}</td><td class="px-3 py-2 text-right tabular-nums text-rose-700">{{ ui.eur(month.expense) }}</td><td class="px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(month.saved) }}">{{ ui.eur(month.saved, true) }}</td><td class="px-5 py-2 text-right tabular-nums text-slate-600">{{ month.rate is not null ? month.rate|number_format(1, ',', ' ') ~ ' %' : '—' }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </details>
+{% endif %}
 <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
     <div class="rounded-lg border border-slate-200 bg-white lg:col-span-2">
         <div class="border-b border-slate-200 px-5 py-4">
-            <h1 class="text-lg font-semibold">Objectifs financiers</h1>
-            <p class="text-sm text-slate-500">Progression vers chaque somme a atteindre.</p>
+            <h2 class="text-lg font-semibold">Objectifs</h2>
+            <p class="text-sm text-slate-500">Progression vers chaque somme à atteindre.</p>
         </div>
         <div class="divide-y divide-slate-100">
             {% for row in goalRows %}
@@ -42,14 +70,16 @@
                                 {% if row.achieved %}
                                     <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20"><i class="fa-solid fa-trophy text-[10px]"></i> Atteint</span>
                                 {% elseif row.target_date_passed %}
-                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20"><i class="fa-solid fa-triangle-exclamation text-[10px]"></i> Date cible depassee</span>
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20"><i class="fa-solid fa-triangle-exclamation text-[10px]"></i> Date cible dépassée</span>
                                 {% endif %}
                             </p>
                             <p class="mt-0.5 text-xs text-slate-500">
                                 {% if row.goal.linkedAccount %}
                                     <i class="fa-solid fa-link text-[10px]"></i> Suit le solde de « {{ accountManager.displayName(row.goal.linkedAccount) }} »
+                                {% elseif row.goal.linkedRule %}
+                                    <i class="fa-solid fa-rotate text-[10px]"></i> Alimenté par une récurrence{% if row.goal.currentAmount > 0 %}, à partir de {{ ui.eur(row.goal.currentAmount) }}{% endif %}
                                 {% else %}
-                                    Suivi manuel
+                                    <span class="text-amber-700">Sans alimentation : lie un compte ou une récurrence (crayon ci-dessous)</span>
                                 {% endif %}
                                 {% if row.goal.targetDate %} · cible au {{ row.goal.targetDate|date('d/m/Y') }}{% endif %}
                             </p>
@@ -60,20 +90,20 @@
                         </div>
                     </div>
                     <div class="mt-3 h-2 rounded-full bg-slate-100">
-                        <div class="h-2 rounded-full {{ row.achieved ? 'bg-emerald-500' : 'bg-teal-600' }}" style="width: {{ row.rate }}%"></div>
+                        <div class="h-2 rounded-full {{ row.achieved ? 'bg-emerald-500' : 'bg-teal-700' }}" style="width: {{ row.rate }}%"></div>
                     </div>
                     {% if row.monthly_needed is not null %}
-                        <p class="mt-2 text-xs text-slate-500"><i class="fa-regular fa-lightbulb"></i> Mets de cote ~{{ row.monthly_needed|number_format(2, ',', ' ') }} € par mois pour atteindre la cible a temps.</p>
+                        <p class="mt-2 text-xs text-slate-500"><i class="fa-regular fa-lightbulb"></i> Mets de côté {{ row.monthly_needed|number_format(2, ',', ' ') }} € par mois pour atteindre la cible à temps.</p>
+                    {% endif %}
+                    {% if not row.achieved and row.goal.linkedAccount %}
+                        <p class="mt-1 text-xs text-slate-500">
+                            {% if row.pace is null %}<i class="fa-regular fa-clock"></i> Rythme inconnu : pas encore de mois terminé à analyser.
+                            {% elseif row.pace <= 0 %}<i class="fa-solid fa-arrow-trend-down text-amber-600"></i> Le compte ne progresse pas en ce moment ({{ row.pace|number_format(2, ',', ' ') }} € par mois en moyenne) : à ce rythme, l'objectif ne sera pas atteint.
+                            {% else %}<i class="fa-solid fa-arrow-trend-up text-emerald-600"></i> Le compte progresse de {{ row.pace|number_format(2, ',', ' ') }} € par mois en moyenne{% if row.eta %} : objectif atteint vers <strong>{{ row.eta|format_date('none', 'MMMM yyyy', locale='fr') }}</strong>{% if row.on_track is same as(false) %}, après la date cible{% elseif row.on_track %}, dans les temps{% endif %}{% endif %}.{% endif %}
+                        </p>
                     {% endif %}
                     <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            {% if row.goal.linkedAccount is null and not row.achieved %}
-                                <form method="post" action="{{ path('app_bank_goal_feed', {publicId: row.goal.publicId}) }}" class="flex items-center gap-2">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('bank_goal_feed_' ~ row.goal.publicId) }}">
-                                    <input type="number" name="amount" step="0.01" min="0.01" required placeholder="Montant" aria-label="Montant à ajouter à l'objectif {{ row.goal.name }}" class="w-28 rounded-md border-slate-300 text-xs">
-                                    {{ icons.button('plus', 'Alimenter l\'objectif ' ~ row.goal.name, 'primary') }}
-                                </form>
-                            {% endif %}
                         </div>
                         <span class="flex items-center gap-1">
                             {{ icons.link('pen', 'Modifier l\'objectif ' ~ row.goal.name, path('app_bank_goal_edit', {publicId: row.goal.publicId})) }}
@@ -81,7 +111,7 @@
                                   data-controller="confirm"
                                   data-action="submit->confirm#submit"
                                   data-confirm-title-value="Archiver cet objectif ?"
-                                  data-confirm-text-value="Il ne sera plus suivi ni affiche sur le tableau de bord."
+                                  data-confirm-text-value="Il ne sera plus suivi ni affiché sur le tableau de bord. L'archivage est sans retour."
                                   data-confirm-confirm-text-value="Archiver">
                                 <input type="hidden" name="_token" value="{{ csrf_token('bank_goal_archive_' ~ row.goal.publicId) }}">
                                 {{ icons.button('box-archive', 'Archiver l\'objectif ' ~ row.goal.name, 'danger') }}
@@ -92,7 +122,7 @@
             {% else %}
                 <div class="px-5 py-10 text-center text-sm text-slate-500">
                     <p class="font-medium text-slate-700">Aucun objectif pour le moment.</p>
-                    <p class="mt-1">Cree ton premier objectif avec le formulaire ci-contre, par exemple un matelas de securite.</p>
+                    <p class="mt-1">Crée ton premier objectif avec le formulaire ci-contre, par exemple un matelas de sécurité.</p>
                 </div>
             {% endfor %}
         </div>
@@ -101,7 +131,7 @@
         <h2 class="mb-4 text-base font-semibold">Nouvel objectif</h2>
         {{ form_start(form, {attr: {class: 'space-y-4'}}) }}
             {{ include('bank/_goal_form_fields.html.twig', {form: form}) }}
-            <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">Enregistrer</button>
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
         {{ form_end(form) }}
     </div>
 </div>

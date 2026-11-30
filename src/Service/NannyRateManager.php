@@ -30,7 +30,7 @@ final class NannyRateManager
             $this->entityManager->persist($rate);
             $this->entityManager->flush();
             $this->paymentCalculator->recalculateMany($user, $this->monthsForCalculator($months, $nanny));
-            $this->activityLogger->record($user, 'nanny_rate.add', 'Tarif nounou ajoute.', [
+            $this->activityLogger->record($user, 'nanny_rate.add', 'Tarif nounou ajouté.', [
                 'nanny' => $nanny->getFullName(),
                 'effectiveFrom' => $rate->getEffectiveFrom()->format('Y-m-d'),
             ]);
@@ -52,7 +52,7 @@ final class NannyRateManager
         $this->entityManager->wrapInTransaction(function () use ($user, $nanny, $rate, $months): void {
             $this->entityManager->flush();
             $this->paymentCalculator->recalculateMany($user, $this->monthsForCalculator($months, $nanny));
-            $this->activityLogger->record($user, 'nanny_rate.update', 'Tarif nounou modifie.', [
+            $this->activityLogger->record($user, 'nanny_rate.update', 'Tarif nounou modifié.', [
                 'nanny' => $nanny->getFullName(),
                 'effectiveFrom' => $rate->getEffectiveFrom()->format('Y-m-d'),
             ]);
@@ -72,7 +72,7 @@ final class NannyRateManager
             $rate->archive();
             $this->entityManager->flush();
             $this->paymentCalculator->recalculateMany($user, $this->monthsForCalculator($months, $nanny));
-            $this->activityLogger->record($user, 'nanny_rate.delete', 'Tarif nounou supprime.', [
+            $this->activityLogger->record($user, 'nanny_rate.delete', 'Tarif nounou supprimé.', [
                 'nanny' => $nanny->getFullName(),
                 'effectiveFrom' => $effectiveFrom,
             ]);
@@ -83,14 +83,14 @@ final class NannyRateManager
     private function assertNoDuplicateDate(User $user, Nanny $nanny, NannyRate $rate): void
     {
         if ($this->rateRepository->existsForEffectiveDate($user, $nanny, $rate->getEffectiveFrom(), $rate)) {
-            throw new \DomainException('Un tarif existe deja a cette date pour cette nounou.');
+            throw new \DomainException('Un tarif existe déjà à cette date pour cette nounou.');
         }
     }
 
     private function assertNoPaidImpact(User $user, Nanny $nanny, \DateTimeInterface $from, ?\DateTimeInterface $to): void
     {
         if ($this->careRepository->hasPaidCareInRange($user, $nanny, $from, $to)) {
-            throw new \DomainException('Ce tarif touche un mois deja paye. Modification bloquee.');
+            throw new \DomainException('Ce tarif touche un mois déjà payé. Modification bloquée.');
         }
     }
 

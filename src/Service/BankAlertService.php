@@ -3,68 +3,131 @@
 namespace App\Service;
 
 use App\Entity\BankAlertSetting;
+use App\Entity\BankTransaction;
 use App\Entity\User;
-use App\Repository\BankAccountRepository;
 use App\Repository\BankAlertSettingRepository;
-use App\Repository\BankBudgetRepository;
-use App\Repository\BankRecurringRuleRepository;
 use App\Repository\BankTransactionRepository;
+use App\Repository\UserNotificationRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
+/**
+ * Alerte unique du module Bank: "operation a verifier".
+ *
+ * Une occurrence de recurrence ou une echeance de pret passe en "reelle" toute seule a sa date.
+ * Si elle n'est toujours pas verifiee apres le delai regle, une notification est creee, une seule
+ * fois pour cette operation. Elle se ferme quand l'operation est verifiee ou archivee, et ne peut
+ * revenir que si la verification est retiree.
+ */
 final class BankAlertService
 {
-    public function __construct(private readonly BankAlertSettingRepository $settings, private readonly BankAccountRepository $accounts, private readonly BankAccountManager $accountManager, private readonly BankBudgetCalculator $budgets, private readonly BankRecurringRuleRepository $rules, private readonly BankTransactionRepository $transactions, private readonly BankRecurringSchedule $schedule, private readonly BankEncryptionService $encryption, private readonly EntityManagerInterface $em) {}
-    public function ensureDefaults(User $user): void
+    private const KEY_PREFIX = 'bank_unverified:';
+
+    public function __construct(
+        private readonly BankAlertSettingRepository $settings,
+        private readonly BankTransactionRepository $transactions,
+        private readonly UserNotificationRepository $notifications,
+        private readonly BankEncryptionService $encryption,
+        private readonly EntityManagerInterface $entityManager,
+        private readonly UrlGeneratorInterface $urls,
+    ) {
+    }
+
+    /** Reglage global de l'utilisateur, cree avec les valeurs par defaut s'il n'existe pas encore. */
+    public function globalSetting(User $user): BankAlertSetting
     {
-        if ($this->settings->findAllForUser($user) !== []) return;
-        foreach ([[BankAlertSetting::LOW_BALANCE, 0], [BankAlertSetting::BUDGET_RATE, 80], [BankAlertSetting::BUDGET_OVER, null], [BankAlertSetting::RECURRING_UPCOMING, 3], [BankAlertSetting::RECURRING_MISSING, 2]] as [$type, $threshold]) {
-            $s = (new BankAlertSetting())->setUser($user)->setType($type)->setTargetType('global')->setThreshold($threshold);
-            $this->em->persist($s);
+        $setting = $this->settings->findGlobalForUser($user);
+        if ($setting === null) {
+            $setting = (new BankAlertSetting())->setUser($user);
+            $this->entityManager->persist($setting);
+        }
+
+        return $setting;
+    }
+
+    /**
+     * @return list<array{key: string, kind: string, title: string, message: string, link: string}>
+     */
+    public function evaluate(User $user, ?\DateTimeImmutable $today = null): array
+    {
+        $today ??= new \DateTimeImmutable('today');
+        $global = $this->globalSetting($user);
+        // Les operations anterieures a l'activation de l'alerte ne sont pas signalees une a une.
+        $baseline = \DateTimeImmutable::createFromInterface($global->getCreatedAt())->setTime(0, 0);
+
+        $overrides = [];
+        foreach ($this->settings->findAllForUser($user) as $setting) {
+            if (!$setting->isGlobal()) {
+                $overrides[$setting->getTargetType() . ':' . $setting->getTargetPublicId()] = $setting;
+            }
+        }
+
+        $alerts = [];
+        foreach ($this->transactions->findUnverifiedGenerated($user, $today) as $transaction) {
+            $date = \DateTimeImmutable::createFromInterface($transaction->getDate())->setTime(0, 0);
+            if ($date < $baseline) {
+                continue;
+            }
+
+            $setting = $this->settingFor($transaction, $overrides) ?? $global;
+            if (!$setting->isActive() || $date > $today->modify('-' . $setting->getDelayDays() . ' days')) {
+                continue;
+            }
+
+            $label = $this->encryption->decrypt($transaction->getEncryptedLabel());
+            $alerts[] = [
+                'key' => self::KEY_PREFIX . $transaction->getPublicId(),
+                'kind' => 'warning',
+                'title' => 'Opération à vérifier',
+                'message' => sprintf(
+                    '« %s » (%s €) est passée en réelle automatiquement le %s et n\'est toujours pas vérifiée.',
+                    $label !== '' ? $label : 'Opération',
+                    number_format($transaction->getAmount(), 2, ',', ' '),
+                    $date->format('d/m/Y'),
+                ),
+                'link' => $this->urls->generate('app_bank_account_show', [
+                    'publicId' => $transaction->getAccount()->getPublicId(),
+                    'focus' => $transaction->getPublicId(),
+                ]),
+            ];
+        }
+
+        return $alerts;
+    }
+
+    /**
+     * A appeler quand une operation est verifiee, de-verifiee ou archivee: la notification suit.
+     * Verifiee ou archivee: la notification est marquee lue. Verification retiree: elle est
+     * supprimee, pour que la situation puisse etre signalee de nouveau.
+     */
+    public function onTransactionChanged(User $user, BankTransaction $transaction): void
+    {
+        $notification = $this->notifications->findOneByDedupe($user, self::KEY_PREFIX . $transaction->getPublicId());
+        if ($notification === null) {
+            return;
+        }
+
+        if ($transaction->isVerified() || $transaction->isArchived()) {
+            $notification->markRead();
+        } else {
+            $this->entityManager->remove($notification);
         }
     }
-    /** @return array<int,array{key:string,kind:string,title:string,message:string,link:string}> */ public function evaluate(User $user): array
+
+    /**
+     * @param array<string, BankAlertSetting> $overrides
+     */
+    private function settingFor(BankTransaction $transaction, array $overrides): ?BankAlertSetting
     {
-        $this->ensureDefaults($user);
-        $out = [];
-        $today = new \DateTimeImmutable('today');
-        foreach ($this->settings->findActiveForUser($user) as $s) {
-            if ($s->getType() === BankAlertSetting::LOW_BALANCE) {
-                foreach ($this->accounts->findActiveForUser($user) as $a) {
-                    if ($a->isLoan() || ($s->getTargetType() === 'account' && $s->getTargetPublicId() !== $a->getPublicId())) continue;
-                    $balance = $this->accountManager->balance($a);
-                    if ($balance <= ($s->getThreshold() ?? 0)) $out[] = ['key' => 'bank_low:' . $s->getPublicId() . ':' . $a->getPublicId() . ':' . $today->format('Y-m-d'), 'kind' => 'warning', 'title' => 'Solde faible', 'message' => sprintf('%s atteint %.2f €.', $this->accountManager->displayName($a), $balance), 'link' => '/bank/accounts/' . $a->getPublicId()];
-                }
-            }
-            if (in_array($s->getType(), [BankAlertSetting::BUDGET_RATE, BankAlertSetting::BUDGET_OVER], true)) {
-                foreach ($this->budgets->rows($user) as $row) {
-                    $b = $row['budget'];
-                    if ($s->getTargetType() === 'budget' && $s->getTargetPublicId() !== $b->getPublicId()) continue;
-                    $trigger = $s->getType() === BankAlertSetting::BUDGET_OVER ? $row['rate'] > 100 : $row['rate'] >= ($s->getThreshold() ?? 80);
-                    if ($trigger) $out[] = ['key' => 'bank_budget:' . $s->getPublicId() . ':' . $b->getPublicId() . ':' . $today->format('Y-m-d'), 'kind' => 'warning', 'title' => 'Budget à surveiller', 'message' => sprintf('%s est consommé à %.1f %%.', $b->getCategory()?->getName(), $row['rate']), 'link' => '/bank/budgets'];
-                }
-            }
-            if (in_array($s->getType(), [BankAlertSetting::RECURRING_UPCOMING, BankAlertSetting::RECURRING_MISSING], true)) {
-                foreach ($this->rules->findActiveForUser($user) as $r) {
-                    if ($s->getTargetType() === 'recurring' && $s->getTargetPublicId() !== $r->getPublicId()) continue;
-                    $next = \DateTimeImmutable::createFromInterface($r->getStartDate());
-                    while ($next < $today) $next = $this->schedule->nextOccurrence($r, $next);
-                    $label = $this->encryption->decrypt($r->getEncryptedLabel());
-                    if ($s->getType() === BankAlertSetting::RECURRING_UPCOMING && $next <= $today->modify('+' . (int)($s->getThreshold() ?? 3) . ' days')) $out[] = ['key' => 'bank_recurring_upcoming:' . $s->getPublicId() . ':' . $r->getPublicId() . ':' . $next->format('Y-m-d'), 'kind' => 'information', 'title' => 'Récurrence prochaine', 'message' => sprintf('%s (%.2f €) arrive le %s.', $label !== '' ? $label : 'Une opération récurrente', $r->getAmount(), $next->format('d/m/Y')), 'link' => '/bank/recurring'];
-                    $expected = $next > $today ? $this->previousOccurrence($r, $next) : $next;
-                    if ($s->getType() === BankAlertSetting::RECURRING_MISSING && $expected <= $today->modify('-' . (int)($s->getThreshold() ?? 2) . ' days') && !$this->transactions->findOneByRuleAndDate($user, $r, $expected)) $out[] = ['key' => 'bank_recurring_missing:' . $s->getPublicId() . ':' . $r->getPublicId() . ':' . $expected->format('Y-m-d'), 'kind' => 'warning', 'title' => 'Récurrence attendue absente', 'message' => sprintf('Aucune opération trouvée pour « %s », échéance du %s.', $label !== '' ? $label : 'cette récurrence', $expected->format('d/m/Y')), 'link' => '/bank/recurring'];
-                }
-            }
+        $rule = $transaction->getRecurringRule();
+        if ($rule !== null) {
+            return $overrides[BankAlertSetting::TARGET_RECURRING . ':' . $rule->getPublicId()] ?? null;
         }
-        return $out;
-    }
-    private function previousOccurrence($rule, \DateTimeImmutable $next): \DateTimeImmutable
-    {
-        $cursor = \DateTimeImmutable::createFromInterface($rule->getStartDate());
-        $previous = $cursor;
-        while ($cursor < $next) {
-            $previous = $cursor;
-            $cursor = $this->schedule->nextOccurrence($rule, $cursor);
+        $loan = $transaction->getLoanAccount();
+        if ($loan !== null) {
+            return $overrides[BankAlertSetting::TARGET_LOAN . ':' . $loan->getPublicId()] ?? null;
         }
-        return $previous;
+
+        return null;
     }
 }

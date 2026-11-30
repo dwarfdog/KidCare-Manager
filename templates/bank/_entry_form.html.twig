@@ -1,0 +1,98 @@
+{# Formulaire d'une operation, commun a la creation (page ou panneau) et a la modification.
+   Variables: form, mode ('new' ou 'edit'), action (adresse ou null), locked (operation verifiee),
+   suggestions (liste de l'aide a la saisie), accountPreset (compte impose par la page),
+   extraActions (boutons supplementaires, deja en HTML). #}
+{% set is_new = mode == 'new' %}
+{% set locked = locked|default(false) %}
+{% set lock_attr = locked ? {'readonly': 'readonly', 'tabindex': '-1', 'class': 'bank-locked'} : {} %}
+{% set has_options = not is_new or form.isExceptional.vars.checked or form.nature.vars.value or form.memberToken.vars.value or form.status.vars.value == 'planned' %}
+<div x-data="{ type: '{{ form.type.vars.value|default('expense') }}', more: {{ has_options ? 'true' : 'false' }} }"
+     data-controller="bank-category-filter{{ is_new ? ' bank-entry' : '' }}"
+     {% if is_new %}data-bank-entry-suggestions-value="{{ suggestions|default([])|json_encode|e('html_attr') }}" data-bank-entry-keep-account-value="{{ accountPreset|default(false) ? 'true' : 'false' }}"{% endif %}>
+    {{ form_start(form, {action: action|default(''), attr: {class: 'space-y-4'}}) }}
+        {{ form_errors(form) }}
+        <div>
+            <span class="mb-1 block text-sm font-medium text-slate-700">Type</span>
+            <div class="inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="Type d'opération">
+                {% for choice in form.type.vars.choices %}
+                    <button type="button" {{ locked ? 'disabled' }}
+                            @click="type = '{{ choice.value }}'; $nextTick(() => $refs.type.dispatchEvent(new Event('change', { bubbles: true })))"
+                            :class="type === '{{ choice.value }}' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'"
+                            :aria-pressed="(type === '{{ choice.value }}').toString()"
+                            class="rounded px-4 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60">{{ choice.label }}</button>
+                {% endfor %}
+            </div>
+            <div class="sr-only" aria-hidden="true">{{ form_widget(form.type, {attr: {'x-model': 'type', 'x-ref': 'type', 'tabindex': '-1', 'data-bank-category-filter-target': 'type', 'data-bank-entry-target': 'type', 'data-action': 'change->bank-category-filter#refresh'}}) }}</div>
+            {{ form_errors(form.type) }}
+        </div>
+        <div class="relative">
+            {{ form_label(form.label) }}
+            {{ form_errors(form.label) }}
+            {{ form_widget(form.label, {attr: {'autocomplete': 'off', 'data-bank-entry-target': 'label', 'data-action': 'input->bank-entry#search keydown->bank-entry#navigate blur->bank-entry#close'}}) }}
+            {% if is_new %}
+                <ul data-bank-entry-target="list" role="listbox" hidden class="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-md border border-slate-200 bg-white py-1 text-sm shadow-lg"></ul>
+            {% endif %}
+        </div>
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+                {{ form_label(form.amount) }}
+                {{ form_errors(form.amount) }}
+                {{ form_widget(form.amount, {attr: lock_attr|merge({'data-bank-entry-target': 'amount'})}) }}
+            </div>
+            <div>
+                {{ form_label(form.date) }}
+                {{ form_errors(form.date) }}
+                {{ form_widget(form.date, {attr: lock_attr}) }}
+            </div>
+            <div>
+                <label for="{{ form.account.vars.id }}" class="mb-1 block text-sm font-medium text-slate-700">
+                    <span x-text="type === 'internal_transfer' ? 'Depuis le compte' : 'Compte'"></span><span class="text-rose-600"> *</span>
+                </label>
+                {{ form_errors(form.account) }}
+                {{ form_widget(form.account, {attr: lock_attr|merge({'data-bank-entry-target': 'account', 'data-action': 'change->bank-entry#accountChosen'})}) }}
+            </div>
+            <div x-show="type === 'internal_transfer'" x-cloak>
+                {{ form_label(form.targetAccount) }}
+                {{ form_errors(form.targetAccount) }}
+                {{ form_widget(form.targetAccount, {attr: lock_attr}) }}
+            </div>
+            <div x-show="type !== 'internal_transfer'" x-cloak>
+                {{ form_label(form.category) }}
+                {{ form_errors(form.category) }}
+                {{ form_widget(form.category, {attr: {'data-bank-category-filter-target': 'category', 'data-bank-entry-target': 'category'}}) }}
+            </div>
+        </div>
+        {% if is_new %}
+            <button type="button" @click="more = !more" class="text-sm font-medium text-teal-700 hover:text-teal-900" :aria-expanded="more.toString()">
+                <i class="fa-solid fa-chevron-right text-[10px] transition-transform" :class="more ? 'rotate-90' : ''"></i> Plus d'options
+            </button>
+        {% endif %}
+        <div x-show="more" x-cloak class="grid grid-cols-1 gap-4 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-2">
+            <div>
+                {{ form_label(form.status) }}
+                {{ form_errors(form.status) }}
+                {{ form_widget(form.status, {attr: lock_attr}) }}
+                <p class="mt-1 text-xs text-slate-500">« Prévue » pour une date à venir : elle passera en réelle toute seule à sa date.</p>
+            </div>
+            <div x-show="type !== 'internal_transfer'" x-cloak>
+                {{ form_label(form.memberToken) }}
+                {{ form_errors(form.memberToken) }}
+                {{ form_widget(form.memberToken, {attr: {'data-bank-entry-target': 'member'}}) }}
+            </div>
+            <div x-show="type === 'income'" x-cloak class="sm:col-span-2">
+                {{ form_label(form.nature) }}
+                {{ form_errors(form.nature) }}
+                {{ form_widget(form.nature, {attr: {'data-bank-entry-target': 'nature'}}) }}
+                {{ form_help(form.nature) }}
+            </div>
+            <div x-show="type !== 'internal_transfer'" x-cloak class="sm:col-span-2">{{ form_row(form.isExceptional) }}</div>
+        </div>
+        <div class="flex flex-wrap gap-3 pt-1">
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
+            {% if is_new %}
+                <button name="again" value="1" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-tippy-content="Enregistre, puis rouvre le formulaire avec le même compte et la même date."><i class="fa-solid fa-plus"></i> Enregistrer et saisir une autre</button>
+            {% endif %}
+            {{ extraActions|default('')|raw }}
+        </div>
+    {{ form_end(form) }}
+</div>

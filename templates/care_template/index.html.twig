@@ -4,68 +4,228 @@
 {% block title %}Templates{% endblock %}
 
 {% block body %}
-<div class="space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <h1 class="text-2xl font-semibold">Templates de garde</h1>
-            <p class="text-sm text-slate-500">Planning type applicable a une semaine.</p>
-        </div>
-        <a href="{{ path('app_care_template_new') }}" class="inline-flex items-center justify-center rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">
-            <i class="fa-solid fa-plus mr-2"></i>Nouveau template
-        </a>
+{{ include('care/_tabs.html.twig') }}
+{% set suggestions = care_time_suggestions()|json_encode %}
+{% set cell = 'w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm' %}
+{% set several = nannies|length > 1 %}
+{% set sub_on = 'border-b-2 border-teal-600 text-teal-700' %}
+{% set sub_off = 'border-b-2 border-transparent text-slate-600 hover:text-slate-950' %}
+{% set subtabs = {vignettes: 'Vignettes', semaines: 'Semaines types', lot: 'Appliquer en lot'} %}
+{% set counts = {vignettes: presets|length, semaines: rows|length, lot: null} %}
+{# Colonnes du tableau des vignettes: debut, fin, duree, repas, nom, (nounou), retirer. #}
+{% set preset_grid = several ? 'md:grid-cols-[6.5rem_6.5rem_8.5rem_4.5rem_minmax(0,1fr)_13rem_2.5rem]' : 'md:grid-cols-[6.5rem_6.5rem_8.5rem_4.5rem_minmax(0,1fr)_2.5rem]' %}
+
+<div class="space-y-5" x-data="{ tab: '{{ tab }}', show(name) { this.tab = name; const url = new URL(window.location.href); url.searchParams.set('tab', name); window.history.replaceState({}, '', url); } }">
+    <div>
+        <h1 class="text-2xl font-semibold">Templates</h1>
+        <p class="text-sm text-slate-500">Tes modèles prêts à l'emploi : les vignettes (un créneau à glisser sur un jour du planning) et les semaines types (une semaine entière à appliquer).</p>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {% for template in templates %}
-            <article class="rounded-lg border border-slate-200 bg-white p-5">
-                <div class="flex items-start justify-between gap-3">
+    <div class="border-b border-slate-200">
+        <div class="flex flex-wrap gap-1 text-sm" role="tablist" aria-label="Vignettes, semaines types et application en lot">
+            {% for key, label in subtabs %}
+                <button type="button" role="tab" id="subtab-{{ key }}" aria-controls="panel-{{ key }}" :aria-selected="(tab === '{{ key }}').toString()" aria-selected="{{ tab == key ? 'true' : 'false' }}" @click="show('{{ key }}')" class="px-3 py-2 font-medium {{ tab == key ? sub_on : sub_off }}" :class="tab === '{{ key }}' ? '{{ sub_on }}' : '{{ sub_off }}'">
+                    {{ label }}{% if counts[key] is not null %} <span class="ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-xs font-semibold tabular-nums text-slate-600">{{ counts[key] }}</span>{% endif %}
+                </button>
+            {% endfor %}
+        </div>
+    </div>
+
+    {# ------------------------------------------------------------------ Vignettes #}
+    <section id="panel-vignettes" role="tabpanel" aria-labelledby="subtab-vignettes" x-show="tab === 'vignettes'" {{ tab != 'vignettes' ? 'x-cloak' : '' }} class="space-y-4">
+        <div>
+            <h2 class="text-lg font-semibold">Vignettes</h2>
+            <p class="text-sm text-slate-500">Un créneau prêt à l'emploi, par exemple 06:45 - 08:05. Sur le planning, tu le glisses sur un jour pour créer la garde. Elles sont rangées par heure de début.</p>
+        </div>
+        {% if nannies|length == 0 %}
+            <div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Ajoute d'abord une nounou pour créer des vignettes.</div>
+        {% else %}
+            <form method="post" action="{{ path('app_care_preset_batch') }}" class="rounded-lg border border-slate-200 bg-white p-4" x-data="presetTable()">
+                <input type="hidden" name="_token" value="{{ csrf_token('care_preset_batch') }}">
+                <div class="hidden gap-3 border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 md:grid {{ preset_grid }}">
+                    <span>Début</span><span>Fin</span><span>Durée</span><span>Repas</span><span>Nom (facultatif)</span>{% if several %}<span>Pour</span>{% endif %}<span class="sr-only">Retirer</span>
+                </div>
+                <div class="divide-y divide-slate-100">
+                    {% for preset in presets %}
+                        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem] items-center gap-x-3 gap-y-2 py-3 md:gap-3 md:py-2 {{ preset_grid }}" x-data="{ start: '{{ preset.startTime }}', end: '{{ preset.endTime }}', gone: false }" :class="gone ? 'opacity-50' : ''" data-preset-row>
+                            <input type="hidden" name="rows[{{ preset.publicId }}][remove]" :value="gone ? '1' : '0'" value="0">
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Début</span>
+                                <input type="text" name="rows[{{ preset.publicId }}][start_time]" value="{{ preset.startTime }}" x-model="start" :readonly="gone" required class="{{ cell }} tabular-nums" :class="gone ? 'line-through' : ''" data-controller="time-input" data-time-input-compact-value="true" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+                            </label>
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Fin</span>
+                                <input type="text" name="rows[{{ preset.publicId }}][end_time]" value="{{ preset.endTime }}" x-model="end" :readonly="gone" required class="{{ cell }} tabular-nums" :class="gone ? 'line-through' : ''" data-controller="time-input" data-time-input-compact-value="true" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+                            </label>
+                            <p class="order-last col-span-3 text-sm tabular-nums text-slate-600 md:order-none md:col-span-1"><span class="text-xs font-medium text-slate-600 md:sr-only">Durée : </span><span x-text="gone ? 'Sera retirée' : duration(start, end)">{{ preset.hours|number_format(2, ',', ' ') }} h</span></p>
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Repas</span>
+                                <input type="number" name="rows[{{ preset.publicId }}][meals]" min="0" max="9" value="{{ preset.mealsCount }}" :readonly="gone" class="{{ cell }}">
+                            </label>
+                            <label class="col-span-2 text-xs font-medium text-slate-600 md:col-span-1"><span class="md:sr-only">Nom (facultatif)</span>
+                                <input type="text" name="rows[{{ preset.publicId }}][label]" maxlength="80" value="{{ preset.label }}" :readonly="gone" class="{{ cell }}">
+                            </label>
+                            {% if several %}
+                                <label class="col-span-3 text-xs font-medium text-slate-600 md:col-span-1"><span class="md:sr-only">Pour</span>
+                                    <select name="rows[{{ preset.publicId }}][nanny]" class="{{ cell }}">
+                                        <option value="">Toutes les nounous</option>
+                                        {% for nanny in nannies %}<option value="{{ nanny.publicId }}" {{ preset.nanny and preset.nanny.publicId == nanny.publicId ? 'selected' : '' }}>{{ nanny.fullName }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                            {% endif %}
+                            <div class="self-end text-right md:self-auto">
+                                <button type="button" @click="gone = !gone" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50 hover:text-rose-800" :aria-label="gone ? 'Garder la vignette {{ preset.startTime }} - {{ preset.endTime }}' : 'Retirer la vignette {{ preset.startTime }} - {{ preset.endTime }}'" :title="gone ? 'Garder cette vignette' : 'Retirer cette vignette (appliqué à l\'enregistrement)'" aria-label="Retirer la vignette {{ preset.startTime }} - {{ preset.endTime }}">
+                                    <i class="fa-solid" :class="gone ? 'fa-rotate-left' : 'fa-xmark'"></i>
+                                </button>
+                            </div>
+                        </div>
+                    {% endfor %}
+                    <template x-for="(row, index) in fresh" :key="row.uid">
+                        <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem] items-center gap-x-3 gap-y-2 py-3 md:gap-3 md:py-2 {{ preset_grid }}" x-data="{ start: '', end: '' }">
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Début</span>
+                                <input type="text" :name="'new[' + index + '][start_time]'" x-model="start" placeholder="Nouvelle" class="{{ cell }} tabular-nums" data-controller="time-input" data-time-input-compact-value="true" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+                            </label>
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Fin</span>
+                                <input type="text" :name="'new[' + index + '][end_time]'" x-model="end" class="{{ cell }} tabular-nums" data-controller="time-input" data-time-input-compact-value="true" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
+                            </label>
+                            <p class="order-last col-span-3 text-sm tabular-nums text-slate-600 md:order-none md:col-span-1"><span class="text-xs font-medium text-slate-600 md:sr-only">Durée : </span><span x-text="duration(start, end) || 'Nouvelle vignette'">Nouvelle vignette</span></p>
+                            <label class="text-xs font-medium text-slate-600"><span class="md:sr-only">Repas</span>
+                                <input type="number" :name="'new[' + index + '][meals]'" min="0" max="9" value="0" class="{{ cell }}">
+                            </label>
+                            <label class="col-span-2 text-xs font-medium text-slate-600 md:col-span-1"><span class="md:sr-only">Nom (facultatif)</span>
+                                <input type="text" :name="'new[' + index + '][label]'" maxlength="80" class="{{ cell }}">
+                            </label>
+                            {% if several %}
+                                <label class="col-span-3 text-xs font-medium text-slate-600 md:col-span-1"><span class="md:sr-only">Pour</span>
+                                    <select :name="'new[' + index + '][nanny]'" class="{{ cell }}">
+                                        <option value="">Toutes les nounous</option>
+                                        {% for nanny in nannies %}<option value="{{ nanny.publicId }}">{{ nanny.fullName }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                            {% endif %}
+                            <div class="self-end text-right md:self-auto">
+                                <button type="button" x-show="fresh.length > 1" @click="dropRow(row.uid)" class="inline-flex h-8 w-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900" aria-label="Enlever cette ligne vide" title="Enlever cette ligne"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+                <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3">
+                    <button type="button" @click="addRow()" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-plus mr-2"></i>Ajouter une ligne</button>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <p class="text-xs text-slate-500">Une ligne laissée vide n'est pas créée. Retirer une vignette ne touche pas aux gardes déjà créées.</p>
+                        <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+                    </div>
+                </div>
+            </form>
+        {% endif %}
+    </section>
+
+    {# ------------------------------------------------------------------ Semaines types #}
+    <section id="panel-semaines" role="tabpanel" aria-labelledby="subtab-semaines" x-show="tab === 'semaines'" {{ tab != 'semaines' ? 'x-cloak' : '' }} class="space-y-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <h2 class="text-lg font-semibold">Semaines types</h2>
+                <p class="text-sm text-slate-500">Une semaine entière, avec ses créneaux jour par jour. Elle s'applique depuis le planning, ou sur plusieurs semaines avec « Appliquer en lot ».</p>
+            </div>
+            <a href="{{ path('app_care_template_new') }}" class="inline-flex shrink-0 items-center justify-center rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">
+                <i class="fa-solid fa-plus mr-2"></i>Nouveau template
+            </a>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {% for row in rows %}
+                {% set template = row.template %}
+                <article class="flex flex-col rounded-lg border border-slate-200 bg-white p-5">
                     <div class="min-w-0">
-                        <h2 class="font-semibold">{{ template.name }}</h2>
+                        <h3 class="font-semibold"><a href="{{ path('app_care_template_show', {'publicId': template.publicId}) }}" class="hover:text-teal-700">{{ template.name }}</a></h3>
                         <p class="text-sm text-slate-500">{{ template.nanny.fullName }}</p>
                     </div>
-                    <div class="flex items-center gap-1">
-                        {{ icons.link('eye', 'Voir le template ' ~ template.name, path('app_care_template_show', {'publicId': template.publicId}), 'primary') }}
-                        {{ icons.link('pen', 'Modifier le template ' ~ template.name, path('app_care_template_edit', {'publicId': template.publicId})) }}
+
+                    {# La semaine en un coup d'oeil: un jour avec creneau est plein, les autres sont estompes. #}
+                    <div class="mt-3 grid grid-cols-7 gap-1 text-center" aria-label="Jours avec créneau">
+                        {% for day, label in days %}
+                            {% set info = row.days[day] %}
+                            <div class="rounded-md px-0.5 py-1 {{ info.slots|length > 0 ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-600/20' : 'bg-slate-50 text-slate-500' }}" {% if info.slots|length > 0 %}data-tippy-content="{{ label }} : {% for slot in info.slots %}{{ slot.start }} - {{ slot.end }}{{ not loop.last ? ', ' : '' }}{% endfor %}"{% endif %}>
+                                <span class="block text-xs font-semibold">{{ label|slice(0, 3) }}</span>
+                                <span class="block text-[11px] tabular-nums">{{ info.slots|length > 0 ? info.hours|number_format(2, ',', ' ') ~ ' h' : '-' }}</span>
+                            </div>
+                        {% endfor %}
                     </div>
-                </div>
 
-                {% set activeDays = template.weekSchedule|filter(config => config.isActive)|length %}
-                <div class="mt-4 flex flex-wrap gap-2">
-                    {% for day, config in template.weekSchedule %}
-                        {% if config.isActive %}
-                            <span class="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-600/20">{{ days[day] }}</span>
+                    <p class="mt-3 text-sm text-slate-600">
+                        {% if row.slots == 0 %}
+                            <span class="text-amber-700">Aucun créneau</span>
+                        {% else %}
+                            <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|number_format(2, ',', ' ') }} h</span>{% if row.meals > 0 %} · {{ row.meals }} repas{% endif %}{% if row.cost is not null %} · <span class="font-semibold tabular-nums text-slate-900">{{ row.cost|number_format(2, ',', ' ') }} {{ currency }}</span> par semaine{% else %} · <span class="text-amber-700">aucun tarif en vigueur</span>{% endif %}
                         {% endif %}
-                    {% endfor %}
-                    {% if activeDays == 0 %}
-                        <span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 ring-1 ring-inset ring-amber-600/20">Aucun jour actif</span>
-                    {% endif %}
-                </div>
+                    </p>
 
-                <div class="mt-5 flex items-center gap-1">
-                    <form method="post" action="{{ path('app_care_template_duplicate', {'publicId': template.publicId}) }}">
-                        <input type="hidden" name="_token" value="{{ csrf_token('duplicate_template_' ~ template.publicId) }}">
-                        {{ icons.button('copy', 'Dupliquer le template ' ~ template.name) }}
-                    </form>
-                    <form
-                        method="post"
-                        action="{{ path('app_care_template_delete', {'publicId': template.publicId}) }}"
-                        data-controller="confirm"
-                        data-action="submit->confirm#submit"
-                        data-confirm-title-value="Supprimer ce template ?"
-                        data-confirm-text-value="Cette action supprime uniquement le modele, pas les gardes deja creees."
-                        data-confirm-confirm-text-value="Supprimer"
-                    >
-                        <input type="hidden" name="_token" value="{{ csrf_token('delete_template_' ~ template.publicId) }}">
-                        {{ icons.button('trash-can', 'Supprimer le template ' ~ template.name, 'danger') }}
-                    </form>
+                    <div class="mt-auto flex items-center gap-1 pt-4">
+                        <a href="{{ path('app_care_template_edit', {'publicId': template.publicId}) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-pen mr-1.5 text-xs"></i>Modifier</a>
+                        {{ icons.link('eye', 'Voir le template ' ~ template.name, path('app_care_template_show', {'publicId': template.publicId}), 'primary') }}
+                        <form method="post" action="{{ path('app_care_template_duplicate', {'publicId': template.publicId}) }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('duplicate_template_' ~ template.publicId) }}">
+                            {{ icons.button('copy', 'Dupliquer le template ' ~ template.name) }}
+                        </form>
+                        <form
+                            method="post"
+                            action="{{ path('app_care_template_delete', {'publicId': template.publicId}) }}"
+                            class="ml-auto"
+                            data-controller="confirm"
+                            data-action="submit->confirm#submit"
+                            data-confirm-title-value="Supprimer ce template ?"
+                            data-confirm-text-value="Cette action supprime uniquement le modèle, pas les gardes déjà créées."
+                            data-confirm-confirm-text-value="Supprimer"
+                        >
+                            <input type="hidden" name="_token" value="{{ csrf_token('delete_template_' ~ template.publicId) }}">
+                            {{ icons.button('trash-can', 'Supprimer le template ' ~ template.name, 'danger') }}
+                        </form>
+                    </div>
+                </article>
+            {% else %}
+                <div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2 xl:col-span-3">
+                    <i class="fa-regular fa-calendar-plus mb-2 text-xl text-slate-300"></i>
+                    <p>Aucun template.</p>
                 </div>
-            </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    {# ------------------------------------------------------------------ Application en lot #}
+    <section id="panel-lot" role="tabpanel" aria-labelledby="subtab-lot" x-show="tab === 'lot'" {{ tab != 'lot' ? 'x-cloak' : '' }} class="space-y-4">
+        <div>
+            <h2 class="text-lg font-semibold">Appliquer en lot</h2>
+            <p class="text-sm text-slate-500">Coche les templates d'une semaine type et le nombre de semaines à préparer. Un créneau déjà occupé par une garde n'est pas recréé.</p>
+        </div>
+        {% if rows|length > 0 %}
+            <form method="post" action="{{ path('app_care_template_apply_batch') }}" class="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+                <input type="hidden" name="_token" value="{{ csrf_token('template_batch') }}">
+                <fieldset>
+                    <legend class="text-sm font-medium text-slate-700">Templates</legend>
+                    <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                        {% for row in rows %}
+                            <label class="flex items-start gap-3 rounded-md border border-slate-200 p-3 text-sm text-slate-700 hover:bg-slate-50">
+                                <input type="checkbox" name="templates[]" value="{{ row.template.publicId }}" class="mt-0.5 rounded border-slate-300">
+                                <span class="min-w-0">
+                                    <span class="block font-medium text-slate-900">{{ row.template.name }}</span>
+                                    <span class="block text-xs text-slate-500">{{ row.template.nanny.fullName }} · <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|number_format(2, ',', ' ') }} h{% if row.cost is not null %} · {{ row.cost|number_format(2, ',', ' ') }} {{ currency }} par semaine{% endif %}</span></span>
+                                </span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-[14rem_10rem_auto] sm:items-end sm:justify-start">
+                    <label class="text-sm font-medium text-slate-700">À partir de la semaine du
+                        <input type="date" name="start" required value="{{ 'monday this week'|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                    </label>
+                    <label class="text-sm font-medium text-slate-700">Nombre de semaines
+                        <select name="weeks" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+                            {% for count in 1..8 %}<option value="{{ count }}" {{ count == 4 ? 'selected' : '' }}>{{ count }}</option>{% endfor %}
+                        </select>
+                    </label>
+                    <button class="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Appliquer</button>
+                </div>
+            </form>
         {% else %}
-            <div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2 xl:col-span-3">
-                <i class="fa-regular fa-calendar-plus mb-2 text-xl text-slate-300"></i>
-                <p>Aucun template.</p>
-            </div>
-        {% endfor %}
-    </div>
+            <div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">Crée d'abord une semaine type dans l'onglet « Semaines types ».</div>
+        {% endif %}
+    </section>
 </div>
 {% endblock %}

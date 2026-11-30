@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+<div class="mx-auto max-w-3xl rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
+    <h1 class="text-lg font-semibold">{{ title }}</h1>
+    <p class="mb-5 mt-1 text-sm text-slate-500">Les opérations déjà réalisées ne changent pas. Les prévisions jamais retouchées sont remplacées par celles de la nouvelle règle ; celles que tu as modifiées à la main sont conservées.</p>
+    {{ include('bank/_recurring_fields.html.twig', {form: form}) }}
+</div>
+{% endblock %}

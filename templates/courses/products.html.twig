@@ -5,27 +5,51 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="rounded-lg border border-slate-200 bg-white">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <h1 class="text-lg font-semibold">Produits</h1>
-        <a href="{{ path('app_courses_product_new') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><i class="fa-solid fa-plus"></i> Nouveau produit</a>
+<div class="rounded-lg border border-slate-200 bg-white" x-data="{ q: '', cat: '' }">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div>
+            <h1 class="text-lg font-semibold">Produits <span class="text-sm font-normal text-slate-500">({{ products|length }})</span></h1>
+            <p class="text-xs text-slate-500">Un produit créé par un ticket porte le libellé de ce ticket. Le même article acheté sous deux libellés se fusionne depuis sa fiche.</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-3">
+            <label class="text-xs text-slate-500">Chercher
+                <input type="search" x-model="q" placeholder="Nom du produit" class="mt-1 block w-56 rounded-md border border-slate-300 px-3 py-2 text-sm">
+            </label>
+            <label class="text-xs text-slate-500">Catégorie
+                <select x-model="cat" class="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
+                    <option value="">Toutes</option>
+                    {% for category in products|map(p => p.category ? p.category.name : 'Sans catégorie')|reduce((carry, c) => c in carry ? carry : carry|merge([c]), [])|sort %}
+                        <option value="{{ category }}">{{ category }}</option>
+                    {% endfor %}
+                </select>
+            </label>
+            {% set unclassified = products|filter(p => p.category is null or p.category.name|lower == 'autres')|length %}
+            {% if unclassified %}<a href="{{ path('app_courses_products_classify') }}" class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"><i class="fa-solid fa-tags"></i> Classer {{ unclassified }} produit{{ unclassified > 1 ? 's' }} en « Autres »</a>{% endif %}
+            <a href="{{ path('app_courses_product_new') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Nouveau produit</a>
+        </div>
     </div>
     <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
                 <tr>
                     <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Produit</th>
-                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Categorie</th>
-                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Unite</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Catégorie</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Prix suivi par</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Contenance</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Code-barres</th>
+                    <th class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500" data-tippy-content="Nombre de lignes de tickets confirmés qui portent ce produit.">Achats</th>
                     <th class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Actions</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 {% for product in products %}
-                    <tr class="hover:bg-slate-50">
+                    <tr class="hover:bg-slate-50" x-show="(q === '' || $el.dataset.text.includes(q.toLowerCase())) && (cat === '' || $el.dataset.category === cat)" data-text="{{ productManager.name(product)|lower }}" data-category="{{ product.category ? product.category.name : 'Sans catégorie' }}">
                         <td class="px-5 py-3 text-sm font-medium">{{ productManager.name(product) }}</td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ product.category ? product.category.name : '—' }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-500">{{ product.defaultUnit }}</td>
+                        <td class="px-5 py-3 text-sm text-slate-500">{{ product.defaultUnit|course_unit }}</td>
+                        <td class="px-5 py-3 text-sm text-slate-500">{{ course_content(product.packageQuantity, product.contentUnit) ?: '—' }}</td>
+                        <td class="px-5 py-3 text-sm tabular-nums text-slate-500">{{ product.barcode ?? '—' }}</td>
+                        <td class="px-5 py-3 text-right text-sm tabular-nums text-slate-500">{{ purchases[product.id] ?? 0 }}</td>
                         <td class="px-5 py-3 text-right text-sm">
                             <span class="inline-flex items-center gap-1">
                                 {{ icons.link('chart-line', 'Voir les prix de ' ~ productManager.name(product), path('app_courses_analytics', {product: product.publicId}), 'primary') }}
@@ -38,7 +62,7 @@
                         </td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="4" class="px-5 py-8 text-center text-sm text-slate-500">Aucun produit.</td></tr>
+                    <tr><td colspan="7" class="px-5 py-8 text-center text-sm text-slate-500">Aucun produit.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

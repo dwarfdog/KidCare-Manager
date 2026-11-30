@@ -21,7 +21,7 @@ final class BankGoalType extends AbstractType
             ->add('name', TextType::class, [
                 'label' => 'Objectif',
                 'constraints' => [new NotBlank()],
-                'attr' => ['placeholder' => 'Ex: Vacances, matelas de securite...'],
+                'attr' => ['placeholder' => 'Vacances, matelas de sécurité…'],
             ])
             ->add('targetAmount', NumberType::class, [
                 'label' => 'Montant cible (€)',
@@ -29,23 +29,31 @@ final class BankGoalType extends AbstractType
                 'constraints' => [new GreaterThan(0)],
             ])
             ->add('linkedAccount', ChoiceType::class, [
-                'label' => 'Compte lie (optionnel)',
+                'label' => 'Compte lié (facultatif)',
                 'required' => false,
-                'placeholder' => '— Suivi manuel —',
+                'placeholder' => '— Aucun —',
                 'choices' => $options['account_choices'],
-                'help' => 'Si un compte est choisi, le montant actuel suit automatiquement son solde.',
+                'help' => 'Si un compte est choisi, la progression suit son solde.',
+            ])
+            ->add('linkedRule', ChoiceType::class, [
+                'label' => 'Récurrence qui alimente l\'objectif (facultatif)',
+                'required' => false,
+                'placeholder' => '— Aucune —',
+                'choices' => $options['rule_choices'],
+                'help' => 'Chaque échéance réalisée de cette récurrence fait avancer l\'objectif. Ignorée si un compte est lié.',
             ])
             ->add('currentAmount', NumberType::class, [
-                'label' => 'Montant deja epargne (€)',
+                'label' => 'Montant de départ (€)',
+                'help' => 'Ce qui était déjà mis de côté avant le suivi. Ignoré si un compte est lié.',
                 'scale' => 2,
                 'required' => false,
                 'empty_data' => '0',
             ])
             ->add('targetDate', DateType::class, [
-                'label' => 'Date cible (optionnel)',
+                'label' => 'Date cible (facultative)',
                 'required' => false,
                 'widget' => 'single_text',
-                'help' => 'Permet de calculer l\'epargne mensuelle necessaire.',
+                'help' => 'Permet de calculer l\'épargne mensuelle nécessaire.',
             ]);
     }
 
@@ -54,6 +62,7 @@ final class BankGoalType extends AbstractType
         $resolver->setDefaults([
             'data_class' => BankGoal::class,
             'account_choices' => [],
+            'rule_choices' => [],
         ]);
     }
 }

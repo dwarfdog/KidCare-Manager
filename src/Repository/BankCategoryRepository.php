@@ -53,7 +53,7 @@ class BankCategoryRepository extends ServiceEntityRepository
             ->andWhere('account.archivedAt IS NULL')
             ->andWhere('transaction.status IN (:statuses)')
             ->setParameter('user', $user)
-            ->setParameter('statuses', [BankTransaction::STATUS_REAL, BankTransaction::STATUS_RECONCILED])
+            ->setParameter('statuses', [BankTransaction::STATUS_REAL])
             ->groupBy('category.id')
             ->orderBy('category.name', 'ASC')
             ->getQuery()

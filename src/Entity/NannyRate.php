@@ -8,8 +8,9 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: NannyRateRepository::class)]
-#[ORM\UniqueConstraint(name: 'UNIQ_NANNY_RATE_EFFECTIVE_DATE', fields: ['user', 'nanny', 'effectiveFrom'])]
-#[ORM\UniqueConstraint(name: 'UNIQ_NANNY_RATE_SNAPSHOT_EFFECTIVE_DATE', fields: ['user', 'nannySnapshotKey', 'effectiveFrom'])]
+// Un seul tarif actif par date d'effet: controle par l'application (NannyRateManager). Une contrainte en base
+// compterait aussi les tarifs archives et empecherait de recreer un tarif a la date d'un tarif supprime.
+#[ORM\Index(columns: ['user_id', 'nanny_id', 'effective_from'], name: 'IDX_NANNY_RATE_EFFECTIVE_DATE')]
 #[ORM\Index(columns: ['user_id', 'nanny_snapshot_key', 'effective_from'], name: 'IDX_NANNY_RATE_SNAPSHOT_DATE')]
 class NannyRate
 {

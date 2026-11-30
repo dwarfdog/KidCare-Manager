@@ -64,7 +64,7 @@ final class CourseStatisticsService
         if ($previousSalary !== null && $nextSalary !== null) {
             $periodEnd = $nextSalary->modify('-1 day');
 
-            return [$previousSalary, $periodEnd, sprintf('Periode du %s au %s', $previousSalary->format('d/m'), $periodEnd->format('d/m'))];
+            return [$previousSalary, $periodEnd, sprintf('Période du %s au %s', $previousSalary->format('d/m'), $periodEnd->format('d/m'))];
         }
 
         $monthStart = $today->modify('first day of this month');

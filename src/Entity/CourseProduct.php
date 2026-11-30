@@ -42,8 +42,25 @@ class CourseProduct
     #[ORM\Column(length: 12)]
     private string $defaultUnit = self::UNIT_PIECE;
 
+    /** Contenance d'une piece (250 pour un paquet de 250 g), dans l'unite $contentUnit. */
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
     private ?string $packageQuantity = null;
+
+    /** Unite de la contenance (g, kg, ml, l, piece pour un lot de n pieces). */
+    #[ORM\Column(length: 12, nullable: true)]
+    private ?string $contentUnit = null;
+
+    /** Code-barres (EAN) du produit, lu sur un ticket ou saisi. */
+    #[ORM\Column(length: 14, nullable: true)]
+    private ?string $barcode = null;
+
+    /** Nom du produit en allemand (saisi, ou lu dans Open Food Facts). */
+    #[ORM\Column(length: 2048, nullable: true)]
+    private ?string $encryptedGermanName = null;
+
+    /** Derniere interrogation d'Open Food Facts pour ce code-barres. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $offCheckedAt = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -149,5 +166,54 @@ class CourseProduct
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function getContentUnit(): ?string
+    {
+        return $this->contentUnit;
+    }
+
+    public function setContentUnit(?string $contentUnit): static
+    {
+        $this->contentUnit = $contentUnit !== null && in_array($contentUnit, self::UNITS, true) ? $contentUnit : null;
+
+        return $this;
+    }
+
+    public function getBarcode(): ?string
+    {
+        return $this->barcode;
+    }
+
+    public function setBarcode(?string $barcode): static
+    {
+        $barcode = $barcode !== null ? preg_replace('/\D/', '', $barcode) : null;
+        $this->barcode = $barcode !== null && strlen($barcode) >= 8 ? substr($barcode, 0, 14) : null;
+
+        return $this;
+    }
+
+    public function getEncryptedGermanName(): ?string
+    {
+        return $this->encryptedGermanName;
+    }
+
+    public function setEncryptedGermanName(?string $encryptedGermanName): static
+    {
+        $this->encryptedGermanName = $encryptedGermanName;
+
+        return $this;
+    }
+
+    public function getOffCheckedAt(): ?\DateTimeInterface
+    {
+        return $this->offCheckedAt;
+    }
+
+    public function setOffCheckedAt(?\DateTimeInterface $offCheckedAt): static
+    {
+        $this->offCheckedAt = $offCheckedAt;
+
+        return $this;
     }
 }

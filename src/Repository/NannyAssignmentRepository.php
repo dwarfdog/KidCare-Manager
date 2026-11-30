@@ -42,6 +42,11 @@ class NannyAssignmentRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    public function findOneForUser(User $user, string $publicId): ?NannyAssignment
+    {
+        return $this->findOneBy(['user' => $user, 'publicId' => $publicId]);
+    }
+
     public function countActiveOrHistoricalForNanny(Nanny $nanny): int
     {
         return (int) $this->createQueryBuilder('a')

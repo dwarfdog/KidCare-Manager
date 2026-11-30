@@ -1,33 +1,59 @@
 {% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Import bancaire{% endblock %}
+{% block title %}Import{% endblock %}
 
-{% import 'components/_icon_action.html.twig' as icons %}
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
-<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
-    <div class="rounded-lg border border-slate-200 bg-white p-5 lg:col-span-2">
-        <h1 class="mb-5 text-lg font-semibold">Importer un CSV</h1>
-        {{ form_start(form, {attr: {class: 'grid gap-4'}}) }}
-            {{ form_widget(form) }}
-            <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">Importer</button>
-        {{ form_end(form) }}
-    </div>
-    <div class="rounded-lg border border-slate-200 bg-white">
-        <div class="border-b border-slate-200 px-5 py-4">
-            <h2 class="text-base font-semibold">Derniers imports</h2>
-        </div>
+
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h1 class="text-xl font-semibold">Importer un fichier de la banque</h1>
+        <p class="mt-1 text-sm text-slate-500">Télécharge l'export des opérations sur le site de ta banque (format CSV), puis dépose-le ici. Le séparateur, les dates et les colonnes sont reconnus automatiquement ; tu vérifies l'aperçu avant que quoi que ce soit ne soit enregistré.</p>
+        <form method="post" enctype="multipart/form-data" class="mt-5 space-y-4">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_import') }}">
+            <label class="block text-sm font-medium text-slate-700">Compte concerné
+                <select name="account" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                    {% for name, account in accounts %}<option value="{{ account.publicId }}" {{ app.request.query.get('account') == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="block text-sm font-medium text-slate-700">Fichier (CSV, 5 Mo maximum)
+                <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" required class="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-semibold">
+            </label>
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-eye"></i> Lire le fichier et voir l'aperçu</button>
+        </form>
+        <ul class="mt-5 space-y-1.5 border-t border-slate-100 pt-4 text-sm text-slate-600">
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Une ligne déjà importée n'est jamais reprise : tu peux importer des fichiers qui se chevauchent.</li>
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Une ligne qui correspond à une opération déjà saisie (ou à une récurrence, une échéance de prêt) la <strong>rapproche</strong> au lieu de créer un doublon.</li>
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Ce qui vient de la banque est marqué vérifié.</li>
+        </ul>
+    </section>
+
+    <aside class="rounded-lg border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-5 py-4 text-base font-semibold">Derniers imports</h2>
         <div class="divide-y divide-slate-100">
             {% for batch in batches %}
-                <div class="px-5 py-3 text-sm">
-                    <p class="font-medium">{{ batch.originalFilename }}</p>
-                    <p class="text-xs text-slate-500">{{ batch.importedCount }} ajoutee(s), {{ batch.skippedCount }} ignoree(s), {{ batch.errorCount }} erreur(s)</p>
-                    {% if not batch.undoneAt %}<form method="post" action="{{ path('app_bank_import_undo', {publicId: batch.publicId}) }}" class="mt-2" data-controller="confirm" data-confirm-message-value="Les opérations intactes seront archivées. Les opérations modifiées seront conservées."><input type="hidden" name="_token" value="{{ csrf_token('bank_import_undo_' ~ batch.publicId) }}">{{ icons.button('rotate-left', 'Annuler l\'import ' ~ batch.originalFilename, 'danger') }}</form>{% else %}<p class="mt-1 text-xs font-medium text-slate-400">Import annulé le {{ batch.undoneAt|date('d/m/Y') }}</p>{% endif %}
+                <div class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                    <div class="min-w-0">
+                        <p class="truncate font-medium text-slate-900">{{ batch.originalFilename }}</p>
+                        <p class="text-xs text-slate-500">{{ batch.createdAt|date('d/m/Y H:i') }} · {{ batch.account ? accountManager.displayName(batch.account) : '' }} · {{ batch.importedCount }} créée(s), {{ batch.skippedCount }} écartée(s){% if batch.undone %} · annulé{% endif %}</p>
+                    </div>
+                    {% if not batch.undone and batch.importedCount > 0 %}
+                        {{ ui.confirm_button(
+                            path('app_bank_import_undo', {publicId: batch.publicId}),
+                            csrf_token('bank_import_undo_' ~ batch.publicId),
+                            'Annuler',
+                            'Annuler cet import ?',
+                            'Les opérations qu\'il a créées et que tu n\'as pas modifiées seront archivées. Les opérations rapprochées restent en place.',
+                            'Annuler l\'import',
+                            'rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50'
+                        ) }}
+                    {% endif %}
                 </div>
             {% else %}
-                <p class="px-5 py-4 text-sm text-slate-500">Aucun import.</p>
+                <p class="px-5 py-6 text-sm text-slate-500">Aucun import pour l'instant. Une fois la synchronisation bancaire réglée (menu Outils), ses relevés apparaîtront aussi ici.</p>
             {% endfor %}
         </div>
-    </div>
+    </aside>
 </div>
 {% endblock %}

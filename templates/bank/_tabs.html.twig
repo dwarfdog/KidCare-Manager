@@ -1,56 +1,72 @@
 {% set current_route = app.request.attributes.get('_route')|default('') %}
-{% set groups = {
-    comptes: {
-        label: 'Comptes',
-        icon: 'building-columns',
-        active: current_route starts with 'app_bank_account' or current_route starts with 'app_bank_loans' or current_route starts with 'app_bank_transfer',
+{% set groups = [
+    {
+        label: 'Comptes', icon: 'building-columns',
         items: [
-            {route: 'app_bank_accounts', prefix: 'app_bank_account', label: 'Comptes', icon: 'building-columns'},
-            {route: 'app_bank_loans', prefix: 'app_bank_loans', label: 'Prets', icon: 'hand-holding-dollar'},
-            {route: 'app_bank_transfer_new', prefix: 'app_bank_transfer', label: 'Virements', icon: 'right-left'},
+            {route: 'app_bank_accounts', prefixes: ['app_bank_account'], label: 'Comptes', icon: 'building-columns'},
+            {route: 'app_bank_loans', prefixes: ['app_bank_loans', 'app_bank_loan_show', 'app_bank_loan_re', 'app_bank_loan_cl', 'app_bank_loan_de', 'app_bank_loan_terms'], label: 'Prêts', icon: 'hand-holding-dollar'},
+            {route: 'app_bank_loan_capacity', prefixes: ['app_bank_loan_capacity'], label: 'Capacité d\'emprunt', icon: 'gauge-high'},
+            {route: 'app_bank_household', prefixes: ['app_bank_household'], label: 'Foyer', icon: 'people-roof'},
         ],
     },
-    suivi: {
-        label: 'Suivi',
-        icon: 'chart-line',
-        active: current_route starts with 'app_bank_budgets' or current_route starts with 'app_bank_goals' or current_route starts with 'app_bank_analytics' or current_route starts with 'app_bank_net_worth',
+    {
+        label: 'Prévisions', icon: 'calendar-days',
         items: [
-            {route: 'app_bank_budgets', prefix: 'app_bank_budgets', label: 'Budgets', icon: 'scale-balanced'},
-            {route: 'app_bank_goals', prefix: 'app_bank_goals', label: 'Objectifs', icon: 'bullseye'},
-            {route: 'app_bank_analytics', prefix: 'app_bank_analytics', label: 'Analyses', icon: 'chart-pie'},
-            {route: 'app_bank_net_worth', prefix: 'app_bank_net_worth', label: 'Patrimoine', icon: 'sack-dollar'},
+            {route: 'app_bank_calendar', prefixes: ['app_bank_calendar'], label: 'Calendrier des échéances', icon: 'calendar-days'},
+            {route: 'app_bank_forecast', prefixes: ['app_bank_forecast', 'app_bank_hypothesis'], label: 'Trésorerie à venir et hypothèses', icon: 'chart-area'},
         ],
     },
-    outils: {
-        label: 'Outils',
-        icon: 'toolbox',
-        active: current_route starts with 'app_bank_import' or current_route starts with 'app_bank_categories' or current_route starts with 'app_bank_category_rule' or current_route starts with 'app_bank_reconciliation' or current_route starts with 'app_bank_simulation' or current_route starts with 'app_bank_alert',
+    {
+        label: 'Suivi', icon: 'chart-line',
         items: [
-            {route: 'app_bank_import', prefix: 'app_bank_import', label: 'Import', icon: 'file-import'},
-            {route: 'app_bank_categories', prefix: 'app_bank_categories', label: 'Categories', icon: 'tags'},
-            {route: 'app_bank_category_rules', prefix: 'app_bank_category_rule', label: 'Règles', icon: 'code-branch'},
-            {route: 'app_bank_reconciliation', prefix: 'app_bank_reconciliation', label: 'Rapprochement', icon: 'file-invoice'},
-            {route: 'app_bank_simulations', prefix: 'app_bank_simulation', label: 'Simulations', icon: 'wand-magic-sparkles'},
-            {route: 'app_bank_alerts', prefix: 'app_bank_alert', label: 'Alertes', icon: 'bell'},
+            {route: 'app_bank_budgets', prefixes: ['app_bank_budgets', 'app_bank_budget_edit', 'app_bank_budget_archive'], label: 'Budgets', icon: 'scale-balanced'},
+            {route: 'app_bank_goals', prefixes: ['app_bank_goal', 'app_bank_savings'], label: 'Épargne et objectifs', icon: 'bullseye'},
+            {route: 'app_bank_analytics', prefixes: ['app_bank_analytics'], label: 'Analyses', icon: 'chart-pie'},
+            {route: 'app_bank_report', prefixes: ['app_bank_report'], label: 'Bilan mensuel', icon: 'file-lines'},
+            {route: 'app_bank_budget_split', prefixes: ['app_bank_budget_split'], label: 'Besoins, envies, épargne', icon: 'chart-simple'},
+            {route: 'app_bank_net_worth', prefixes: ['app_bank_net_worth', 'app_bank_asset'], label: 'Patrimoine', icon: 'sack-dollar'},
         ],
     },
-} %}
-<div class="mb-4">
-<div class="border-b border-slate-200">
-    <nav class="flex flex-wrap items-center gap-1 text-sm">
-        <a href="{{ path('app_bank_index') }}" class="px-3 py-2 font-medium {{ current_route == 'app_bank_index' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Tableau</a>
-        <a href="{{ path('app_bank_transactions') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_bank_transaction' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Operations</a>
-        <a href="{{ path('app_bank_recurring') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_bank_recurring' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Recurrences</a>
-        {% for key, group in groups %}
-            <div class="relative" x-data="{ open: false }" @click.away="open = false">
-                <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex items-center gap-1.5 px-3 py-2 font-medium {{ group.active ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">
+    {
+        label: 'Outils', icon: 'toolbox',
+        items: [
+            {route: 'app_bank_balance_check', prefixes: ['app_bank_balance_check'], label: 'Contrôle du solde', icon: 'scale-balanced'},
+            {route: 'app_bank_transactions_categorize', prefixes: ['app_bank_transactions_categorize'], label: 'Catégoriser en série', icon: 'wand-magic-sparkles'},
+            {route: 'app_bank_import', prefixes: ['app_bank_import', 'app_bank_incoming'], label: 'Import d\'un fichier', icon: 'file-import'},
+            {route: 'app_bank_sync', prefixes: ['app_bank_sync'], label: 'Synchronisation bancaire', icon: 'rotate'},
+            {route: 'app_bank_categories', prefixes: ['app_bank_categories', 'app_bank_category_edit', 'app_bank_category_archive'], label: 'Catégories', icon: 'tags'},
+            {route: 'app_bank_category_rules', prefixes: ['app_bank_category_rule'], label: 'Règles de catégorisation', icon: 'code-branch'},
+            {route: 'app_bank_alerts', prefixes: ['app_bank_alert'], label: 'Alertes', icon: 'bell'},
+        ],
+    },
+] %}
+{% set tab_on = 'border-b-2 border-teal-600 text-teal-700' %}
+{% set tab_off = 'border-b-2 border-transparent text-slate-600 hover:text-slate-950' %}
+<div class="bank-tabs mb-5 border-b border-slate-200">
+    <nav class="flex flex-wrap items-center gap-1 text-sm" aria-label="Navigation du module Banque">
+        <a href="{{ path('app_bank_index') }}" class="px-3 py-2 font-medium {{ current_route == 'app_bank_index' ? tab_on : tab_off }}">Tableau de bord</a>
+        <a href="{{ path('app_bank_transactions') }}" class="px-3 py-2 font-medium {{ (current_route starts with 'app_bank_transaction' and current_route != 'app_bank_transactions_categorize') or current_route starts with 'app_bank_attachment' or current_route starts with 'app_bank_transfer' ? tab_on : tab_off }}">Opérations</a>
+        <a href="{{ path('app_bank_recurring') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_bank_recurring' ? tab_on : tab_off }}">Récurrences</a>
+        {% for group in groups %}
+            {% set group_active = false %}
+            {% for item in group.items %}
+                {% for prefix in item.prefixes %}
+                    {% if current_route starts with prefix %}{% set group_active = true %}{% endif %}
+                {% endfor %}
+            {% endfor %}
+            <div class="relative" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex items-center gap-1.5 px-3 py-2 font-medium {{ group_active ? tab_on : tab_off }}">
                     <i class="fa-solid fa-{{ group.icon }} text-xs"></i>
                     {{ group.label }}
-                    <i class="fa-solid fa-chevron-down text-[10px]" :class="open ? 'rotate-180' : ''"></i>
+                    <i class="fa-solid fa-chevron-down text-[10px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
                 </button>
-                <div x-show="open" x-cloak x-transition class="absolute left-0 top-full z-20 mt-1 w-52 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                <div x-show="open" x-cloak x-transition class="absolute left-0 top-full z-20 mt-1 w-64 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
                     {% for item in group.items %}
-                        <a href="{{ path(item.route) }}" @click="open = false" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with item.prefix ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}">
+                        {% set item_active = false %}
+                        {% for prefix in item.prefixes %}
+                            {% if current_route starts with prefix %}{% set item_active = true %}{% endif %}
+                        {% endfor %}
+                        <a href="{{ path(item.route) }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ item_active ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}">
                             <i class="fa-solid fa-{{ item.icon }} w-4 text-center text-xs"></i>
                             {{ item.label }}
                         </a>
@@ -59,5 +75,4 @@
             </div>
         {% endfor %}
     </nav>
-</div>
 </div>

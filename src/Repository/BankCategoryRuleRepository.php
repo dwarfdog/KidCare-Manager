@@ -7,7 +7,7 @@ use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
-/** @extends ServiceEntityRepository<BankCategoryRule> */ final class BankCategoryRuleRepository extends ServiceEntityRepository
+/** @extends ServiceEntityRepository<BankCategoryRule> */ class BankCategoryRuleRepository extends ServiceEntityRepository
 {
     public function __construct(ManagerRegistry $r)
     {

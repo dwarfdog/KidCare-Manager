@@ -7,15 +7,16 @@
         items: [
             {route: 'app_courses_products', prefix: 'app_courses_product', label: 'Produits', icon: 'basket-shopping'},
             {route: 'app_courses_stores', prefix: 'app_courses_store', label: 'Magasins', icon: 'shop'},
-            {route: 'app_courses_categories', prefix: 'app_courses_categor', label: 'Categories', icon: 'tags'},
+            {route: 'app_courses_categories', prefix: 'app_courses_categor', label: 'Catégories', icon: 'tags'},
         ],
     },
     outils: {
         label: 'Outils',
         icon: 'toolbox',
-        active: current_route starts with 'app_courses_import_profile',
+        active: current_route starts with 'app_courses_import_profile' or current_route starts with 'app_courses_settings',
         items: [
             {route: 'app_courses_import_profiles', prefix: 'app_courses_import_profile', label: 'Profils d\'import', icon: 'file-import'},
+            {route: 'app_courses_settings', prefix: 'app_courses_settings', label: 'Réglages', icon: 'gear'},
         ],
     },
 } %}
@@ -25,6 +26,7 @@
         <a href="{{ path('app_courses_index') }}" class="px-3 py-2 font-medium {{ current_route == 'app_courses_index' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Tableau</a>
         <a href="{{ path('app_courses_receipts') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_courses_receipt' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Tickets</a>
         <a href="{{ path('app_courses_shopping_lists') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_courses_shopping_list' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Listes de courses</a>
+        <a href="{{ path('app_courses_offers') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_courses_offer' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Offres</a>
         <a href="{{ path('app_courses_analytics') }}" class="px-3 py-2 font-medium {{ current_route starts with 'app_courses_analytics' ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">Analyses</a>
         {% for key, group in groups %}
             <div class="relative" x-data="{ open: false }" @click.away="open = false">
@@ -43,7 +45,7 @@
                 </div>
             </div>
         {% endfor %}
-        <a href="{{ path('app_courses_receipt_upload') }}" class="ml-auto mb-1 rounded-md bg-teal-600 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><i class="fa-solid fa-plus"></i> Importer un ticket</a>
+        <a href="{{ path('app_courses_receipt_upload') }}" class="ml-auto mb-1 rounded-md bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Importer un ticket</a>
     </nav>
 </div>
 </div>

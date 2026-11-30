@@ -57,6 +57,14 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: Types::JSON, options: ['default' => '{}'])]
     private array $dashboardPreferences = [];
 
+    /** Zone scolaire (A, B, C); null tant que la region n'est pas reglee. */
+    #[ORM\Column(length: 8, nullable: true)]
+    private ?string $schoolZone = null;
+
+    /** Alsace-Moselle: le Vendredi saint et le 26 decembre sont feries. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $alsaceMoselle = false;
+
     /** @var Collection<int, NannyAssignment> */
     #[ORM\OneToMany(targetEntity: NannyAssignment::class, mappedBy: 'user', orphanRemoval: true)]
     private Collection $nannyAssignments;
@@ -311,5 +319,30 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getNannyRates(): Collection
     {
         return $this->nannyRates;
+    }
+
+    public function getSchoolZone(): ?string
+    {
+        return $this->schoolZone;
+    }
+
+    public function setSchoolZone(?string $schoolZone): static
+    {
+        $schoolZone = $schoolZone !== null ? strtoupper(trim($schoolZone)) : null;
+        $this->schoolZone = in_array($schoolZone, ['A', 'B', 'C'], true) ? $schoolZone : null;
+
+        return $this;
+    }
+
+    public function isAlsaceMoselle(): bool
+    {
+        return $this->alsaceMoselle;
+    }
+
+    public function setAlsaceMoselle(bool $alsaceMoselle): static
+    {
+        $this->alsaceMoselle = $alsaceMoselle;
+
+        return $this;
     }
 }

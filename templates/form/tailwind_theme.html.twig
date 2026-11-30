@@ -66,7 +66,7 @@
                         aria-label="{{ iconName }}"
                         data-tippy-content="{{ iconName }}"
                         @click="iconValue = '{{ iconName }}'"
-                        :class="iconValue === '{{ iconName }}' ? 'bg-teal-600 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'"
+                        :class="iconValue === '{{ iconName }}' ? 'bg-teal-700 text-white' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'"
                         class="flex h-8 w-8 items-center justify-center rounded-md">
                     <i class="fa-solid fa-{{ iconName }}"></i>
                 </button>
@@ -97,6 +97,6 @@
 {%- endblock checkbox_row -%}
 
 {%- block button_widget -%}
-    {%- set attr = attr|merge({class: (attr.class|default('inline-flex items-center rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700'))|trim}) -%}
+    {%- set attr = attr|merge({class: (attr.class|default('inline-flex items-center rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800'))|trim}) -%}
     {{- parent() -}}
 {%- endblock button_widget -%}

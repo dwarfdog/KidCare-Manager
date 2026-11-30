@@ -1,5 +1,7 @@
 import Alpine from 'alpinejs';
 import collapse from '@alpinejs/collapse'
+// Composants Alpine nommes (enregistres avant Alpine.start(), les imports etant evalues d'abord).
+import './alpine/kidcare_templates.js';
 
 Alpine.plugin(collapse);
 window.Alpine = Alpine;
@@ -15,5 +17,7 @@ import './bootstrap.js';
 
 // any CSS you import will output into a single css file (app.css in this case)
 import './styles/app.css';
+import './styles/theme-dark.css';
+import './styles/bank-print.css';
 
 import '@fortawesome/fontawesome-free/css/all.min.css';

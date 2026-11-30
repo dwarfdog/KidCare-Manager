@@ -3,6 +3,8 @@
 namespace App\Form;
 
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
+use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
@@ -20,11 +22,20 @@ final class CourseStoreType extends AbstractType
             ->add('chain', TextType::class, [
                 'label' => 'Enseigne',
                 'required' => false,
-                'help' => 'Utilisee pour regrouper les points de vente d\'une meme enseigne dans les comparatifs (ex : Carrefour).',
+                'help' => 'Sert à regrouper les magasins d\'une même enseigne (exemple : Carrefour).',
             ])
             ->add('address', TextType::class, [
                 'label' => 'Adresse',
                 'required' => false,
+            ])
+            ->add('country', ChoiceType::class, [
+                'label' => 'Pays',
+                'choices' => ['France' => 'FR', 'Allemagne' => 'DE', 'Belgique' => 'BE', 'Luxembourg' => 'LU', 'Suisse' => 'CH', 'Espagne' => 'ES', 'Italie' => 'IT'],
+            ])
+            ->add('usual', CheckboxType::class, [
+                'label' => 'Magasin d\'habitude',
+                'required' => false,
+                'help' => 'Seuls les magasins d\'habitude entrent dans le calcul des listes de courses.',
             ]);
     }
 

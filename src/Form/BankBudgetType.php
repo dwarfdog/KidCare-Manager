@@ -19,12 +19,12 @@ final class BankBudgetType extends AbstractType
     {
         $builder
             ->add('category', ChoiceType::class, [
-                'label' => 'Categorie',
+                'label' => 'Catégorie',
                 'choices' => $options['category_choices'],
-                'help' => 'Les depenses de cette categorie seront comparees au plafond.',
+                'help' => 'Les dépenses réalisées de cette catégorie sont comparées au plafond.',
             ])
             ->add('periodType', ChoiceType::class, [
-                'label' => 'Periode',
+                'label' => 'Période',
                 'choices' => [
                     'Mensuelle (reconduite chaque mois)' => BankBudget::PERIOD_MONTH,
                     'Hebdomadaire (reconduite chaque semaine)' => BankBudget::PERIOD_WEEK,
@@ -32,13 +32,13 @@ final class BankBudgetType extends AbstractType
                     'Personnalisee (dates fixes, sans reconduction)' => BankBudget::PERIOD_CUSTOM,
                 ],
             ])
-            ->add('periodStart', DateType::class, ['label' => 'Debut', 'widget' => 'single_text'])
+            ->add('periodStart', DateType::class, ['label' => 'Début', 'widget' => 'single_text'])
             ->add('periodEnd', DateType::class, ['label' => 'Fin', 'widget' => 'single_text'])
             ->add('amount', NumberType::class, [
-                'label' => 'Plafond de depenses (€)',
+                'label' => 'Plafond de dépenses (€)',
                 'scale' => 2,
                 'constraints' => [new GreaterThan(0)],
-                'help' => 'Montant maximum a ne pas depasser sur la periode.',
+                'help' => 'Montant maximum à ne pas dépasser sur la période.',
             ]);
     }
 

@@ -48,10 +48,6 @@ class CourseReceipt
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?BankAccount $account = null;
 
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
-    private ?BankTransaction $bankTransaction = null;
-
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $purchaseDate = null;
 
@@ -73,8 +69,51 @@ class CourseReceipt
     #[ORM\Column(type: Types::JSON)]
     private array $processingErrors = [];
 
+    /** Enseigne reconnue a la lecture ("Lidl", "Kaufland"...), pour pre-remplir le magasin a creer. */
+    #[ORM\Column(length: 60, nullable: true)]
+    private ?string $storeChainGuess = null;
+
+    /** Pays reconnu a la lecture (FR, DE). */
+    #[ORM\Column(length: 2, nullable: true)]
+    private ?string $storeCountryGuess = null;
+
+    /** Nom du lecteur qui a lu ce ticket (lidl, auchan, generic, ou "custom:<identifiant>"). */
+    #[ORM\Column(length: 60, nullable: true)]
+    private ?string $readingFormat = null;
+
+    /** Total a payer lu sur le ticket; null quand il n'a pas ete lu. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, nullable: true)]
+    private ?string $detectedTotal = null;
+
+    /**
+     * Moyens de paiement lus sur le ticket, pour pre-remplir le bloc Paiement de la relecture.
+     *
+     * @var list<array{label:string, amount:float, kind:string}>
+     */
+    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    private array $detectedPayments = [];
+
+    /**
+     * Remarques de lecture a montrer a la relecture (fichier qui contient plusieurs tickets...).
+     *
+     * @var list<string>
+     */
+    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    private array $readingNotes = [];
+
+    /**
+     * Rang du ticket dans son fichier quand un meme fichier en porte plusieurs (bande Auchan Drive de
+     * deux commandes retirees ensemble): 1 pour le premier, 2 pour le suivant. Null pour un ticket seul.
+     */
+    #[ORM\Column(type: Types::SMALLINT, nullable: true)]
+    private ?int $filePart = null;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $confirmedAt = null;
+
+    /** Date de la confirmation sans relecture (lignes justes et operation retrouvee sans doute possible); null sinon. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $autoConfirmedAt = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -89,6 +128,11 @@ class CourseReceipt
     #[ORM\OneToMany(mappedBy: 'receipt', targetEntity: CourseReceiptLine::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     private Collection $lines;
 
+    /** @var Collection<int, CourseReceiptPayment> */
+    #[ORM\OneToMany(mappedBy: 'receipt', targetEntity: CourseReceiptPayment::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
+    #[ORM\OrderBy(['position' => 'ASC', 'id' => 'ASC'])]
+    private Collection $payments;
+
     public function __construct()
     {
         $this->publicId = UlidGenerator::generate();
@@ -96,6 +140,7 @@ class CourseReceipt
         $this->createdAt = new \DateTime();
         $this->updatedAt = new \DateTime();
         $this->lines = new ArrayCollection();
+        $this->payments = new ArrayCollection();
     }
 
     public function getId(): ?int
@@ -141,19 +186,6 @@ class CourseReceipt
     public function setAccount(?BankAccount $account): static
     {
         $this->account = $account;
-        $this->touch();
-
-        return $this;
-    }
-
-    public function getBankTransaction(): ?BankTransaction
-    {
-        return $this->bankTransaction;
-    }
-
-    public function setBankTransaction(?BankTransaction $bankTransaction): static
-    {
-        $this->bankTransaction = $bankTransaction;
         $this->touch();
 
         return $this;
@@ -324,6 +356,160 @@ class CourseReceipt
     public function removeLine(CourseReceiptLine $line): static
     {
         $this->lines->removeElement($line);
+
+        return $this;
+    }
+
+    /** @return Collection<int, CourseReceiptPayment> */
+    public function getPayments(): Collection
+    {
+        return $this->payments;
+    }
+
+    public function addPayment(CourseReceiptPayment $payment): static
+    {
+        if (!$this->payments->contains($payment)) {
+            $this->payments->add($payment);
+            $payment->setReceipt($this);
+        }
+
+        return $this;
+    }
+
+    public function removePayment(CourseReceiptPayment $payment): static
+    {
+        $this->payments->removeElement($payment);
+
+        return $this;
+    }
+
+    /** Part du ticket reglee depuis un compte de la Banque. */
+    public function getBankedAmount(): float
+    {
+        $sum = 0.0;
+        foreach ($this->payments as $payment) {
+            if ($payment->getAccount() !== null) {
+                $sum += $payment->getAmount();
+            }
+        }
+
+        return round($sum, 2);
+    }
+
+    public function getStoreChainGuess(): ?string
+    {
+        return $this->storeChainGuess;
+    }
+
+    public function setStoreChainGuess(?string $storeChainGuess): static
+    {
+        $this->storeChainGuess = $storeChainGuess !== null ? mb_substr($storeChainGuess, 0, 60) : null;
+
+        return $this;
+    }
+
+    public function getStoreCountryGuess(): ?string
+    {
+        return $this->storeCountryGuess;
+    }
+
+    public function setStoreCountryGuess(?string $storeCountryGuess): static
+    {
+        $this->storeCountryGuess = $storeCountryGuess !== null ? strtoupper(substr($storeCountryGuess, 0, 2)) : null;
+
+        return $this;
+    }
+
+    public function getReadingFormat(): ?string
+    {
+        return $this->readingFormat;
+    }
+
+    public function setReadingFormat(?string $readingFormat): static
+    {
+        $this->readingFormat = $readingFormat !== null ? mb_substr($readingFormat, 0, 60) : null;
+
+        return $this;
+    }
+
+    public function getDetectedTotal(): ?float
+    {
+        return $this->detectedTotal !== null ? (float) $this->detectedTotal : null;
+    }
+
+    public function setDetectedTotal(float|string|null $detectedTotal): static
+    {
+        $this->detectedTotal = $detectedTotal !== null ? number_format((float) $detectedTotal, 2, '.', '') : null;
+
+        return $this;
+    }
+
+    /** @return list<array{label:string, amount:float, kind:string}> */
+    public function getDetectedPayments(): array
+    {
+        return $this->detectedPayments;
+    }
+
+    /** @param list<array{label:string, amount:float, kind:string}> $detectedPayments */
+    public function setDetectedPayments(array $detectedPayments): static
+    {
+        $this->detectedPayments = array_values($detectedPayments);
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getReadingNotes(): array
+    {
+        return $this->readingNotes;
+    }
+
+    /** @param list<string> $readingNotes */
+    public function setReadingNotes(array $readingNotes): static
+    {
+        $this->readingNotes = array_values($readingNotes);
+
+        return $this;
+    }
+
+    /** Somme reellement payee d'apres les lignes (remises deduites). */
+    public function getLinesPaidSum(): float
+    {
+        $sum = 0.0;
+        foreach ($this->lines as $line) {
+            $sum += $line->getPaidAmount();
+        }
+
+        return round($sum, 2);
+    }
+
+
+    public function getFilePart(): ?int
+    {
+        return $this->filePart;
+    }
+
+    public function setFilePart(?int $filePart): static
+    {
+        $this->filePart = $filePart;
+
+        return $this;
+    }
+
+    public function getAutoConfirmedAt(): ?\DateTimeInterface
+    {
+        return $this->autoConfirmedAt;
+    }
+
+    public function isAutoConfirmed(): bool
+    {
+        return $this->autoConfirmedAt !== null;
+    }
+
+    /** Note que le ticket a ete confirme sans relecture; une correction a la main efface cette marque. */
+    public function setAutoConfirmedAt(?\DateTimeInterface $autoConfirmedAt): static
+    {
+        $this->autoConfirmedAt = $autoConfirmedAt;
 
         return $this;
     }

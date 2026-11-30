@@ -15,6 +15,15 @@ class BankCategoryRule
     public const MATCH_CONTAINS = 'contains';
     public const MATCH_STARTS = 'starts';
     public const MATCH_REGEX = 'regex';
+
+    public const MATCH_TYPES = [self::MATCH_EXACT, self::MATCH_CONTAINS, self::MATCH_STARTS, self::MATCH_REGEX];
+
+    public const MATCH_LABELS = [
+        self::MATCH_CONTAINS => 'Contient',
+        self::MATCH_STARTS => 'Commence par',
+        self::MATCH_EXACT => 'Est exactement',
+        self::MATCH_REGEX => 'Expression régulière',
+    ];
     #[ORM\Id, ORM\GeneratedValue, ORM\Column] private ?int $id = null;
     #[ORM\Column(length: 26, unique: true)] private string $publicId;
     #[ORM\ManyToOne, ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')] private ?User $user = null;

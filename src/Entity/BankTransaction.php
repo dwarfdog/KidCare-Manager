@@ -13,6 +13,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(columns: ['user_id', 'status', 'transaction_date'], name: 'IDX_BANK_TRANSACTION_USER_STATUS_DATE')]
 #[ORM\Index(columns: ['user_id', 'verified_at'], name: 'IDX_BANK_TRANSACTION_USER_VERIFIED')]
 #[ORM\UniqueConstraint(name: 'UNIQ_BANK_TRANSACTION_IMPORT_HASH', fields: ['user', 'account', 'importHash'])]
+#[ORM\UniqueConstraint(name: 'UNIQ_BANK_TRANSACTION_RULE_OCCURRENCE', fields: ['recurringRule', 'occurrenceDate'])]
+#[ORM\UniqueConstraint(name: 'UNIQ_BANK_TRANSACTION_LOAN_OCCURRENCE', fields: ['loanAccount', 'occurrenceDate'])]
 class BankTransaction
 {
     public const TYPE_INCOME = 'income';
@@ -22,7 +24,6 @@ class BankTransaction
 
     public const STATUS_PLANNED = 'planned';
     public const STATUS_REAL = 'real';
-    public const STATUS_RECONCILED = 'reconciled';
 
     public const SOURCE_MANUAL = 'manual';
     public const SOURCE_IMPORT = 'import';
@@ -31,6 +32,19 @@ class BankTransaction
     public const SOURCE_KIDCARE = 'kidcare';
     public const SOURCE_LOAN = 'loan';
     public const SOURCE_COURSES = 'courses';
+    public const SOURCE_SYNC = 'sync';
+
+    /** Nature d'une entree d'argent: seul un "revenu" compte dans les revenus des analyses. */
+    public const NATURE_INCOME = 'income';
+    public const NATURE_LOAN = 'loan';
+    public const NATURE_SAVINGS = 'savings';
+    public const NATURE_REFUND = 'refund';
+    public const NATURES = [
+        self::NATURE_INCOME => 'Revenu',
+        self::NATURE_REFUND => 'Remboursement',
+        self::NATURE_LOAN => 'Emprunt reçu',
+        self::NATURE_SAVINGS => 'Retrait d\'épargne',
+    ];
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -79,9 +93,6 @@ class BankTransaction
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $importedStateHash = null;
 
-    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
-    private ?\DateTimeInterface $reconciledAt = null;
-
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?BankImportBatch $importBatch = null;
@@ -104,6 +115,31 @@ class BankTransaction
 
     #[ORM\Column(length: 26, nullable: true)]
     private ?string $transferGroup = null;
+
+    /**
+     * Date theorique de l'occurrence (recurrence ou echeance de pret), fixee a la generation.
+     * Elle identifie l'occurrence et ne suit pas la date reelle: deplacer l'operation ne libere
+     * donc pas la place, et une occurrence archivee reste une occurrence volontairement sautee.
+     */
+    #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $occurrenceDate = null;
+
+    /** Renseignee quand une operation generee automatiquement a ete retouchee a la main. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $manuallyEditedAt = null;
+
+    /** Nature d'une entree (cf. NATURES); null pour une sortie ou un virement interne. */
+    #[ORM\Column(length: 16, nullable: true)]
+    private ?string $nature = null;
+
+    /** Operation exceptionnelle: affichee partout, mais ecartee des moyennes et des comparaisons. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $isExceptional = false;
+
+    /** Personne du foyer concernee; null = le foyer. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankHouseholdMember $member = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -266,7 +302,7 @@ class BankTransaction
 
     public function isReal(): bool
     {
-        return in_array($this->status, [self::STATUS_REAL, self::STATUS_RECONCILED], true);
+        return $this->status === self::STATUS_REAL;
     }
 
     public function getVerifiedAt(): ?\DateTimeInterface
@@ -330,21 +366,6 @@ class BankTransaction
     {
         $this->importedStateHash = $hash;
         return $this;
-    }
-    public function getReconciledAt(): ?\DateTimeInterface
-    {
-        return $this->reconciledAt;
-    }
-    public function setReconciledAt(?\DateTimeInterface $at): static
-    {
-        $this->reconciledAt = $at;
-        $this->status = $at ? self::STATUS_RECONCILED : self::STATUS_REAL;
-        $this->touch();
-        return $this;
-    }
-    public function isReconciled(): bool
-    {
-        return $this->reconciledAt !== null || $this->status === self::STATUS_RECONCILED;
     }
 
     public function getImportBatch(): ?BankImportBatch
@@ -419,6 +440,49 @@ class BankTransaction
         return $this;
     }
 
+    public function getOccurrenceDate(): ?\DateTimeImmutable
+    {
+        return $this->occurrenceDate !== null ? \DateTimeImmutable::createFromInterface($this->occurrenceDate)->setTime(0, 0) : null;
+    }
+
+    public function setOccurrenceDate(?\DateTimeInterface $occurrenceDate): static
+    {
+        $this->occurrenceDate = $occurrenceDate !== null
+            ? \DateTime::createFromInterface($occurrenceDate)->setTime(0, 0)
+            : null;
+
+        return $this;
+    }
+
+    public function getManuallyEditedAt(): ?\DateTimeImmutable
+    {
+        return $this->manuallyEditedAt !== null ? \DateTimeImmutable::createFromInterface($this->manuallyEditedAt) : null;
+    }
+
+    public function markManuallyEdited(): static
+    {
+        $this->manuallyEditedAt = new \DateTime();
+
+        return $this;
+    }
+
+    public function isManuallyEdited(): bool
+    {
+        return $this->manuallyEditedAt !== null;
+    }
+
+    /** Operation creee par une recurrence ou par l'echeancier d'un pret. */
+    public function isGenerated(): bool
+    {
+        return $this->recurringRule !== null || $this->loanAccount !== null;
+    }
+
+    /** Vrai quand la date reelle n'est plus la date theorique de l'occurrence. */
+    public function isMoved(): bool
+    {
+        return $this->occurrenceDate !== null && $this->occurrenceDate->format('Y-m-d') !== $this->date->format('Y-m-d');
+    }
+
     public function getArchivedAt(): ?\DateTimeInterface
     {
         return $this->archivedAt;
@@ -457,5 +521,55 @@ class BankTransaction
     private function inferTypeFromAmount(float $amount): string
     {
         return $amount >= 0 ? self::TYPE_INCOME : self::TYPE_EXPENSE;
+    }
+
+    public function getNature(): ?string
+    {
+        return $this->nature;
+    }
+
+    public function setNature(?string $nature): static
+    {
+        $this->nature = $nature !== null && isset(self::NATURES[$nature]) ? $nature : null;
+        $this->touch();
+
+        return $this;
+    }
+
+    /** Vrai pour une entree qui est un revenu (et non un emprunt, un retrait d'epargne ou un remboursement). */
+    public function isRevenue(): bool
+    {
+        return $this->type === self::TYPE_INCOME && ($this->nature === null || $this->nature === self::NATURE_INCOME);
+    }
+
+    public function isExceptional(): bool
+    {
+        return $this->isExceptional;
+    }
+
+    public function setIsExceptional(bool $isExceptional): static
+    {
+        $this->isExceptional = $isExceptional;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getMember(): ?BankHouseholdMember
+    {
+        return $this->member;
+    }
+
+    public function setMember(?BankHouseholdMember $member): static
+    {
+        $this->member = $member;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function isTransfer(): bool
+    {
+        return in_array($this->type, [self::TYPE_TRANSFER_IN, self::TYPE_TRANSFER_OUT], true);
     }
 }

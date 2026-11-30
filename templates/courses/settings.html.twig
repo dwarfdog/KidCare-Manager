@@ -1,0 +1,73 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Réglages des courses{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set input_class = 'mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm' %}
+<div class="mx-auto max-w-3xl space-y-5">
+    <h1 class="text-2xl font-semibold">Réglages des courses</h1>
+
+    <form method="post" class="space-y-5">
+        <input type="hidden" name="_token" value="{{ csrf_token('courses_settings') }}">
+
+        <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            <div>
+                <h2 class="text-base font-semibold">Lecture des tickets par Claude</h2>
+                <p class="mt-1 text-slate-500">En renfort de la lecture faite sur cette machine. Ce qui part chez Anthropic : l'image du ticket, où le nom et l'adresse du client, le bloc de la carte bancaire et le nom du caissier sont blanchis, et le texte lu sans ces lignes. Rien d'autre ne sort. Sa lecture passe ensuite par les mêmes contrôles que la lecture locale.</p>
+            </div>
+            {% if not usage.configured %}
+                <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">La clé de l'API n'est pas posée : la lecture par Claude est éteinte. Ajoutez une ligne <code>CLAUDE_API_KEY=…</code> dans le fichier <code>.env.local</code> du serveur.</p>
+            {% endif %}
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="aiAutoEnabled" value="1" {{ settings.aiAutoEnabled ? 'checked' }} class="mt-1">
+                <span>Relire automatiquement avec Claude un ticket dont les lignes lues ne tombent pas juste avec le total
+                    <span class="block text-xs text-slate-500">Sa lecture ne remplace la lecture locale que si elle tombe plus près du total. Le bouton « Relire avec Claude » de l'écran de relecture reste disponible dans tous les cas.</span></span>
+            </label>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="text-xs text-slate-500" for="settings-model">Modèle</label>
+                    <select id="settings-model" name="aiModel" class="{{ input_class }}">
+                        {% for id, label in models %}
+                            <option value="{{ id }}" {{ settings.aiModel == id ? 'selected' }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="mt-1 text-xs text-slate-500">Opus 5.5 est le plus sûr pour lire une image ; Sonnet 5.5 coûte environ la moitié, Haiku 5.5 beaucoup moins.</p>
+                </div>
+                <div>
+                    <label class="text-xs text-slate-500" for="settings-cap">Lectures automatiques par mois, au plus</label>
+                    <input id="settings-cap" type="number" min="0" step="1" name="aiMonthlyCap" value="{{ settings.aiMonthlyCap }}" class="{{ input_class }}">
+                    <p class="mt-1 text-xs text-slate-500">Au-delà, Claude n'est plus appelé sans que vous le demandiez. 0 : jamais d'appel automatique.</p>
+                </div>
+            </div>
+            <dl class="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-4">
+                <div><dt class="text-xs text-slate-500">Appels ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ usage.calls }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Dont automatiques</dt><dd class="font-semibold tabular-nums">{{ usage.auto }} sur {{ usage.cap }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Jetons envoyés / reçus</dt><dd class="font-semibold tabular-nums">{{ usage.inputTokens|number_format(0, ',', ' ') }} / {{ usage.outputTokens|number_format(0, ',', ' ') }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Coût estimé ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ usage.cost|number_format(2, ',', ' ') }} $</dd></div>
+            </dl>
+            <p class="text-xs text-slate-500">Le coût est une estimation, calculée sur les jetons comptés et le tarif public du modèle : la facture d'Anthropic fait foi.</p>
+        </section>
+
+        <section class="space-y-3 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            <h2 class="text-base font-semibold">Confirmation sans relecture</h2>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="autoConfirmSure" value="1" {{ settings.autoConfirmSure ? 'checked' }} class="mt-1">
+                <span>Confirmer sans relecture un ticket sûr
+                    <span class="block text-xs text-slate-500">Un ticket est sûr quand ses lignes tombent juste avec le total lu, que ses paiements font ce total, et que chaque paiement par carte retrouve une seule opération de la Banque du même montant autour de la date, tous comptes confondus : il lui est alors rattaché. Un ticket daté d'avant votre première opération, lu juste, est confirmé « hors Banque ». Tous les autres (écart, opération introuvable ou plusieurs possibles, ticket réglé sans carte, doublon possible) restent « à relire », avec la raison. Un ticket confirmé ainsi porte la mention « sans relecture » et se corrige comme les autres.</span></span>
+            </label>
+        </section>
+
+        <section class="space-y-3 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            <h2 class="text-base font-semibold">Prix relevés</h2>
+            <div class="max-w-xs">
+                <label class="text-xs text-slate-500" for="settings-age">Un prix est signalé comme ancien après (jours)</label>
+                <input id="settings-age" type="number" min="7" step="1" name="priceMaxAgeDays" value="{{ settings.priceMaxAgeDays }}" class="{{ input_class }}">
+            </div>
+            <p class="text-xs text-slate-500">Dans une liste de courses, un prix plus vieux que cela reste utilisé, mais il est marqué « ancien ».</p>
+        </section>
+
+        <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800">Enregistrer les réglages</button>
+    </form>
+</div>
+{% endblock %}

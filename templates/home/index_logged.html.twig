@@ -9,11 +9,11 @@
             <div>
                 <p class="text-sm font-medium text-teal-300">{{ 'now'|format_date('full', locale='fr')|capitalize }}</p>
                 <h1 class="mt-2 text-3xl font-semibold">Bonjour {{ app.user.username }}</h1>
-                <p class="mt-2 max-w-2xl text-sm text-slate-300">Gardes, paiements et finances du foyer reunis au meme endroit.</p>
+                <p class="mt-2 max-w-2xl text-sm text-slate-300">Gardes, paiements et finances du foyer réunis au même endroit.</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 <a href="{{ path('app_care_index') }}" class="rounded-md bg-white px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-slate-100"><i class="fa-solid fa-calendar-plus"></i> Planifier</a>
-                <a href="{{ path('app_bank_transaction_new') }}" class="rounded-md bg-teal-500 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-400"><i class="fa-solid fa-plus"></i> Operation</a>
+                <a href="{{ path('app_bank_transaction_new') }}" class="rounded-md bg-teal-500 px-3 py-2 text-sm font-semibold text-slate-950 hover:bg-teal-400"><i class="fa-solid fa-plus"></i> Opération</a>
                 <a href="{{ path('app_bank_transfer_new') }}" class="rounded-md border border-slate-600 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-800">Virement</a>
             </div>
         </div>
@@ -22,52 +22,67 @@
     <div class="flex flex-wrap items-center justify-end gap-2"><div data-hidden-widgets class="flex flex-wrap gap-2"></div><button type="button" data-action="dashboard-widgets#toggleCustomize" class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium">Personnaliser</button></div>
 
     <section data-dashboard-widget="attention" data-widget-content>
-        <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">A retenir</h2><span class="text-xs text-slate-500">Informations de ton foyer uniquement</span></div>
+        <div class="mb-3 flex items-center justify-between"><h2 class="text-lg font-semibold">À retenir</h2><span class="text-xs text-slate-500">Informations de ton foyer uniquement</span></div>
         <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
             <a href="{{ path('app_care_index') }}" class="rounded-lg border border-slate-200 bg-white p-4 hover:border-teal-300">
                 <p class="text-sm font-medium text-slate-500">Prochaine garde</p>
-                {% if nextCare %}<p class="mt-2 font-semibold">{{ nextCare.nannyDisplayName }}</p><p class="text-sm text-slate-500">{{ nextCare.date|date('d/m/Y') }} de {{ nextCare.startTime|date('H:i') }} a {{ nextCare.endTime|date('H:i') }}</p>{% else %}<p class="mt-2 text-sm text-slate-500">Aucune garde planifiee</p>{% endif %}
+                {% if nextCare %}<p class="mt-2 font-semibold">{{ nextCare.nannyDisplayName }}</p><p class="text-sm text-slate-500">{{ nextCare.date|date('d/m/Y') }} de {{ nextCare.startTime|date('H:i') }} à {{ nextCare.endTime|date('H:i') }}</p>{% else %}<p class="mt-2 text-sm text-slate-500">Aucune garde planifiée</p>{% endif %}
             </a>
-            <div class="rounded-lg border {{ paymentSummary.pending > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white' }} p-4">
-                <p class="text-sm font-medium {{ paymentSummary.pending > 0 ? 'text-amber-800' : 'text-slate-500' }}">Paiements en attente</p>
-                <p class="mt-2 text-2xl font-semibold">{{ paymentSummary.pending }}</p>
-                <p class="text-sm text-slate-500">{{ paymentSummary.paid }} paye{{ paymentSummary.paid > 1 ? 's' : '' }} ce mois</p>
-            </div>
+            {% set overdueCount = kidcare|reduce((sum, block) => sum + block.overdue|length, 0) %}
+            {% set overdueAmount = kidcare|reduce((sum, block) => sum + block.overdueAmount, 0) %}
+            <a href="{{ path('app_monthly_payment_index') }}" class="rounded-lg border {{ overdueCount > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white' }} p-4 hover:border-teal-300">
+                <p class="text-sm font-medium {{ overdueCount > 0 ? 'text-amber-800' : 'text-slate-500' }}">Nounou : mois terminés à solder</p>
+                <p class="mt-2 text-2xl font-semibold tabular-nums">{{ overdueAmount|number_format(2, ',', ' ') }} {{ currency }}</p>
+                <p class="text-sm text-slate-500">{{ overdueCount > 0 ? overdueCount ~ ' mois, reste à verser' : 'Tout est soldé' }}</p>
+            </a>
             <a href="{{ path('app_bank_budgets') }}" class="rounded-lg border {{ attentionBudgets|length > 0 ? 'border-rose-200 bg-rose-50' : 'border-slate-200 bg-white' }} p-4">
-                <p class="text-sm font-medium {{ attentionBudgets|length > 0 ? 'text-rose-800' : 'text-slate-500' }}">Budgets a surveiller</p>
+                <p class="text-sm font-medium {{ attentionBudgets|length > 0 ? 'text-rose-800' : 'text-slate-500' }}">Budgets à surveiller</p>
                 <p class="mt-2 text-2xl font-semibold">{{ attentionBudgets|length }}</p>
-                <p class="text-sm text-slate-500">{{ bank.reste_a_vivre|number_format(2, ',', ' ') }} € de reste a vivre</p>
+                <p class="text-sm text-slate-500">{{ bank.reste_a_vivre|number_format(2, ',', ' ') }} € de reste à vivre</p>
             </a>
         </div>
     </section>
 
     <section class="space-y-3" data-dashboard-widget="bank" data-widget-content>
-        <div class="flex items-center justify-between"><div><p class="text-sm font-semibold uppercase tracking-wide text-slate-500">Bank Manager</p><h2 class="text-xl font-semibold">Situation financiere</h2></div><a href="{{ path('app_bank_index') }}" class="text-sm font-medium text-teal-700">Ouvrir la banque →</a></div>
+        <div class="flex items-center justify-between"><div><p class="text-sm font-semibold uppercase tracking-wide text-slate-500">Bank Manager</p><h2 class="text-xl font-semibold">Situation financière</h2></div><a href="{{ path('app_bank_index') }}" class="text-sm font-medium text-teal-700">Ouvrir la banque →</a></div>
         <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Solde reel</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ bank.real_balance|number_format(2, ',', ' ') }} €</p></div>
-            <div class="rounded-lg border border-teal-200 bg-teal-50 p-4"><p class="text-sm text-teal-800">Reste a vivre</p><p class="mt-2 text-xl font-semibold tabular-nums {{ bank.reste_a_vivre < 0 ? 'text-rose-700' : 'text-teal-900' }}">{{ bank.reste_a_vivre|number_format(2, ',', ' ') }} €</p></div>
-            <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4"><p class="text-sm text-indigo-800">Projection fin de mois</p><p class="mt-2 text-xl font-semibold tabular-nums {{ bank.projected_month_end < 0 ? 'text-rose-700' : 'text-indigo-900' }}">{{ bank.projected_month_end|number_format(2, ',', ' ') }} €</p></div>
-            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Bilan du mois</p><p class="mt-2 text-sm font-semibold text-emerald-700">+{{ bank.income_month|number_format(2, ',', ' ') }} €</p><p class="text-sm font-semibold text-rose-700">-{{ bank.expense_month|number_format(2, ',', ' ') }} €</p><p class="mt-1 text-sm font-semibold">{{ bank.available_month|number_format(2, ',', ' ') }} € net</p></div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Solde des comptes courants</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ bank.real_balance|number_format(2, ',', ' ') }} €</p></div>
+            <div class="rounded-lg border border-teal-200 bg-teal-50 p-4"><p class="text-sm text-teal-800">Reste à vivre avant le salaire</p><p class="mt-2 text-xl font-semibold tabular-nums {{ bank.reste_a_vivre < 0 ? 'text-rose-700' : 'text-teal-900' }}">{{ bank.reste_a_vivre|number_format(2, ',', ' ') }} €</p></div>
+            <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4"><p class="text-sm text-indigo-800">Solde prévu en fin de mois</p><p class="mt-2 text-xl font-semibold tabular-nums {{ bank.projected_month_end < 0 ? 'text-rose-700' : 'text-indigo-900' }}">{{ bank.projected_month_end|number_format(2, ',', ' ') }} €</p></div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Mois en cours <span class="text-xs text-slate-500">(réalisé + prévu)</span></p><p class="mt-2 text-sm font-semibold text-emerald-700">+{{ bank.income_month|number_format(2, ',', ' ') }} €</p><p class="text-sm font-semibold text-rose-700">-{{ bank.expense_month|number_format(2, ',', ' ') }} €</p><p class="mt-1 text-sm font-semibold">Résultat : {{ bank.available_month|number_format(2, ',', ' ') }} €</p></div>
         </div>
     </section>
 
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-2" data-dashboard-widget="activity" data-widget-content>
         <section class="rounded-lg border border-slate-200 bg-white">
-            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><p class="text-sm font-semibold uppercase tracking-wide text-teal-700">KidCare</p><h2 class="text-lg font-semibold">Ce mois-ci</h2></div><a href="{{ path('app_nanny_index') }}" class="text-sm font-medium text-teal-700">{{ nannyCount }} nounou{{ nannyCount > 1 ? 's' : '' }}</a></div>
-            <div class="grid grid-cols-3 gap-3 border-b border-slate-100 p-5 text-center"><div><p class="text-xs text-slate-500">Heures</p><p class="mt-1 font-semibold tabular-nums">{{ paymentSummary.hours|number_format(2, ',', ' ') }} h</p></div><div><p class="text-xs text-slate-500">Montant</p><p class="mt-1 font-semibold tabular-nums">{{ paymentSummary.amount|number_format(2, ',', ' ') }} {{ currency }}</p></div><div><p class="text-xs text-slate-500">Paiements</p><p class="mt-1 font-semibold">{{ paymentSummary.count }}</p></div></div>
+            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><p class="text-sm font-semibold uppercase tracking-wide text-teal-700">Nounou</p><h2 class="text-lg font-semibold capitalize-first">{{ 'now'|date('Y-m')|month_label }}</h2></div><a href="{{ path('app_nanny_index') }}" class="text-sm font-medium text-teal-700">{{ nannyCount }} nounou{{ nannyCount > 1 ? 's' : '' }}</a></div>
             <div class="divide-y divide-slate-100">
-                {% for payment in currentPayments %}
-                    <a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50"><span><span class="block text-sm font-medium">{{ payment.nannyDisplayName }}</span><span class="text-xs text-slate-500">{{ payment.totalsHours|number_format(2, ',', ' ') }} h</span></span><span class="text-right"><span class="block text-sm font-semibold tabular-nums">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</span>{% include '_payment_status_badge.html.twig' with {payment: payment} only %}</span></a>
-                {% else %}<p class="px-5 py-8 text-center text-sm text-slate-500">Aucun paiement pour le mois courant.</p>{% endfor %}
+                {% for row in kidcare %}
+                    {% set month = row.current %}
+                    <div class="px-5 py-4">
+                        <div class="flex items-center justify-between gap-3">
+                            <a href="{{ path('app_care_index', {publicId: row.nanny.publicId}) }}" class="font-medium hover:text-teal-700">{{ row.nanny.fullName }}</a>
+                            {% if month.payment %}<a href="{{ path('app_monthly_payment_show', {publicId: month.payment.publicId}) }}" class="text-sm font-medium text-teal-700">Paiement du mois →</a>{% endif %}
+                        </div>
+                        <dl class="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                            <div><dt class="text-xs text-slate-500">Gardes réalisées</dt><dd class="mt-0.5 font-semibold tabular-nums">{{ month.realized.amount|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.realized.hours|number_format(2, ',', ' ') }} h</dd></div>
+                            <div><dt class="text-xs text-slate-500">Gardes encore prévues</dt><dd class="mt-0.5 font-semibold tabular-nums">{{ month.planned.amount|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.planned.count }} garde{{ month.planned.count > 1 ? 's' : '' }} · {{ month.planned.hours|number_format(2, ',', ' ') }} h</dd></div>
+                            <div><dt class="text-xs text-slate-500">Attendu pour le mois</dt><dd class="mt-0.5 font-semibold tabular-nums">{{ month.expected|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.adjustment != 0 ? 'dont reliquats ' ~ month.adjustment|number_format(2, ',', ' ') ~ ' ' ~ currency : 'réalisé et prévu' }}</dd></div>
+                            <div><dt class="text-xs text-slate-500">Déjà versé</dt><dd class="mt-0.5 font-semibold tabular-nums">{{ month.paid|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.settled ? 'mois soldé' : 'mois non soldé' }}</dd></div>
+                        </dl>
+                        {% if row.overdue|length > 0 %}
+                            <p class="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800"><i class="fa-solid fa-triangle-exclamation mr-1"></i>À solder : {% for item in row.overdue %}<a href="{{ item.figures.payment ? path('app_monthly_payment_show', {publicId: item.figures.payment.publicId}) : path('app_monthly_payment_index') }}" class="font-medium underline">{{ item.month|month_label }} ({{ item.amount|number_format(2, ',', ' ') }} {{ currency }})</a>{{ loop.last ? '' : ', ' }}{% endfor %}</p>
+                        {% endif %}
+                    </div>
+                {% else %}<p class="px-5 py-8 text-center text-sm text-slate-500">Aucune nounou rattachée.</p>{% endfor %}
             </div>
         </section>
-
         <section class="rounded-lg border border-slate-200 bg-white">
-            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Operations recentes</h2><a href="{{ path('app_bank_transactions') }}" class="text-sm font-medium text-teal-700">Tout voir</a></div>
+            <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Dernières opérations</h2><a href="{{ path('app_bank_transactions') }}" class="text-sm font-medium text-teal-700">Tout voir</a></div>
             <div class="divide-y divide-slate-100">
                 {% for transaction in recentTransactions %}
                     <div class="flex items-center justify-between gap-3 px-5 py-3"><div class="min-w-0"><a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate text-sm font-medium hover:text-teal-700">{{ transactionManager.label(transaction) }}</a><p class="text-xs text-slate-500">{{ transaction.date|date('d/m/Y') }} · {{ accountManager.displayName(transaction.account) }}</p></div><div class="text-right"><p class="text-sm font-semibold tabular-nums {{ transaction.amount < 0 ? 'text-rose-700' : 'text-emerald-700' }}">{{ transaction.amount|number_format(2, ',', ' ') }} €</p>{% if transaction.real %}{{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction}) }}{% endif %}</div></div>
-                {% else %}<p class="px-5 py-8 text-center text-sm text-slate-500">Aucune operation recente.</p>{% endfor %}
+                {% else %}<p class="px-5 py-8 text-center text-sm text-slate-500">Aucune opération récente.</p>{% endfor %}
             </div>
         </section>
     </div>
@@ -75,9 +90,9 @@
     <section class="rounded-lg border border-slate-200 bg-white" data-dashboard-widget="courses" data-widget-content>
         <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><p class="text-sm font-semibold uppercase tracking-wide text-teal-700">Courses</p><h2 class="text-lg font-semibold">{{ courses.periodLabel }}</h2></div><a href="{{ path('app_courses_index') }}" class="text-sm font-medium text-teal-700">Ouvrir Courses →</a></div>
         <div class="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
-            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Depense de la periode</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.periodSpend|number_format(2, ',', ' ') }} €</p></div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Dépense de la période</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.periodSpend|number_format(2, ',', ' ') }} €</p></div>
             <div class="rounded-lg border {{ courses.pendingReviewCount > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white' }} p-4">
-                <p class="text-sm {{ courses.pendingReviewCount > 0 ? 'text-amber-800' : 'text-slate-500' }}">Tickets a relire</p>
+                <p class="text-sm {{ courses.pendingReviewCount > 0 ? 'text-amber-800' : 'text-slate-500' }}">Tickets à relire</p>
                 <p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.pendingReviewCount }}</p>
                 {% if courses.pendingReviewCount > 0 %}<a href="{{ path('app_courses_receipts') }}" class="mt-1 block text-xs font-medium text-amber-800 hover:underline">Relire →</a>{% endif %}
             </div>
@@ -86,8 +101,8 @@
     </section>
 
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-3" data-dashboard-widget="goals" data-widget-content>
-        <section class="rounded-lg border border-slate-200 bg-white lg:col-span-2"><div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="font-semibold">Budgets et objectifs</h2><div class="flex gap-3 text-sm"><a href="{{ path('app_bank_budgets') }}" class="text-teal-700">Budgets</a><a href="{{ path('app_bank_goals') }}" class="text-teal-700">Objectifs</a></div></div><div class="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:divide-x md:divide-y-0"><div class="divide-y divide-slate-100">{% for row in budgetRows %}<div class="px-5 py-3 text-sm"><div class="flex justify-between gap-2"><span class="font-medium">{{ row.budget.category.name }}</span><span class="tabular-nums">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</span></div><div class="mt-2 h-1.5 rounded bg-slate-100"><div class="h-1.5 rounded {{ row.status == 'over' ? 'bg-rose-600' : (row.status == 'risk' ? 'bg-amber-500' : 'bg-teal-600') }}" style="width: {{ row.rate }}%"></div></div></div>{% else %}<p class="p-5 text-sm text-slate-500">Aucun budget actif.</p>{% endfor %}</div><div class="divide-y divide-slate-100">{% for row in goalRows %}<div class="px-5 py-3 text-sm"><div class="flex justify-between gap-2"><span class="font-medium">{{ row.goal.name }}</span><span>{{ row.rate|number_format(0) }} %</span></div><div class="mt-2 h-1.5 rounded bg-slate-100"><div class="h-1.5 rounded bg-indigo-500" style="width: {{ row.rate }}%"></div></div></div>{% else %}<p class="p-5 text-sm text-slate-500">Aucun objectif actif.</p>{% endfor %}</div></div></section>
-        <section class="rounded-lg border border-slate-200 bg-white"><div class="border-b border-slate-200 px-5 py-4"><h2 class="font-semibold">Historique KidCare recent</h2></div><div class="divide-y divide-slate-100">{% for payment in recentPayments %}<a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50"><span><span class="block font-medium">{{ payment.nannyDisplayName }}</span><span class="text-xs text-slate-500">{{ payment.month }}</span></span><span class="font-semibold tabular-nums">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</span></a>{% else %}<p class="p-5 text-sm text-slate-500">Aucun historique.</p>{% endfor %}</div></section>
+        <section class="rounded-lg border border-slate-200 bg-white lg:col-span-2"><div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><h2 class="font-semibold">Budgets et objectifs</h2><div class="flex gap-3 text-sm"><a href="{{ path('app_bank_budgets') }}" class="text-teal-700">Budgets</a><a href="{{ path('app_bank_goals') }}" class="text-teal-700">Objectifs</a></div></div><div class="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:divide-x md:divide-y-0"><div class="divide-y divide-slate-100">{% for row in budgetRows %}<div class="px-5 py-3 text-sm"><div class="flex justify-between gap-2"><span class="font-medium">{{ row.budget.category.name }}</span><span class="tabular-nums">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</span></div><div class="mt-2 h-1.5 rounded bg-slate-100"><div class="h-1.5 rounded {{ row.status == 'over' ? 'bg-rose-600' : (row.status == 'risk' ? 'bg-amber-500' : 'bg-teal-700') }}" style="width: {{ row.rate }}%"></div></div></div>{% else %}<p class="p-5 text-sm text-slate-500">Aucun budget actif.</p>{% endfor %}</div><div class="divide-y divide-slate-100">{% for row in goalRows %}<div class="px-5 py-3 text-sm"><div class="flex justify-between gap-2"><span class="font-medium">{{ row.goal.name }}</span><span>{{ row.rate|number_format(0) }} %</span></div><div class="mt-2 h-1.5 rounded bg-slate-100"><div class="h-1.5 rounded bg-indigo-500" style="width: {{ row.rate }}%"></div></div></div>{% else %}<p class="p-5 text-sm text-slate-500">Aucun objectif actif.</p>{% endfor %}</div></div></section>
+        <section class="rounded-lg border border-slate-200 bg-white"><div class="border-b border-slate-200 px-5 py-4"><h2 class="font-semibold">Derniers paiements de garde</h2><a href="{{ path('app_monthly_payment_index') }}" class="text-sm font-medium text-teal-700">Tous les paiements →</a></div><div class="divide-y divide-slate-100">{% for payment in recentPayments %}<a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50"><span><span class="block font-medium">{{ payment.nannyDisplayName }}</span><span class="text-xs text-slate-500">{{ payment.month|month_label }}</span></span><span class="font-semibold tabular-nums">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</span></a>{% else %}<p class="p-5 text-sm text-slate-500">Aucun historique.</p>{% endfor %}</div></section>
     </div>
 </div>
 {% endblock %}

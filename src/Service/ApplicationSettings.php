@@ -12,9 +12,10 @@ final class ApplicationSettings
     ) {
     }
 
+    /** Devise telle qu'elle s'affiche: le code EUR du reglage devient le symbole, comme dans la banque. */
     public function currency(): string
     {
-        return $this->currency;
+        return strtoupper(trim($this->currency)) === 'EUR' ? '€' : $this->currency;
     }
 
     public function defaultCareStart(): string

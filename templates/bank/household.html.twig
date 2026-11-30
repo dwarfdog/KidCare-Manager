@@ -1,0 +1,119 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Foyer{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+<div class="space-y-5">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-semibold">Foyer</h1>
+            <p class="text-sm text-slate-500">Qui dépense pour qui, et qui contribue aux charges communes. Une opération sans personne désignée est une charge du foyer.</p>
+        </div>
+        {% if members %}
+            <div class="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-sm" role="group" aria-label="Période">
+                {% for key, label in periods %}<a href="{{ path('app_bank_household', {period: key}) }}" class="rounded px-3 py-1 font-medium {{ period == key ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ label }}</a>{% endfor %}
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="space-y-5">
+            {% if not members %}
+                <div class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-sm text-slate-600">
+                    <p class="font-semibold text-slate-900">Commence par ajouter les personnes du foyer.</p>
+                    <ol class="mt-2 list-inside list-decimal space-y-1">
+                        <li>Ajoute chaque personne dans le cadre ci-contre.</li>
+                        <li>Sur chaque compte, indique à qui il est et à qui ses opérations sont attribuées par défaut (Comptes → Modifier).</li>
+                        <li>Attribue les opérations déjà saisies : page Opérations, coche des lignes puis « Attribuer ».</li>
+                    </ol>
+                </div>
+            {% elseif overview is null %}
+                <p class="rounded-lg border border-slate-200 bg-white px-5 py-6 text-sm text-slate-500">Aucun mois terminé à analyser pour l'instant.</p>
+            {% else %}
+                <section class="rounded-lg border border-slate-200 bg-white">
+                    <div class="border-b border-slate-200 px-5 py-4">
+                        <h2 class="text-lg font-semibold">Dépenses par personne</h2>
+                        <p class="text-sm text-slate-500">Du {{ from|date('d/m/Y') }} au {{ to|date('d/m/Y') }}, opérations réalisées, remboursements déduits, virements internes exclus.</p>
+                    </div>
+                    {% set spending_total = overview.household.expense %}
+                    {% for row in overview.members %}{% set spending_total = spending_total + row.personal_expense %}{% endfor %}
+                    <div class="divide-y divide-slate-100">
+                        {% for row in overview.members|merge([{member: null, personal_expense: overview.household.expense}]) %}
+                            {% set share = spending_total > 0 ? row.personal_expense / spending_total * 100 : 0 %}
+                            <div class="px-5 py-3">
+                                <div class="flex items-baseline justify-between gap-3 text-sm">
+                                    <span class="flex items-center gap-2 font-medium text-slate-900"><span class="h-2.5 w-2.5 rounded-full" style="background: {{ row.member ? row.member.color : '#64748b' }}"></span>{{ row.member ? row.member.name : 'Le foyer (charges communes)' }}</span>
+                                    <span class="tabular-nums text-slate-700"><strong>{{ ui.eur(row.personal_expense) }}</strong> · {{ share|number_format(1, ',', ' ') }} %</span>
+                                </div>
+                                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full" style="width: {{ share|round(1) }}%; background: {{ row.member ? row.member.color : '#64748b' }}"></div></div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <section class="rounded-lg border border-slate-200 bg-white">
+                    <div class="border-b border-slate-200 px-5 py-4">
+                        <h2 class="text-lg font-semibold">Contribution aux charges communes</h2>
+                        <p class="text-sm text-slate-500">Ce que chacun a apporté au foyer : charges communes payées depuis ses comptes, virements de ses comptes courants vers les comptes communs (les livrets ne comptent pas), et revenus à son nom arrivés sur un compte commun.</p>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full divide-y divide-slate-200 text-sm">
+                            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                                <tr><th class="px-5 py-3">Personne</th><th class="px-3 py-3 text-right">Charges communes payées</th><th class="px-3 py-3 text-right" data-tippy-content="Négatif : le compte commun a alimenté ses comptes plus qu'elle ne l'a alimenté.">Virements nets vers le compte commun</th><th class="px-3 py-3 text-right">Revenus sur compte commun</th><th class="px-3 py-3 text-right">Contribution</th><th class="px-3 py-3 text-right">Part réelle</th><th class="px-3 py-3 text-right">Part attendue</th><th class="px-5 py-3 text-right">Écart</th></tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100">
+                                {% for row in overview.members %}
+                                    <tr>
+                                        <td class="px-5 py-2.5 font-medium text-slate-900">{{ row.member.name }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ ui.eur(row.paid_common) }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ ui.eur(row.transfers) }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ ui.eur(row.income_on_common) }}</td>
+                                        <td class="px-3 py-2.5 text-right font-semibold tabular-nums">{{ ui.eur(row.contribution) }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ row.share is not null ? row.share|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums text-slate-500">{{ row.expected_share is not null ? row.expected_share|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                                        <td class="px-5 py-2.5 text-right font-semibold tabular-nums {{ row.gap is not null ? ui.tone(row.gap) : '' }}">{{ row.gap is not null ? ui.eur(row.gap, true) : '—' }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+                        {% if overview.total_contribution <= 0 %}Aucune contribution mesurable sur la période : indique à qui appartient chaque compte pour que ce tableau se remplisse.
+                        {% elseif not overview.shares_valid %}Les parts attendues ne sont pas affichées : elles doivent être saisies pour chaque personne et totaliser 100 %.
+                        {% else %}Écart positif : la personne a apporté plus que sa part ; négatif : moins. Les deux écarts s'annulent.{% endif %}
+                    </p>
+                </section>
+            {% endif %}
+        </div>
+
+        <aside class="space-y-4">
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <h2 class="border-b border-slate-200 px-5 py-4 text-base font-semibold">Personnes du foyer</h2>
+                <div class="divide-y divide-slate-100">
+                    {% for member in members %}
+                        <details class="group">
+                            <summary class="flex cursor-pointer items-center justify-between gap-3 px-5 py-3 text-sm">
+                                <span class="flex items-center gap-2 font-medium text-slate-900"><span class="h-2.5 w-2.5 rounded-full" style="background: {{ member.color }}"></span>{{ member.name }}</span>
+                                <span class="text-xs text-slate-500">{{ member.sharePercent is not null ? 'part attendue ' ~ member.sharePercent|number_format(0, ',', ' ') ~ ' %' : 'part égale' }} · modifier</span>
+                            </summary>
+                            <div class="space-y-3 border-t border-slate-100 bg-slate-50 px-5 py-4">
+                                {{ include('bank/_member_form.html.twig', {member: member}) }}
+                                {{ ui.confirm_button(path('app_bank_household_member_archive', {publicId: member.publicId}), csrf_token('bank_household_member_archive_' ~ member.publicId), 'Retirer du foyer', 'Retirer ' ~ member.name ~ ' ?', 'Ses opérations gardent son nom, mais elle ne sera plus proposée dans les listes.', 'Retirer', 'text-xs font-semibold text-rose-700 underline') }}
+                            </div>
+                        </details>
+                    {% else %}
+                        <p class="px-5 py-4 text-sm text-slate-500">Personne pour l'instant.</p>
+                    {% endfor %}
+                </div>
+                <div class="border-t border-slate-200 px-5 py-4">
+                    <p class="mb-3 text-sm font-semibold text-slate-700">Ajouter une personne</p>
+                    {{ include('bank/_member_form.html.twig', {member: null}) }}
+                </div>
+            </section>
+        </aside>
+    </div>
+</div>
+{% endblock %}

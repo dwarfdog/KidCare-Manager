@@ -27,6 +27,7 @@ final class HomeDashboardService
         private readonly NannyRepository $nannyRepository,
         private readonly CourseStatisticsService $courseStatistics,
         private readonly ApplicationSettings $settings,
+        private readonly KidCareOutlook $kidCare,
     ) {
     }
 
@@ -43,7 +44,8 @@ final class HomeDashboardService
         $goals = $this->goalRepository->findActiveForUser($user);
 
         return [
-            'bank' => $this->bankStatistics->dashboard($user),
+            // Chiffres cles seulement: le detail du tableau de bord Bank n'est pas affiche sur l'accueil.
+            'bank' => $this->bankStatistics->summary($user),
             'recentTransactions' => $this->transactionRepository->findRecentForUser($user, 6),
             'budgetRows' => array_slice($budgetRows, 0, 4),
             'attentionBudgets' => array_slice($attentionBudgets, 0, 4),
@@ -58,6 +60,7 @@ final class HomeDashboardService
                 'amount' => round($totalAmount, 2),
             ],
             'nextCare' => $this->careRepository->findNextCare($user),
+            'kidcare' => $this->kidCare->home($user),
             'nannyCount' => count($this->nannyRepository->findAssignedToUser($user)),
             'courses' => $this->courseStatistics->dashboard($user),
             'currency' => $this->settings->currency(),

@@ -3,6 +3,8 @@
 {% block title %}Nouvelle nounou{% endblock %}
 
 {% block body %}
+{{ include('care/_tabs.html.twig') }}
+
 <div class="mx-auto max-w-2xl rounded-lg border border-slate-200 bg-white p-6">
     <h1 class="text-xl font-semibold">Nouvelle nounou</h1>
     {{ form_start(form, {'attr': {'class': 'mt-6 space-y-4'}}) }}
@@ -17,7 +19,7 @@
         </div>
         <div class="flex justify-end gap-3 pt-2">
             <a href="{{ path('app_nanny_index') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium">Annuler</a>
-            <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Creer</button>
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white">Créer</button>
         </div>
     {{ form_end(form) }}
 </div>

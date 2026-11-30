@@ -1,0 +1,115 @@
+{% import 'bank/_ui.html.twig' as ui %}
+{# Carte d'un prêt. loan: ligne de BankLoanCalculator::describe(); today: date du jour. #}
+{% set account = loan.account %}
+{% set tones = {active: 'border-slate-200', incomplete: 'border-amber-300', finished: 'border-emerald-200'} %}
+<article class="flex flex-col rounded-lg border bg-white {{ tones[loan.status] }}" x-data="{ recalibrate: false }">
+    <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div class="min-w-0">
+            <h3 class="truncate font-semibold"><a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}" class="hover:text-teal-700">{{ loan.name }}</a></h3>
+            <p class="mt-0.5 text-xs text-slate-500">
+                {% if loan.monthly %}{{ ui.eur(loan.monthly) }} le {{ loan.payment_day ?? '?' }} du mois{% else %}Mensualité non renseignée{% endif %}
+                {% if loan.debit_account_name %} · {{ loan.debit_account_name }}{% endif %}
+                {% if loan.rate %} · {{ loan.rate|number_format(2, ',', ' ') }} %{% endif %}
+            </p>
+        </div>
+        {% if loan.status == 'incomplete' %}
+            <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-600/20"><i class="fa-solid fa-triangle-exclamation text-[10px]"></i> Incomplet</span>
+        {% elseif loan.status == 'finished' %}
+            <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20"><i class="fa-solid fa-circle-check text-[10px]"></i> Terminé</span>
+        {% endif %}
+    </div>
+
+    <div class="flex-1 space-y-4 px-5 py-4">
+        {% if loan.status == 'incomplete' %}
+            <p class="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Il manque : {{ loan.missing|join(', ') }}. Tant que ce n'est pas renseigné, ce prêt ne génère aucune échéance et n'entre dans aucun total.</p>
+        {% endif %}
+
+        <div class="flex items-end justify-between gap-3">
+            <div>
+                <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Capital restant dû</p>
+                <p class="text-2xl font-semibold tabular-nums {{ loan.status == 'finished' ? 'text-emerald-700' : 'text-slate-950' }}">{{ loan.remaining is not null ? ui.eur(loan.remaining) : '—' }}</p>
+            </div>
+            {% if loan.initial %}
+                <p class="text-right text-xs text-slate-500">sur {{ ui.eur(loan.initial) }}<br>au départ</p>
+            {% endif %}
+        </div>
+
+        {% if loan.progress is not null %}
+            <div>
+                <div class="h-2 rounded-full bg-slate-100" role="img" aria-label="Remboursé à {{ loan.progress|number_format(1, ',', ' ') }} %"><div class="h-2 rounded-full {{ loan.status == 'finished' ? 'bg-emerald-500' : 'bg-teal-700' }}" style="width: {{ loan.progress }}%"></div></div>
+                <p class="mt-1 text-xs text-slate-500">Remboursé à {{ loan.progress|number_format(1, ',', ' ') }} %</p>
+            </div>
+        {% endif %}
+
+        {% if loan.status == 'active' %}
+            <dl class="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                    <dt class="text-xs text-slate-500">Prochaine échéance</dt>
+                    <dd class="font-medium tabular-nums">{% if loan.next_payment_date %}{{ loan.next_payment_date|date('d/m/Y') }} · {{ ui.eur(loan.next_payment) }}{% else %}—{% endif %}</dd>
+                </div>
+                <div>
+                    <dt class="text-xs text-slate-500">Échéances restantes</dt>
+                    <dd class="font-medium tabular-nums">{{ loan.months_left is not null ? loan.months_left : '—' }}{% if loan.months_left is not null and loan.months_left >= 24 %} <span class="text-xs font-normal text-slate-500">({{ (loan.months_left / 12)|number_format(1, ',', ' ') }} ans)</span>{% endif %}</dd>
+                </div>
+                <div>
+                    <dt class="text-xs text-slate-500">Fin du prêt</dt>
+                    <dd class="font-medium">
+                        {% if loan.end_date %}<span class="capitalize">{{ loan.end_date|format_date('none', 'MMMM yyyy', locale='fr') }}</span>
+                            <span class="text-xs font-normal text-slate-500">{{ loan.end_date_entered ? '(saisie)' : '(calculée)' }}</span>
+                        {% else %}—{% endif %}
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-xs text-slate-500">Capital constaté</dt>
+                    <dd class="font-medium tabular-nums">{{ ui.eur(loan.reference_capital) }} <span class="text-xs font-normal text-slate-500">le {{ loan.reference_date ? loan.reference_date|date('d/m/Y') : '?' }}</span></dd>
+                </div>
+            </dl>
+            {% if loan.never_ends %}
+                <p class="rounded-md bg-rose-50 px-3 py-2 text-xs text-rose-800"><i class="fa-solid fa-triangle-exclamation"></i> Avec ce taux, la mensualité ne couvre pas les intérêts : le capital ne baisse pas. Vérifie le taux ou la mensualité.</p>
+            {% elseif loan.computed_end_date and loan.end_date_entered and loan.computed_end_date|date('Y-m') != loan.end_date|date('Y-m') %}
+                <p class="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600"><i class="fa-solid fa-circle-info"></i> Au rythme calculé, le capital serait soldé en {{ loan.computed_end_date|format_date('none', 'MMMM yyyy', locale='fr') }}. La date saisie fait foi.</p>
+            {% endif %}
+            {% for mismatch in loan.mismatches %}
+                <p class="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900"><i class="fa-solid fa-pen"></i> Échéance du {{ mismatch.date|date('d/m/Y') }} retouchée à la main : {{ ui.eur(mismatch.amount) }} au lieu de {{ ui.eur(mismatch.expected) }}. <a href="{{ path('app_bank_transaction_edit', {publicId: mismatch.transaction.publicId}) }}" class="font-medium underline">Voir</a></p>
+            {% endfor %}
+        {% elseif loan.status == 'finished' %}
+            <p class="text-sm text-slate-600">{{ loan.realized_count }} échéance{{ loan.realized_count > 1 ? 's' : '' }} réalisée{{ loan.realized_count > 1 ? 's' : '' }} pour {{ ui.eur(loan.paid_total) }}. Ce prêt n'entre plus dans les totaux : clôture-le pour le ranger dans les archives.</p>
+        {% endif %}
+    </div>
+
+    {# Recalage du capital sur un relevé #}
+    <form method="post" action="{{ path('app_bank_loan_recalibrate', {publicId: account.publicId}) }}" x-show="recalibrate" x-cloak class="border-t border-slate-100 bg-slate-50 px-5 py-4">
+        <input type="hidden" name="_token" value="{{ csrf_token('bank_loan_recalibrate_' ~ account.publicId) }}">
+        <p class="text-sm font-medium text-slate-700">Recaler le capital restant dû sur ton relevé</p>
+        <div class="mt-2 grid grid-cols-2 gap-2">
+            <label class="text-xs font-medium text-slate-600">Capital restant dû (€)<input type="number" step="0.01" min="0" name="capital" required value="{{ loan.remaining }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="text-xs font-medium text-slate-600">Constaté le<input type="date" name="date" required max="{{ today|date('Y-m-d') }}" value="{{ today|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+        </div>
+        <p class="mt-2 text-xs text-slate-500">Les échéances réalisées après cette date continueront d'être déduites.</p>
+        <div class="mt-3 flex gap-2">
+            <button class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-800">Recaler</button>
+            <button type="button" @click="recalibrate = false" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700">Annuler</button>
+        </div>
+    </form>
+
+    <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-3">
+        <a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-list-ol text-xs"></i> Échéancier</a>
+        <a href="{{ path('app_bank_account_edit', {publicId: account.publicId}) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-pen text-xs"></i> Modifier</a>
+        {% if loan.status != 'incomplete' %}
+            <button type="button" @click="recalibrate = !recalibrate" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-crosshairs text-xs"></i> Recaler</button>
+        {% endif %}
+        <span class="ml-auto flex gap-2">
+            {{ ui.confirm_button(
+                path('app_bank_loan_close', {publicId: account.publicId}),
+                csrf_token('bank_loan_close_' ~ account.publicId),
+                'Clôturer',
+                'Clôturer « ' ~ loan.name ~ ' » ?',
+                'Le prêt rejoint les archives avec ses échéances réalisées. Ses échéances prévues sont retirées.' ~ (loan.remaining is not null and loan.remaining > 0 ? ' Il reste ' ~ loan.remaining|number_format(2, ',', ' ') ~ ' € de capital : ce montant est conservé pour mémoire.' : ''),
+                'Clôturer',
+                'rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50',
+                'box-archive'
+            ) }}
+            <a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}#supprimer" class="rounded-md border border-rose-200 px-3 py-1.5 text-sm font-medium text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash-can text-xs"></i> Supprimer</a>
+        </span>
+    </div>
+</article>

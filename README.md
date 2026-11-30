@@ -67,68 +67,116 @@ essentielles des trois modules.
 ### KidCare — Gestion de la garde d'enfants
 
 **Nounous et tarifs**
-- Fiches nounou partageables entre plusieurs foyers (co-parents, garde partagée) via un code d'invitation
-  unique, avec protection contre les doublons et transfert automatique de propriété en cas d'inactivité.
+- Une fiche par nounou : tarifs, réglages (enfant gardé par défaut, compte et jour du paiement, organisation
+  des semaines) et totaux par année. Une nounou détachée peut être rattachée à nouveau avec son historique.
+- Fiches partageables entre plusieurs foyers (co-parents, garde partagée) via un code d'invitation unique,
+  avec protection contre les doublons et transfert automatique de propriété en cas d'inactivité.
 - Grille de taux horaires/repas historisée par nounou, avec date d'effet : les revalorisations n'écrasent
-  jamais le calcul des paies passées.
+  jamais le calcul des mois passés.
 
 **Planning interactif**
-- Calendrier glisser-déposer (FullCalendar) avec vue jour/semaine, un onglet par nounou.
-- Séances de garde avec créneaux, nombre de repas, statut automatique (Planifiée → Réalisée → Annulée) et
-  motif d'annulation (absence, congé payé/non payé, maladie, fermeture...).
-- Détection en temps réel des chevauchements et des conflits avec une absence déclarée.
+- Calendrier (FullCalendar) en vues jour, semaine, mois et liste du mois ; le planning s'ouvre sur la
+  dernière nounou consultée, un sélecteur permet d'en changer. Seule la période affichée est chargée.
+- Espace « Nounou » à onglets (Planning, Paiements, Nounous, Templates, Outils).
+- Bandeau du mois : gardes réalisées, encore prévues, montant attendu, état du paiement.
+- Vignettes d'horaires prêtes à l'emploi à glisser sur un jour (gérées dans l'onglet Templates, rangées par
+  heure), saisie rapide avec répétition sur plusieurs jours, duplication d'une garde.
+- Champ d'heure rapide : saisie libre (« 645 », « 6h45 »), raccourcis des horaires fréquents, ±5 minutes, grille.
+- Séances de garde avec créneaux, nombre de repas, enfant gardé, statut automatique (Planifiée → Réalisée →
+  Annulée) et motif d'annulation (absence, congé payé/non payé, maladie, fermeture...).
+- Accord demandé avant d'enregistrer une garde qui en chevauche une autre ou qui touche un mois soldé.
 - Séances de garde à cheval sur minuit automatiquement scindées jour par jour pour un calcul d'heures exact.
-- Modèles de planning hebdomadaires réutilisables, avec prévisualisation et application intelligente
-  (ignore automatiquement les créneaux en conflit ou déjà payés).
+- Modèles de semaine réutilisables, composés dans une grille de sept jours où l'on pose ses vignettes, avec
+  heures et coût estimés, prévisualisation, application sur plusieurs semaines d'un coup ; un créneau déjà
+  occupé n'est jamais recréé.
+- Semaines flexibles ou semaines fixes par nounou : un cycle de semaines types prépare les gardes à
+  l'avance, en laissant de côté jours fériés, vacances scolaires et indisponibilités.
+- Jours fériés (dont ceux d'Alsace-Moselle) et vacances scolaires de la zone choisie affichés dans le planning.
 
 **Absences et documents**
-- Suivi des congés et absences par type (enfant/nounou malade, congé payé/non payé, fermeture...).
+- Suivi des congés et absences par type (enfant/nounou malade, congé payé/non payé, fermeture...) ; une
+  indisponibilité propose d'annuler les gardes qu'elle couvre.
 - Export ICS et flux d'abonnement calendrier privé (Google/Apple Calendar) par nounou.
 - Coffre-fort documentaire chiffré par nounou (pièce d'identité, contrat, certificats) avec suivi des
   dates d'expiration.
 
 **Paiements et rapports**
-- Calcul automatique du récapitulatif mensuel par nounou (heures, repas, montants) à partir des gardes
-  facturables ; le mois payé se verrouille pour empêcher toute modification rétroactive.
-- Export CSV/PDF de la fiche de paie, et **bascule automatique du paiement en transaction Bank Manager**.
-- Rapports consolidés multi-nounous sur une période, exportables en CSV, XLSX ou PDF.
+- Récapitulatif mensuel par nounou calculé à partir des gardes facturables, au centime exact.
+- Paiement en plusieurs versements (date, mode, note), chacun **reportable en opération Bank Manager**.
+- Reliquats, en plus ou en moins, reportés d'un mois sur l'autre : écart au moment de solder, garde modifiée
+  dans un mois déjà soldé, régularisation à la main. Pour chaque mois soldé, dû − versé − reporté = 0.
+- Ce qui reste à verser entre dans la trésorerie à venir de Bank Manager, au jour et sur le compte choisis.
+- Relevé CSV/PDF d'un mois soldé ; rapports sur une période (CSV, XLSX, PDF), par nounou et par enfant ;
+  bilan annuel comparé à l'année précédente à période égale.
 
 ### Bank Manager — Gestion financière personnelle
 
-**Comptes et transactions**
-- Plusieurs types de comptes (courant, épargne, carte à débit différé, crédit, prêt, espèces).
-- Transactions réelles ou planifiées (prévisionnel), avec statut planifiée → réelle → rapprochée.
-- Virements internes compte à compte, et **ventilation d'une même transaction** en plusieurs sous-montants
-  catégorisés séparément (ex : un paiement carte réparti entre "Alimentation" et "Maison").
-- Règles récurrentes (loyer, salaire, abonnements) génératrices automatiques d'échéances, avec possibilité
-  de désigner une règle comme **référence de salaire** pour calculer la période de vie (paie à paie).
-- Pièces jointes sur les transactions, export CSV/XLSX/PDF sur une période.
+**Comptes et opérations**
+- Trois types de comptes : courant, livret / épargne, prêt.
+- Opérations réelles ou prévues ; une opération prévue passe en réelle toute seule à sa date.
+- **Saisie rapide** : le libellé propose ceux déjà utilisés et reprend leur catégorie ; « enregistrer et
+  saisir une autre », duplication, panneau de saisie sans quitter la liste, virement prérempli.
+- Recherche par libellé ou par montant, filtres par compte, catégorie, personne et état, raccourcis de
+  période (ce mois, mois dernier, 3 mois, tout).
+- **Vérification** : un clic suffit (avec « Annuler » pendant quelques secondes), ou par lot après un
+  récapitulatif. Une opération vérifiée est verrouillée : compte, date, montant et statut ne changent plus
+  tant que la vérification n'est pas retirée.
+- **Contrôle du solde** : le solde lu à la banque est comparé au solde calculé ; s'ils sont égaux, tout est
+  vérifié d'un coup, sinon l'écart est expliqué.
+- Virements internes compte à compte, **ventilation d'une opération** en plusieurs catégories, pièces
+  jointes (tickets, factures), historique de chaque opération.
+- Récurrences mensuelles ou annuelles (loyer, salaire, abonnements), dont les **virements récurrents** vers
+  un livret. Chaque occurrence est identifiée par sa date théorique : la déplacer ou l'archiver ne la fait
+  pas recréer, et modifier la règle conserve les prévisions retouchées à la main.
+- Une tâche quotidienne (`app:bank:generate`, voir [`docs/commands.md`](docs/commands.md)) génère les
+  occurrences, passe en réelles les opérations dues et crée les alertes « opération à vérifier ».
+- Export CSV, Excel et PDF d'une période, avec nature, personne, solde après opération et pièces jointes.
 
-**Catégorisation et budgets**
-- Catégories personnalisables (couleur, icône) et règles d'auto-catégorisation par motif/montant, appliquées
-  automatiquement aux imports et saisies manuelles.
-- Budgets par catégorie et par période avec calcul en temps réel de la consommation restante.
+**Des chiffres justes**
+- **Nature des entrées** : revenu, remboursement, emprunt reçu ou retrait d'épargne. Seuls les revenus
+  comptent dans les revenus ; un remboursement diminue les dépenses de sa catégorie.
+- **Opération exceptionnelle** : affichée partout, écartée des moyennes et des comparaisons.
+- Catégories personnalisables (couleur, icône, famille besoins / envies / épargne), catégorisation en série
+  avec proposition tirée de l'historique, règles d'auto-catégorisation.
+- Budgets par catégorie, avec **budgets proposés** d'après les dépenses des derniers mois.
 
-**Prêts, objectifs et patrimoine**
-- Comptes de prêt avec échéancier généré automatiquement (capital, taux, mensualité) et vue d'amortissement.
-- Objectifs d'épargne avec montant/date cible, alimentation manuelle et suivi de progression.
-- Suivi du patrimoine net : actifs valorisés manuellement (immobilier, placements...) combinés aux soldes
-  des comptes, avec historique de valorisation.
-- Simulations "et si ?" pour projeter un solde futur selon des hypothèses personnalisées.
+**Alimentation par la banque**
+- **Import d'un fichier** : séparateur, dates et colonnes sont reconnus automatiquement ; un aperçu ligne à
+  ligne précède toute écriture ; le réglage est mémorisé par compte.
+- **Synchronisation bancaire** par Enable Banking (prestataire agréé), avec les clés de sa propre
+  application : même aperçu avant intégration.
+- Dans les deux cas, une ligne déjà intégrée n'est jamais reprise et une ligne qui correspond à une
+  opération connue la rapproche au lieu de créer un doublon.
 
-**Import et rapprochement bancaire**
-- Import CSV avec mapping de colonnes réutilisable par banque, déduplication automatique et annulation
-  d'un lot d'import complet.
-- Rapprochement bancaire automatique par score (montant, proximité de date, similarité du libellé), avec
-  création directe des lignes non appariées.
-- Journal d'audit complet des imports et rapprochements.
+**Prêts, épargne et patrimoine**
+- Prêts en cartes (en cours, à compléter, terminés) avec échéancier généré automatiquement. Le capital
+  restant dû part du dernier capital constaté et des échéances réalisées depuis ; historique des constats,
+  **taux estimé** à partir de deux constats, taux et assurance facultatifs, saisie groupée.
+- **Capacité d'emprunt** : taux d'endettement (repère 35 %), simulateur de nouveau prêt, calendrier de
+  libération, report d'une mensualité libérée, trajectoire de désendettement, remboursement anticipé.
+- Livrets suivis comme des comptes, outil pour transformer l'épargne saisie en dépense en virements,
+  objectifs alimentés par un compte ou par une récurrence, matelas de sécurité en mois de dépenses.
+- Patrimoine net : actifs valorisés à la main, combinés aux soldes des comptes.
 
-**Analyses financières**
-- Tableau de bord : synthèse mensuelle des revenus/dépenses, top catégories de dépenses, solde prévisionnel
-  de fin de mois et **"reste à vivre"** jusqu'à la prochaine paie.
-- Écran d'analyse dédié : évolution des catégories sur 6/12 mois ou période personnalisée, multi-comptes,
-  graphiques interactifs (Chart.js), vues enregistrables en favoris.
-- Alertes configurables (solde bas, dépassement de budget).
+**Prévisions**
+- Calendrier des échéances jour par jour, avec solde projeté et point bas.
+- **Trésorerie à venir** sur 6 à 24 mois, en deux lectures : les engagements connus seuls, puis un scénario
+  qui ajoute les dépenses courantes habituelles et des hypothèses « et si ».
+- Avertissement sur le tableau de bord quand le solde prévu d'un compte passe sous son seuil.
+
+**Usage à deux**
+- Personnes du foyer : chaque compte, récurrence, prêt et opération peut être attribué à une personne ou
+  au foyer. Dépenses par personne et **contribution de chacun aux charges communes**.
+
+**Analyses**
+- Tableau de bord : reste à vivre jusqu'à la prochaine paie et rythme de dépense, opérations à vérifier,
+  sept prochains jours, mois en cours, comptes, principales catégories.
+- Analyses sur 6, 12 ou 24 mois, par mois civil ou **de paie à paie** : revenus contre dépenses, catégories,
+  période contre période, réel contre budget. Graphiques interactifs (Chart.js).
+- **Bilan mensuel** imprimable et répartition **besoins / envies / épargne** (repère 50/30/20).
+- Une seule alerte, « opération à vérifier » : une notification, une seule fois, quand une récurrence ou
+  une échéance passée en réelle automatiquement n'est toujours pas vérifiée après le délai choisi.
+- Thème clair, sombre ou celui de l'appareil sur toute l'application : bouton dans la barre du haut, choix gardé dans le navigateur. Les PDF et l'impression restent clairs.
 
 ### Courses — Suivi des courses et tickets de caisse
 
@@ -251,6 +299,9 @@ Le test navigateur utilise une base SQLite dédiée dans `var/` et ne touche pas
 
 ## Documentation complémentaire
 
+- [`docs/audit-kidcare.md`](docs/audit-kidcare.md) — audit de la partie Nounou, règles retenues (versements,
+  reliquats, semaines fixes) et ce qui a été réalisé.
+- [`docs/commands.md`](docs/commands.md) — commandes de mise à jour et tâches quotidiennes (cron).
 - [`docs/courses-module-setup.md`](docs/courses-module-setup.md) — installation et configuration détaillées
   des dépendances externes du module Courses (Tesseract OCR, Ghostscript), sous Windows et Debian, avec un
   guide de dépannage des messages d'erreur.

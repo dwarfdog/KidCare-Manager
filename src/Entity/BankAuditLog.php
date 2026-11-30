@@ -66,6 +66,11 @@ class BankAuditLog
         return $this;
     }
 
+    public function getAction(): string
+    {
+        return $this->action;
+    }
+
     public function setAction(string $action): static
     {
         $this->action = $action;

@@ -6,10 +6,13 @@ use App\Entity\BankRecurringRule;
 use App\Repository\BankAccountRepository;
 use App\Repository\BankRecurringRuleRepository;
 use App\Repository\BankTransactionRepository;
-use App\Repository\BankTransactionSplitRepository;
+use App\Repository\BankCategoryRepository;
+use App\Repository\BankReportingRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankAuditLogger;
 use App\Service\BankEncryptionService;
+use App\Service\BankLoanCalculator;
+use App\Service\BankNaturalSorter;
 use App\Service\BankRecurringSchedule;
 use App\Service\BankStatisticsService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -77,6 +80,7 @@ final class BankStatisticsServicePreviousSalaryDateTest extends TestCase
             $this->createMock(BankTransactionRepository::class),
             $this->createMock(EntityManagerInterface::class),
             $auditLogger,
+            new \App\Service\BankLoanStatementBook($this->createMock(\App\Repository\BankLoanStatementRepository::class), $this->createMock(BankTransactionRepository::class), $this->createMock(EntityManagerInterface::class)),
         );
 
         return new BankStatisticsService(
@@ -85,7 +89,10 @@ final class BankStatisticsServicePreviousSalaryDateTest extends TestCase
             $this->createMock(BankTransactionRepository::class),
             $recurringRuleRepository,
             new BankRecurringSchedule(),
-            $this->createMock(BankTransactionSplitRepository::class),
+            new BankReportingRepository($this->createMock(\Doctrine\DBAL\Connection::class)),
+            $this->createMock(BankCategoryRepository::class),
+            new BankLoanCalculator($this->createMock(BankAccountRepository::class), $accountManager, $this->createMock(BankTransactionRepository::class), new BankNaturalSorter()),
+            new BankNaturalSorter(),
         );
     }
 }

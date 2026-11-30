@@ -3,178 +3,309 @@
 namespace App\Service;
 
 use App\Entity\BankAccount;
+use App\Entity\BankCategory;
 use App\Entity\BankRecurringRule;
 use App\Entity\BankTransaction;
 use App\Entity\User;
 use App\Repository\BankAccountRepository;
+use App\Repository\BankCategoryRepository;
 use App\Repository\BankRecurringRuleRepository;
+use App\Repository\BankReportingRepository;
 use App\Repository\BankTransactionRepository;
-use App\Repository\BankTransactionSplitRepository;
 
+/**
+ * Chiffres du tableau de bord et bornes de la "periode de vie" (d'un salaire au suivant).
+ *
+ * Tous les totaux distinguent le realise du prevu. Les calculs passent par des requetes agregees:
+ * le nombre de requetes ne depend ni du nombre d'operations ni du nombre de comptes.
+ */
 final class BankStatisticsService
 {
+    private const UNCATEGORIZED = 'Sans catégorie';
+
     public function __construct(
         private readonly BankAccountRepository $accountRepository,
         private readonly BankAccountManager $accountManager,
         private readonly BankTransactionRepository $transactionRepository,
         private readonly BankRecurringRuleRepository $recurringRuleRepository,
         private readonly BankRecurringSchedule $schedule,
-        private readonly BankTransactionSplitRepository $splitRepository,
+        private readonly BankReportingRepository $reporting,
+        private readonly BankCategoryRepository $categoryRepository,
+        private readonly BankLoanCalculator $loanCalculator,
+        private readonly BankNaturalSorter $sorter,
     ) {
     }
 
-    public function dashboard(User $user): array
+    /**
+     * Chiffres cles seuls (page d'accueil): soldes, reste a vivre, projection et bilan du mois.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(User $user, ?\DateTimeImmutable $today = null): array
     {
-        $today = new \DateTimeImmutable('today');
+        $today ??= new \DateTimeImmutable('today');
         $monthStart = $today->modify('first day of this month');
         $monthEnd = $today->modify('last day of this month');
 
         $accounts = $this->accountRepository->findActiveForUser($user);
-        $currentAccounts = array_values(array_filter($accounts, fn (BankAccount $a): bool => $this->accountManager->countsForSpendableBalance($a)));
-
-        // Solde reel: comptes courants uniquement, comme le reste a vivre et les projections.
-        $spendableBalance = 0.0;
-        $loansRemaining = 0.0;
+        $realSums = $this->reporting->realSumsByAccount($user);
+        $balances = [];
+        $spendable = 0.0;
         foreach ($accounts as $account) {
             if ($account->isLoan()) {
-                $loansRemaining += $account->getLoanRemainingCapital() ?? 0.0;
+                continue;
+            }
+            $balances[(int) $account->getId()] = round($account->getInitialBalance() + ($realSums[(int) $account->getId()] ?? 0.0), 2);
+            if ($this->accountManager->countsForSpendableBalance($account)) {
+                $spendable += $balances[(int) $account->getId()];
             }
         }
-        foreach ($currentAccounts as $account) {
-            $spendableBalance += $this->accountManager->balance($account);
-        }
-
-        // Bilan du mois (reel + prevu) pour une lecture mensuelle complete.
-        $monthTransactions = $this->transactionRepository->findForPeriod($user, $monthStart, $monthEnd, false);
-        $month = $this->summarize($monthTransactions);
+        $spendable = round($spendable, 2);
 
         $nextSalaryDate = $this->nextSalaryDate($user, $today);
-        // La periode de vie s'arrete la veille du prochain salaire: tout ce qui tombe le jour
-        // de reference (salaire, mais aussi prelevements du meme jour) appartient a la periode suivante.
+        // La periode de vie s'arrete la veille du prochain salaire: tout ce qui tombe le jour de
+        // reference (salaire et prelevements du meme jour) appartient a la periode suivante.
         $periodEnd = $nextSalaryDate?->modify('-1 day');
-        $plannedUntilSalary = $this->plannedNetForAccounts($currentAccounts, $today->modify('+1 day'), $periodEnd ?? $monthEnd, true);
-        $plannedUntilMonthEnd = $this->plannedNetForAccounts($currentAccounts, $today->modify('+1 day'), $monthEnd);
-        $accountRows = $this->accountBreakdown($accounts, $monthStart, $monthEnd, $today, $periodEnd);
-        $currentRows = array_values(array_filter($accountRows, static fn (array $row): bool => (bool) $row['is_current']));
-        $otherRows = array_values(array_filter($accountRows, static fn (array $row): bool => !(bool) $row['is_current']));
+
+        $horizon = $periodEnd !== null && $periodEnd > $monthEnd ? $periodEnd : $monthEnd;
+        $plannedByAccount = [];
+        foreach ($this->transactionRepository->findPlannedBetween($user, $today->modify('+1 day'), $horizon) as $transaction) {
+            $accountId = (int) $transaction->getAccount()->getId();
+            $date = \DateTimeImmutable::createFromInterface($transaction->getDate())->setTime(0, 0);
+            $plannedByAccount[$accountId] ??= ['month' => 0.0, 'period' => 0.0];
+            if ($date <= $monthEnd) {
+                $plannedByAccount[$accountId]['month'] += $transaction->getAmount();
+            }
+            // Un revenu "reserve a la periode suivante" n'entre pas dans le reste a vivre.
+            if ($periodEnd !== null && $date <= $periodEnd && !$transaction->getRecurringRule()?->isNextPeriodAttached()) {
+                $plannedByAccount[$accountId]['period'] += $transaction->getAmount();
+            }
+        }
+
+        $plannedUntilSalary = 0.0;
+        $plannedUntilMonthEnd = 0.0;
+        foreach ($accounts as $account) {
+            if (!$this->accountManager->countsForSpendableBalance($account)) {
+                continue;
+            }
+            $planned = $plannedByAccount[(int) $account->getId()] ?? ['month' => 0.0, 'period' => 0.0];
+            $plannedUntilMonthEnd += $planned['month'];
+            $plannedUntilSalary += $periodEnd !== null ? $planned['period'] : $planned['month'];
+        }
+
+        $month = ['income_real' => 0.0, 'income_planned' => 0.0, 'expense_real' => 0.0, 'expense_planned' => 0.0];
+        $categoryTotals = $this->reporting->categoryTotals($user, $monthStart, $monthEnd);
+        foreach ($categoryTotals as $row) {
+            $month['income_real'] += $row['real_income'];
+            $month['income_planned'] += $row['planned_income'];
+            $month['expense_real'] += $row['real_expense'];
+            $month['expense_planned'] += $row['planned_expense'];
+        }
+        $month = array_map(static fn (float $value): float => round($value, 2), $month);
+        $month['income_total'] = round($month['income_real'] + $month['income_planned'], 2);
+        $month['expense_total'] = round($month['expense_real'] + $month['expense_planned'], 2);
+        $month['net_real'] = round($month['income_real'] - $month['expense_real'], 2);
+        $month['net_total'] = round($month['income_total'] - $month['expense_total'], 2);
+
+        $resteAVivre = round($spendable + $plannedUntilSalary, 2);
+        $daysToSalary = $nextSalaryDate !== null ? max(1, (int) $today->diff($nextSalaryDate)->days) : null;
 
         return [
             'today' => $today,
             'month_start' => $monthStart,
             'month_end' => $monthEnd,
-            'real_balance' => round($spendableBalance, 2),
-            'spendable_balance' => round($spendableBalance, 2),
+            'real_balance' => $spendable,
+            'spendable_balance' => $spendable,
             'next_salary_date' => $nextSalaryDate,
             'reference_date' => $nextSalaryDate,
             'period_end' => $periodEnd,
-            'reste_a_vivre' => round($spendableBalance + $plannedUntilSalary, 2),
-            'projected_month_end' => round($spendableBalance + $plannedUntilMonthEnd, 2),
-            'income_month' => $month['income'],
-            'expense_month' => $month['expense'],
-            'available_month' => round($month['income'] - $month['expense'], 2),
-            'category_expenses' => $month['category_expenses'],
-            'category_expense_rows' => $this->groupTopCategories($month['category_expense_rows'], 7),
-            'loans_remaining' => round($loansRemaining, 2),
-            'accounts' => $accountRows,
-            'current_accounts' => $currentRows,
-            'other_accounts' => $otherRows,
+            'days_to_salary' => $daysToSalary,
+            'daily_allowance' => $daysToSalary !== null ? round($resteAVivre / $daysToSalary, 2) : null,
+            'reste_a_vivre' => $resteAVivre,
+            'projected_month_end' => round($spendable + $plannedUntilMonthEnd, 2),
+            'month' => $month,
+            // Bilan du mois entier: realise + prevu (cles conservees pour la page d'accueil).
+            'income_month' => $month['income_total'],
+            'expense_month' => $month['expense_total'],
+            'available_month' => $month['net_total'],
+            '_accounts' => $accounts,
+            '_balances' => $balances,
+            '_planned_by_account' => $plannedByAccount,
+            '_category_totals' => $categoryTotals,
         ];
     }
 
-    /**
-     * @param BankAccount[] $accounts
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function accountBreakdown(array $accounts, \DateTimeInterface $monthStart, \DateTimeInterface $monthEnd, \DateTimeImmutable $today, ?\DateTimeInterface $periodEnd): array
+    /** @return array<string, mixed> */
+    public function dashboard(User $user, ?\DateTimeImmutable $today = null): array
     {
+        $summary = $this->summary($user, $today);
+        $today = $summary['today'];
+        $accounts = $summary['_accounts'];
+        $balances = $summary['_balances'];
+        $plannedByAccount = $summary['_planned_by_account'];
+        $accountTotals = $this->reporting->accountTotals($user, $summary['month_start'], $summary['month_end']);
+
         $rows = [];
         foreach ($accounts as $account) {
-            $transactions = $this->transactionRepository->findForAccountPeriod($account, $monthStart, $monthEnd);
-            $summary = $this->summarize($transactions);
-            $balance = $this->accountManager->balance($account);
-            $plannedUpcoming = $this->plannedNetForAccounts([$account], $today->modify('+1 day'), $monthEnd);
-            $plannedUntilReference = $periodEnd !== null
-                ? $this->plannedNetForAccounts([$account], $today->modify('+1 day'), $periodEnd, true)
-                : null;
-
+            if ($account->isLoan()) {
+                continue;
+            }
+            $accountId = (int) $account->getId();
+            $balance = $balances[$accountId] ?? 0.0;
+            $totals = $accountTotals[$accountId] ?? ['real_income' => 0.0, 'real_expense' => 0.0, 'planned_income' => 0.0, 'planned_expense' => 0.0];
+            $planned = $plannedByAccount[$accountId] ?? ['month' => 0.0, 'period' => 0.0];
             $rows[] = [
                 'account' => $account,
                 'name' => $this->accountManager->displayName($account),
                 'type' => $account->getType(),
                 'type_label' => $this->accountManager->typeLabel($account),
-                'is_loan' => $account->isLoan(),
                 'is_current' => $this->accountManager->countsForSpendableBalance($account),
-                'balance' => round($balance, 2),
-                'income_month' => $summary['income'],
-                'expense_month' => $summary['expense'],
-                'planned_until_reference' => $plannedUntilReference,
-                'projected_reference_balance' => $plannedUntilReference !== null ? round($balance + $plannedUntilReference, 2) : null,
-                'projected_month_end' => round($balance + $plannedUpcoming, 2),
-                'loan_remaining' => $account->isLoan() ? ($account->getLoanRemainingCapital() ?? 0.0) : null,
+                'balance' => $balance,
+                'income_real' => $totals['real_income'],
+                'income_planned' => $totals['planned_income'],
+                'expense_real' => $totals['real_expense'],
+                'expense_planned' => $totals['planned_expense'],
+                'projected_reference_balance' => $summary['period_end'] !== null ? round($balance + $planned['period'], 2) : null,
+                'projected_month_end' => round($balance + $planned['month'], 2),
             ];
         }
+        $rows = $this->sorter->sort($rows, static fn (array $row): string => $row['name']);
 
-        return $rows;
-    }
+        $loans = $this->loanCalculator->overview($user, $today);
+        $toVerify = $this->transactionRepository->findUnverifiedGenerated($user);
 
-    /** @param BankTransaction[] $transactions */
-    public function summarize(array $transactions): array
-    {
-        $income = 0.0;
-        $expense = 0.0;
-        $categoryExpenses = [];
-        $categoryColors = [];
-        $categoryIcons = [];
+        unset($summary['_accounts'], $summary['_balances'], $summary['_planned_by_account']);
+        $categoryTotals = $summary['_category_totals'];
+        unset($summary['_category_totals']);
 
-        foreach ($transactions as $transaction) {
-            if (in_array($transaction->getType(), [BankTransaction::TYPE_TRANSFER_IN, BankTransaction::TYPE_TRANSFER_OUT], true)) {
-                continue;
-            }
-
-            $splits = $this->splitRepository->findForTransaction($transaction);
-            if ($splits !== []) {
-                foreach ($splits as $split) {
-                    if ($split->getAmount() >= 0) { $income += $split->getAmount(); continue; }
-                    $expense += abs($split->getAmount());
-                    $categoryName = $split->getCategory()?->getName() ?? 'Sans categorie';
-                    $categoryExpenses[$categoryName] = ($categoryExpenses[$categoryName] ?? 0.0) + abs($split->getAmount());
-                    $categoryColors[$categoryName] = $split->getCategory()?->getColor() ?? '#64748b';
-                    $categoryIcons[$categoryName] = $split->getCategory()?->getIcon() ?? 'tag';
-                }
-            } elseif ($transaction->getAmount() >= 0) {
-                $income += $transaction->getAmount();
-            } else {
-                $expense += abs($transaction->getAmount());
-                $categoryName = $transaction->getCategory()?->getName() ?? 'Sans categorie';
-                $categoryExpenses[$categoryName] = ($categoryExpenses[$categoryName] ?? 0.0) + abs($transaction->getAmount());
-                $categoryColors[$categoryName] = $transaction->getCategory()?->getColor() ?? '#64748b';
-                $categoryIcons[$categoryName] = $transaction->getCategory()?->getIcon() ?? 'tag';
-            }
-        }
-
-        arsort($categoryExpenses);
-
-        $rows = [];
-        foreach ($categoryExpenses as $name => $value) {
-            $rows[] = ['label' => $name, 'amount' => round($value, 2), 'color' => $categoryColors[$name], 'icon' => $categoryIcons[$name]];
-        }
-
-        return [
-            'income' => round($income, 2),
-            'expense' => round($expense, 2),
-            'category_expenses' => array_map(static fn (float $value): float => round($value, 2), $categoryExpenses),
-            'category_expense_rows' => $rows,
+        return $summary + [
+            'category_expense_rows' => $this->groupTopCategories($this->categoryExpenseRows($user, $categoryTotals), 7),
+            'current_accounts' => array_values(array_filter($rows, static fn (array $row): bool => $row['is_current'])),
+            'other_accounts' => array_values(array_filter($rows, static fn (array $row): bool => !$row['is_current'])),
+            'loans' => $loans,
+            'loans_remaining' => $loans['totals']['remaining'],
+            'to_verify' => $toVerify,
+            'upcoming' => $this->transactionRepository->findPlannedBetween($user, $today->modify('+1 day'), $today->modify('+7 days')),
         ];
     }
 
     /**
-     * Limite le nombre de parts du graphique: au-dela de $limit categories,
-     * les plus petites sont regroupees dans une part "Autres".
+     * Date du prochain salaire.
      *
-     * @param array<int, array{label: string, amount: float, color: string, icon: string}> $rows
+     * C'est la date reelle de la prochaine occurrence prevue d'une recurrence "repere de salaire":
+     * si l'occurrence a ete deplacee, la periode de vie suit la date choisie. A defaut d'occurrence
+     * enregistree, la date theorique de la regle; a defaut de repere, le revenu recurrent le plus proche.
+     */
+    public function nextSalaryDate(User $user, \DateTimeImmutable $today): ?\DateTimeImmutable
+    {
+        $rules = $this->recurringRuleRepository->findActiveForUser($user);
+        foreach ([$this->salaryRules($rules), $this->incomeRules($rules)] as $candidates) {
+            if ($candidates === []) {
+                continue;
+            }
+            $planned = $this->transactionRepository->nextPlannedDatesForRules($this->ids($candidates), $today);
+            $known = [];
+            $best = null;
+            foreach ($candidates as $rule) {
+                $next = null;
+                if ($rule->getId() !== null && isset($planned[$rule->getId()])) {
+                    $next = new \DateTimeImmutable($planned[$rule->getId()]);
+                } else {
+                    // Aucune occurrence prevue enregistree: premiere date theorique dont l'occurrence n'existe pas deja.
+                    if ($rule->getId() !== null && $known === []) {
+                        $known = $this->transactionRepository->occurrenceDatesByRule($user);
+                    }
+                    $slots = [];
+                    foreach ($known[$rule->getId()] ?? [] as $date) {
+                        $slots[$this->schedule->slotKey($rule, new \DateTimeImmutable($date))] = true;
+                    }
+                    foreach ($this->schedule->between($rule, $today->modify('+1 day'), $today->modify('+14 months')) as $date) {
+                        if (!isset($slots[$this->schedule->slotKey($rule, $date)])) {
+                            $next = $date;
+                            break;
+                        }
+                    }
+                }
+                if ($next !== null && ($best === null || $next < $best)) {
+                    $best = $next;
+                }
+            }
+            if ($best !== null) {
+                return $best;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Date du dernier salaire, symetrique de nextSalaryDate(): date reelle de la derniere occurrence
+     * realisee d'un repere de salaire, a defaut la derniere date theorique. Le jour du salaire ouvre
+     * la periode courante.
+     */
+    public function previousSalaryDate(User $user, \DateTimeImmutable $today): ?\DateTimeImmutable
+    {
+        $rules = $this->recurringRuleRepository->findActiveForUser($user);
+        foreach ([$this->salaryRules($rules), $this->incomeRules($rules)] as $candidates) {
+            if ($candidates === []) {
+                continue;
+            }
+            $realized = $this->transactionRepository->lastRealDatesForRules($this->ids($candidates), $today);
+            $best = null;
+            foreach ($candidates as $rule) {
+                $previous = $rule->getId() !== null && isset($realized[$rule->getId()])
+                    ? new \DateTimeImmutable($realized[$rule->getId()])
+                    : $this->schedule->lastOnOrBefore($rule, $today);
+                if ($previous !== null && ($best === null || $previous > $best)) {
+                    $best = $previous;
+                }
+            }
+            if ($best !== null) {
+                return $best;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Depenses realisees du mois par categorie, de la plus forte a la plus faible.
      *
-     * @return array<int, array{label: string, amount: float, color: string, icon: string}>
+     * @param list<array{category_id: ?int, real_expense: float}> $categoryTotals
+     *
+     * @return list<array{label: string, amount: float, color: string, icon: string}>
+     */
+    private function categoryExpenseRows(User $user, array $categoryTotals): array
+    {
+        $categories = [];
+        foreach ($this->categoryRepository->findBy(['user' => $user]) as $category) {
+            $categories[(int) $category->getId()] = $category;
+        }
+
+        $rows = [];
+        foreach ($categoryTotals as $row) {
+            if ($row['real_expense'] <= 0.0) {
+                continue;
+            }
+            $category = $row['category_id'] !== null ? ($categories[$row['category_id']] ?? null) : null;
+            $rows[] = [
+                'label' => $category instanceof BankCategory ? $category->getName() : self::UNCATEGORIZED,
+                'amount' => $row['real_expense'],
+                'color' => $category instanceof BankCategory ? $category->getColor() : '#64748b',
+                'icon' => $category instanceof BankCategory ? $category->getIcon() : 'tag',
+            ];
+        }
+        usort($rows, static fn (array $left, array $right): int => $right['amount'] <=> $left['amount']);
+
+        return $rows;
+    }
+
+    /**
+     * Au-dela de $limit categories, les plus petites sont regroupees dans une part "Autres".
+     *
+     * @param list<array{label: string, amount: float, color: string, icon: string}> $rows
+     *
+     * @return list<array{label: string, amount: float, color: string, icon: string}>
      */
     private function groupTopCategories(array $rows, int $limit): array
     {
@@ -183,159 +314,42 @@ final class BankStatisticsService
         }
 
         $top = array_slice($rows, 0, $limit);
-        $othersAmount = 0.0;
+        $others = 0.0;
         foreach (array_slice($rows, $limit) as $row) {
-            $othersAmount += $row['amount'];
+            $others += $row['amount'];
         }
-        $top[] = ['label' => 'Autres', 'amount' => round($othersAmount, 2), 'color' => '#94a3b8', 'icon' => 'ellipsis'];
+        $top[] = ['label' => 'Autres', 'amount' => round($others, 2), 'color' => '#94a3b8', 'icon' => 'ellipsis'];
 
         return $top;
     }
 
     /**
-     * Somme nette des operations prevues (planned) sur les comptes donnes, dans la fenetre [from, to].
-     * Avec $excludeNextPeriodIncomes (calculs de periode de vie), les occurrences de recurrences
-     * "reservees a la periode suivante" sont ignorees.
+     * @param BankRecurringRule[] $rules
      *
-     * @param BankAccount[] $accounts
+     * @return list<BankRecurringRule>
      */
-    private function plannedNetForAccounts(array $accounts, \DateTimeInterface $from, \DateTimeInterface $to, bool $excludeNextPeriodIncomes = false): float
+    private function salaryRules(array $rules): array
     {
-        if ($accounts === [] || $from > $to) {
-            return 0.0;
-        }
-
-        $sum = 0.0;
-        foreach ($accounts as $account) {
-            foreach ($this->transactionRepository->findForAccountPeriod($account, $from, $to) as $transaction) {
-                if ($transaction->getStatus() !== BankTransaction::STATUS_PLANNED) {
-                    continue;
-                }
-                if ($excludeNextPeriodIncomes && $transaction->getRecurringRule()?->isNextPeriodAttached()) {
-                    continue;
-                }
-                $sum += $transaction->getAmount();
-            }
-        }
-
-        return round($sum, 2);
+        return array_values(array_filter($rules, static fn (BankRecurringRule $rule): bool => $rule->isSalaryReference()));
     }
 
     /**
-     * Date du prochain salaire: prochaine occurrence d'une recurrence marquee "repere de salaire";
-     * a defaut, la prochaine occurrence de revenu la plus proche.
+     * @param BankRecurringRule[] $rules
+     *
+     * @return list<BankRecurringRule>
      */
-    public function nextSalaryDate(User $user, \DateTimeImmutable $today): ?\DateTimeImmutable
+    private function incomeRules(array $rules): array
     {
-        $rules = $this->recurringRuleRepository->findActiveForUser($user);
-
-        $best = null;
-        // Priorite aux reperes de salaire.
-        foreach ($rules as $rule) {
-            if (!$rule->isSalaryReference()) {
-                continue;
-            }
-            $next = $this->nextOccurrenceAfter($rule, $today);
-            if ($next !== null && ($best === null || $next < $best)) {
-                $best = $next;
-            }
-        }
-        if ($best !== null) {
-            return $best;
-        }
-
-        // Repli: toute recurrence de revenu.
-        foreach ($rules as $rule) {
-            if (!$rule->isIncome()) {
-                continue;
-            }
-            $next = $this->nextOccurrenceAfter($rule, $today);
-            if ($next !== null && ($best === null || $next < $best)) {
-                $best = $next;
-            }
-        }
-
-        return $best;
-    }
-
-    private function nextOccurrenceAfter(BankRecurringRule $rule, \DateTimeImmutable $today): ?\DateTimeImmutable
-    {
-        $cursor = \DateTimeImmutable::createFromInterface($rule->getStartDate());
-        $end = $rule->getEndDate() !== null ? \DateTimeImmutable::createFromInterface($rule->getEndDate()) : null;
-        $guard = 0;
-
-        while ($cursor <= $today) {
-            $cursor = $this->schedule->nextOccurrence($rule, $cursor);
-            if (++$guard > 600) {
-                return null;
-            }
-        }
-
-        if ($end !== null && $cursor > $end) {
-            return null;
-        }
-
-        return $cursor;
+        return array_values(array_filter($rules, static fn (BankRecurringRule $rule): bool => $rule->isIncome()));
     }
 
     /**
-     * Date du dernier salaire (repere de salaire, ou a defaut le revenu recurrent le plus proche),
-     * symetrique de nextSalaryDate(): comme le jour de reference "ouvre" la periode suivante (voir
-     * nextSalaryDate/periode de vie), la derniere occurrence <= $today est la date d'ouverture de la
-     * periode courante. Utilisee pour bornre une "periode de vie" complete (ex: module Courses).
+     * @param list<BankRecurringRule> $rules
+     *
+     * @return list<int>
      */
-    public function previousSalaryDate(User $user, \DateTimeImmutable $today): ?\DateTimeImmutable
+    private function ids(array $rules): array
     {
-        $rules = $this->recurringRuleRepository->findActiveForUser($user);
-
-        $best = null;
-        foreach ($rules as $rule) {
-            if (!$rule->isSalaryReference()) {
-                continue;
-            }
-            $occurrence = $this->lastOccurrenceAtOrBefore($rule, $today);
-            if ($occurrence !== null && ($best === null || $occurrence > $best)) {
-                $best = $occurrence;
-            }
-        }
-        if ($best !== null) {
-            return $best;
-        }
-
-        foreach ($rules as $rule) {
-            if (!$rule->isIncome()) {
-                continue;
-            }
-            $occurrence = $this->lastOccurrenceAtOrBefore($rule, $today);
-            if ($occurrence !== null && ($best === null || $occurrence > $best)) {
-                $best = $occurrence;
-            }
-        }
-
-        return $best;
-    }
-
-    private function lastOccurrenceAtOrBefore(BankRecurringRule $rule, \DateTimeImmutable $today): ?\DateTimeImmutable
-    {
-        $cursor = \DateTimeImmutable::createFromInterface($rule->getStartDate());
-        if ($cursor > $today) {
-            return null;
-        }
-        $end = $rule->getEndDate() !== null ? \DateTimeImmutable::createFromInterface($rule->getEndDate()) : null;
-
-        $last = null;
-        $guard = 0;
-        while ($cursor <= $today) {
-            if ($end !== null && $cursor > $end) {
-                break;
-            }
-            $last = $cursor;
-            $cursor = $this->schedule->nextOccurrence($rule, $cursor);
-            if (++$guard > 600) {
-                break;
-            }
-        }
-
-        return $last;
+        return array_values(array_filter(array_map(static fn (BankRecurringRule $rule): ?int => $rule->getId(), $rules)));
     }
 }

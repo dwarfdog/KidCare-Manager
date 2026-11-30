@@ -43,6 +43,11 @@ class BankGoal
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
     private ?BankAccount $linkedAccount = null;
 
+    /** Recurrence qui alimente l'objectif: chaque occurrence realisee fait avancer la progression. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankRecurringRule $linkedRule = null;
+
     #[ORM\Column(length: 24)]
     private string $status = self::STATUS_ACTIVE;
 
@@ -186,6 +191,18 @@ class BankGoal
     public function touch(): static
     {
         $this->updatedAt = new \DateTime();
+
+        return $this;
+    }
+
+    public function getLinkedRule(): ?BankRecurringRule
+    {
+        return $this->linkedRule;
+    }
+
+    public function setLinkedRule(?BankRecurringRule $rule): static
+    {
+        $this->linkedRule = $rule;
 
         return $this;
     }

@@ -31,6 +31,7 @@ final class BankAccountManagerTest extends TestCase
             $transactionRepository,
             $entityManager,
             new BankAuditLogger($entityManager, new NullLogger()),
+            new \App\Service\BankLoanStatementBook($this->createMock(\App\Repository\BankLoanStatementRepository::class), $this->createMock(BankTransactionRepository::class), $this->createMock(EntityManagerInterface::class)),
         );
 
         $account = $manager->save($user, new BankAccount(), [
@@ -39,7 +40,8 @@ final class BankAccountManagerTest extends TestCase
             'initialBalance' => 0,
             'initialBalanceDate' => new \DateTimeImmutable('2026-08-01'),
             'loanInitialCapital' => 200000,
-            'loanRemainingCapital' => 200000,
+            'loanReferenceCapital' => 200000,
+            'loanReferenceDate' => new \DateTimeImmutable('2026-08-01'),
             'loanEndDate' => null,
             'loanMonthlyPayment' => 950,
             'loanPaymentDay' => 5,
@@ -49,5 +51,8 @@ final class BankAccountManagerTest extends TestCase
         self::assertNull($account->getId());
         self::assertSame(200000.0, $account->getLoanInitialCapital());
         self::assertSame(950.0, $account->getLoanMonthlyPayment());
+        self::assertSame(200000.0, $account->getLoanReferenceCapital());
+        self::assertSame('2026-08-01', $account->getLoanReferenceDate()?->format('Y-m-d'));
+        self::assertSame(0.0, $account->getInitialBalance());
     }
 }

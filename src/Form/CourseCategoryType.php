@@ -21,10 +21,10 @@ final class CourseCategoryType extends AbstractType
                 'constraints' => [new NotBlank()],
             ])
             ->add('parentCategory', ChoiceType::class, [
-                'label' => 'Categorie Bank parente',
-                'help' => 'Determine dans quelle categorie de budget/analyse Bank Manager cette sous-categorie sera comptabilisee.',
+                'label' => 'Catégorie Bank parente',
+                'help' => 'Détermine dans quelle catégorie de budget/analyse Bank Manager cette sous-catégorie sera comptabilisée.',
                 'choices' => $options['bank_category_choices'],
-                'constraints' => [new NotBlank(['message' => 'Choisissez une categorie Bank parente.'])],
+                'constraints' => [new NotBlank(['message' => 'Choisissez une catégorie Bank parente.'])],
             ])
             ->add('color', ColorType::class, [
                 'label' => 'Couleur',

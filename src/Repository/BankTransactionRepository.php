@@ -3,6 +3,8 @@
 namespace App\Repository;
 
 use App\Entity\BankAccount;
+use App\Entity\BankCategory;
+use App\Entity\BankRecurringRule;
 use App\Entity\BankTransaction;
 use App\Entity\MonthlyPayment;
 use App\Entity\BankImportBatch;
@@ -56,12 +58,6 @@ class BankTransactionRepository extends ServiceEntityRepository
     }
 
     /** @return BankTransaction[] */
-    public function findForAccount(BankAccount $account, int $limit = 200): array
-    {
-        return $this->findRealForAccount($account, $limit);
-    }
-
-    /** @return BankTransaction[] */
     public function findRealForAccount(BankAccount $account, int $limit = 200): array
     {
         return $this->createQueryBuilder('t')
@@ -95,6 +91,45 @@ class BankTransactionRepository extends ServiceEntityRepository
         return new BankTransactionPage($items, $total, $page, $pages, $criteria->perPage);
     }
 
+    /** Page de la liste "Operations": tous les comptes actifs de l'utilisateur, filtres appliques. */
+    public function findPageForUser(User $user, BankTransactionListCriteria $criteria): BankTransactionPage
+    {
+        $query = $this->userListQuery($user, $criteria)->getQuery();
+        $paginator = new Paginator($query, true);
+        $total = count($paginator);
+        $pages = max(1, (int) ceil($total / $criteria->perPage));
+        $page = min($criteria->page, $pages);
+        $query
+            ->setFirstResult(($page - 1) * $criteria->perPage)
+            ->setMaxResults($criteria->perPage);
+
+        /** @var BankTransaction[] $items */
+        $items = iterator_to_array($paginator->getIterator(), false);
+
+        return new BankTransactionPage($items, $total, $page, $pages, $criteria->perPage);
+    }
+
+    /**
+     * Totaux de la liste "Operations" pour les filtres donnes, virements internes exclus.
+     *
+     * @return array{income: float, expense: float, net: float}
+     */
+    public function totalsForUser(User $user, BankTransactionListCriteria $criteria): array
+    {
+        $row = $this->userListQuery($user, $criteria)
+            ->resetDQLPart('orderBy')
+            ->select('COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0) AS income')
+            ->addSelect('COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END), 0) AS expense')
+            ->andWhere('t.type NOT IN (:transferTypes)')
+            ->setParameter('transferTypes', [BankTransaction::TYPE_TRANSFER_IN, BankTransaction::TYPE_TRANSFER_OUT])
+            ->getQuery()
+            ->getSingleResult();
+        $income = round((float) $row['income'], 2);
+        $expense = round((float) $row['expense'], 2);
+
+        return ['income' => $income, 'expense' => $expense, 'net' => round($income - $expense, 2)];
+    }
+
     public function findRealPageNumberForTransaction(BankAccount $account, BankTransaction $transaction, BankTransactionListCriteria $criteria): ?int
     {
         $rows = $this->accountListQuery($account, $criteria->withPage(1), false)
@@ -109,26 +144,6 @@ class BankTransactionRepository extends ServiceEntityRepository
         }
 
         return null;
-    }
-
-    /** @return BankTransaction[] */
-    public function findPlannedForAccountUntil(BankAccount $account, \DateTimeInterface $to, int $limit = 80): array
-    {
-        return $this->createQueryBuilder('t')
-            ->andWhere('t.account = :account')
-            ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.status = :status')
-            ->andWhere('t.date >= :fromDate')
-            ->andWhere('t.date <= :toDate')
-            ->setParameter('account', $account)
-            ->setParameter('status', BankTransaction::STATUS_PLANNED)
-            ->setParameter('fromDate', (new \DateTimeImmutable('tomorrow'))->format('Y-m-d'))
-            ->setParameter('toDate', $to->format('Y-m-d'))
-            ->orderBy('t.date', 'ASC')
-            ->addOrderBy('t.id', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
     }
 
     /** @return BankTransaction[] */
@@ -248,66 +263,35 @@ class BankTransactionRepository extends ServiceEntityRepository
         return (float) $sum;
     }
 
-    public function sumRealForUser(User $user): float
-    {
-        $sum = $this->createQueryBuilder('t')
-            ->select('COALESCE(SUM(t.amount), 0)')
-            ->andWhere('t.user = :user')
-            ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.status IN (:statuses)')
-            ->setParameter('user', $user)
-            ->setParameter('statuses', $this->realStatuses())
-            ->getQuery()
-            ->getSingleScalarResult();
-
-        return (float) $sum;
-    }
-
     /**
-     * @param BankAccount[] $accounts
-     * @return array<int, array{month: string, gains: float, expenses: float}>
+     * Sorties et entrees prevues d'un compte sur une periode, separees (memes regles que sumPlannedForAccountUntil).
+     *
+     * @return array{out: float, in: float} montants positifs
      */
-    public function monthlyEvolutionForCategory(User $user, \App\Entity\BankCategory $category, array $accounts, \DateTimeInterface $from, \DateTimeInterface $to): array
+    public function sumPlannedFlowsForAccountUntil(BankAccount $account, \DateTimeInterface $from, \DateTimeInterface $to): array
     {
-        $accountIds = array_values(array_filter(array_map(static fn(BankAccount $account): ?int => $account->getId(), $accounts)));
-        if ($accountIds === []) {
-            return [];
+        if ($from > $to) {
+            return ['out' => 0.0, 'in' => 0.0];
         }
 
-        $rows = $this->getEntityManager()->getConnection()->executeQuery(
-            <<<'SQL'
-                SELECT substr(transaction_date, 1, 7) AS month,
-                       SUM(CASE WHEN amount > 0 THEN CAST(amount AS REAL) ELSE 0 END) AS gains,
-                       SUM(CASE WHEN amount < 0 THEN ABS(CAST(amount AS REAL)) ELSE 0 END) AS expenses
-                FROM bank_transaction
-                WHERE user_id = :userId
-                  AND category_id = :categoryId
-                  AND account_id IN (:accountIds)
-                  AND archived_at IS NULL
-                  AND status IN (:statuses)
-                  AND transaction_date BETWEEN :fromDate AND :toDate
-                GROUP BY substr(transaction_date, 1, 7)
-                ORDER BY month ASC
-                SQL,
-            [
-                'userId' => $user->getId(),
-                'categoryId' => $category->getId(),
-                'accountIds' => $accountIds,
-                'statuses' => $this->realStatuses(),
-                'fromDate' => $from->format('Y-m-d'),
-                'toDate' => $to->format('Y-m-d'),
-            ],
-            [
-                'accountIds' => ArrayParameterType::INTEGER,
-                'statuses' => ArrayParameterType::STRING,
-            ],
-        )->fetchAllAssociative();
+        $row = $this->createQueryBuilder('t')
+            ->select('COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END), 0) AS outflow')
+            ->addSelect('COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0) AS inflow')
+            ->leftJoin('t.recurringRule', 'r')
+            ->andWhere('t.account = :account')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.status = :status')
+            ->andWhere('t.date BETWEEN :fromDate AND :toDate')
+            ->andWhere('r.id IS NULL OR r.periodAttachment <> :nextAttachment')
+            ->setParameter('account', $account)
+            ->setParameter('status', BankTransaction::STATUS_PLANNED)
+            ->setParameter('fromDate', $from->format('Y-m-d'))
+            ->setParameter('toDate', $to->format('Y-m-d'))
+            ->setParameter('nextAttachment', \App\Entity\BankRecurringRule::ATTACHMENT_NEXT)
+            ->getQuery()
+            ->getSingleResult();
 
-        return array_map(static fn(array $row): array => [
-            'month' => (string) $row['month'],
-            'gains' => round((float) $row['gains'], 2),
-            'expenses' => round((float) $row['expenses'], 2),
-        ], $rows);
+        return ['out' => round((float) $row['outflow'], 2), 'in' => round((float) $row['inflow'], 2)];
     }
 
     /** @return BankTransaction[] */
@@ -349,11 +333,10 @@ class BankTransactionRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('t')
             ->andWhere('t.user = :user')
             ->andWhere('t.monthlyPayment = :payment')
-            ->andWhere('t.source = :source')
             ->andWhere('t.archivedAt IS NULL')
             ->setParameter('user', $user)
             ->setParameter('payment', $payment)
-            ->setParameter('source', BankTransaction::SOURCE_KIDCARE)
+            ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
     }
@@ -367,62 +350,6 @@ class BankTransactionRepository extends ServiceEntityRepository
             ->setParameter('loan', $loanAccount)
             ->getQuery()
             ->getResult();
-    }
-
-    /** @return BankTransaction[] */
-    public function findPlannedForLoan(BankAccount $loanAccount, \DateTimeInterface $to): array
-    {
-        return $this->createQueryBuilder('t')
-            ->andWhere('t.loanAccount = :loan')
-            ->andWhere('t.status = :status')
-            ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.date <= :to')
-            ->setParameter('loan', $loanAccount)
-            ->setParameter('status', BankTransaction::STATUS_PLANNED)
-            ->setParameter('to', $to->format('Y-m-d'))
-            ->getQuery()
-            ->getResult();
-    }
-
-    /** @return BankTransaction[] */
-    public function findFuturePlannedForLoan(BankAccount $loanAccount, \DateTimeInterface $afterDate): array
-    {
-        return $this->createQueryBuilder('t')
-            ->andWhere('t.loanAccount = :loan')
-            ->andWhere('t.status = :status')
-            ->andWhere('t.archivedAt IS NULL')
-            ->andWhere('t.date > :afterDate')
-            ->setParameter('loan', $loanAccount)
-            ->setParameter('status', BankTransaction::STATUS_PLANNED)
-            ->setParameter('afterDate', $afterDate->format('Y-m-d'))
-            ->getQuery()
-            ->getResult();
-    }
-
-    public function findOneByLoanAndDate(BankAccount $loanAccount, \DateTimeInterface $date): ?BankTransaction
-    {
-        return $this->createQueryBuilder('t')
-            ->andWhere('t.loanAccount = :loan')
-            ->andWhere('t.date = :date')
-            ->andWhere('t.archivedAt IS NULL')
-            ->setParameter('loan', $loanAccount)
-            ->setParameter('date', $date->format('Y-m-d'))
-            ->getQuery()
-            ->getOneOrNullResult();
-    }
-
-    public function findOneByRuleAndDate(User $user, \App\Entity\BankRecurringRule $rule, \DateTimeInterface $date): ?BankTransaction
-    {
-        return $this->createQueryBuilder('t')
-            ->andWhere('t.user = :user')
-            ->andWhere('t.recurringRule = :rule')
-            ->andWhere('t.date = :date')
-            ->andWhere('t.archivedAt IS NULL')
-            ->setParameter('user', $user)
-            ->setParameter('rule', $rule)
-            ->setParameter('date', $date->format('Y-m-d'))
-            ->getQuery()
-            ->getOneOrNullResult();
     }
 
     /** @return BankTransaction[] */
@@ -457,10 +384,312 @@ class BankTransactionRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /**
+     * Dates d'occurrence deja connues, par recurrence, archives comprises.
+     *
+     * @return array<int, list<string>> identifiant de regle => dates au format Y-m-d
+     */
+    public function occurrenceDatesByRule(User $user): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT recurring_rule_id AS rule_id, occurrence_date FROM bank_transaction WHERE user_id = :user AND recurring_rule_id IS NOT NULL AND occurrence_date IS NOT NULL',
+            ['user' => $user->getId()],
+        );
+        $dates = [];
+        foreach ($rows as $row) {
+            $dates[(int) $row['rule_id']][] = substr((string) $row['occurrence_date'], 0, 10);
+        }
+
+        return $dates;
+    }
+
+    /** @return list<string> dates au format Y-m-d, archives comprises */
+    public function occurrenceDatesForRule(\App\Entity\BankRecurringRule $rule): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT occurrence_date FROM bank_transaction WHERE recurring_rule_id = :rule AND occurrence_date IS NOT NULL',
+            ['rule' => $rule->getId()],
+        );
+
+        return array_map(static fn (mixed $date): string => substr((string) $date, 0, 10), $rows);
+    }
+
+    /** @return list<string> dates au format Y-m-d, archives comprises */
+    public function occurrenceDatesForLoan(BankAccount $loan): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT occurrence_date FROM bank_transaction WHERE loan_account_id = :loan AND occurrence_date IS NOT NULL',
+            ['loan' => $loan->getId()],
+        );
+
+        return array_map(static fn (mixed $date): string => substr((string) $date, 0, 10), $rows);
+    }
+
+    /**
+     * Dates d'occurrence deja connues, par pret, archives comprises.
+     *
+     * @return array<int, list<string>> identifiant du pret => dates au format Y-m-d
+     */
+    public function occurrenceDatesByLoan(User $user): array
+    {
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT loan_account_id AS loan_id, occurrence_date FROM bank_transaction WHERE user_id = :user AND loan_account_id IS NOT NULL AND occurrence_date IS NOT NULL',
+            ['user' => $user->getId()],
+        );
+        $dates = [];
+        foreach ($rows as $row) {
+            $dates[(int) $row['loan_id']][] = substr((string) $row['occurrence_date'], 0, 10);
+        }
+
+        return $dates;
+    }
+
+    /**
+     * Echeances non archivees de tous les prets de l'utilisateur, par pret, de la plus ancienne a la plus recente.
+     *
+     * @return array<int, list<BankTransaction>> identifiant du pret => echeances
+     */
+    public function findInstallmentsByLoan(User $user): array
+    {
+        $installments = $this->createQueryBuilder('t')
+            ->andWhere('t.user = :user')
+            ->andWhere('t.loanAccount IS NOT NULL')
+            ->andWhere('t.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->orderBy('t.date', 'ASC')
+            ->addOrderBy('t.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        $byLoan = [];
+        foreach ($installments as $installment) {
+            $byLoan[(int) $installment->getLoanAccount()->getId()][] = $installment;
+        }
+
+        return $byLoan;
+    }
+
+    /** @return BankTransaction[] echeances non archivees d'un pret, de la plus ancienne a la plus recente */
+    public function findInstallmentsForLoan(BankAccount $loan): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.loanAccount = :loan')
+            ->andWhere('t.archivedAt IS NULL')
+            ->setParameter('loan', $loan)
+            ->orderBy('t.date', 'ASC')
+            ->addOrderBy('t.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return BankTransaction[] toutes les operations rattachees a un pret, archives comprises */
+    public function findEverythingForLoan(BankAccount $loan): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.loanAccount = :loan')
+            ->setParameter('loan', $loan)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Operations passees en "reelle" automatiquement (recurrence ou echeance de pret) et pas encore verifiees,
+     * de la plus ancienne a la plus recente.
+     *
+     * @return BankTransaction[]
+     */
+    public function findUnverifiedGenerated(User $user, ?\DateTimeInterface $before = null, ?int $limit = null): array
+    {
+        $queryBuilder = $this->createQueryBuilder('t')
+            ->join('t.account', 'a')
+            ->andWhere('t.user = :user')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('a.archivedAt IS NULL')
+            ->andWhere('t.status IN (:statuses)')
+            ->andWhere('t.verifiedAt IS NULL')
+            ->andWhere('t.recurringRule IS NOT NULL OR t.loanAccount IS NOT NULL')
+            ->setParameter('user', $user)
+            ->setParameter('statuses', $this->realStatuses())
+            ->orderBy('t.date', 'ASC')
+            ->addOrderBy('t.id', 'ASC');
+        if ($before !== null) {
+            $queryBuilder->andWhere('t.date <= :before')->setParameter('before', $before->format('Y-m-d'));
+        }
+        if ($limit !== null) {
+            $queryBuilder->setMaxResults($limit);
+        }
+
+        return $queryBuilder->getQuery()->getResult();
+    }
+
+    /**
+     * Date reelle de la prochaine operation prevue de chaque recurrence donnee.
+     *
+     * @param list<int> $ruleIds
+     *
+     * @return array<int, string> identifiant de regle => date Y-m-d
+     */
+    public function nextPlannedDatesForRules(array $ruleIds, \DateTimeInterface $after): array
+    {
+        if ($ruleIds === []) {
+            return [];
+        }
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT recurring_rule_id AS rule_id, MIN(transaction_date) AS next_date FROM bank_transaction
+             WHERE recurring_rule_id IN (:rules) AND archived_at IS NULL AND status = :status AND transaction_date > :after
+             GROUP BY recurring_rule_id',
+            ['rules' => $ruleIds, 'status' => BankTransaction::STATUS_PLANNED, 'after' => $after->format('Y-m-d')],
+            ['rules' => ArrayParameterType::INTEGER],
+        );
+        $dates = [];
+        foreach ($rows as $row) {
+            $dates[(int) $row['rule_id']] = substr((string) $row['next_date'], 0, 10);
+        }
+
+        return $dates;
+    }
+
+    /**
+     * Date reelle de la derniere operation realisee de chaque recurrence donnee, a la date indiquee ou avant.
+     *
+     * @param list<int> $ruleIds
+     *
+     * @return array<int, string> identifiant de regle => date Y-m-d
+     */
+    public function lastRealDatesForRules(array $ruleIds, \DateTimeInterface $until): array
+    {
+        if ($ruleIds === []) {
+            return [];
+        }
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT recurring_rule_id AS rule_id, MAX(transaction_date) AS last_date FROM bank_transaction
+             WHERE recurring_rule_id IN (:rules) AND archived_at IS NULL AND status IN (:statuses) AND transaction_date <= :until
+             GROUP BY recurring_rule_id',
+            ['rules' => $ruleIds, 'statuses' => $this->realStatuses(), 'until' => $until->format('Y-m-d')],
+            ['rules' => ArrayParameterType::INTEGER, 'statuses' => ArrayParameterType::STRING],
+        );
+        $dates = [];
+        foreach ($rows as $row) {
+            $dates[(int) $row['rule_id']] = substr((string) $row['last_date'], 0, 10);
+        }
+
+        return $dates;
+    }
+
+    /**
+     * Derniere operation realisee de chaque recurrence donnee: date et montant.
+     *
+     * @param list<int> $ruleIds
+     *
+     * @return array<int, array{date: \DateTimeImmutable, amount: float}>
+     */
+    public function lastRealAmountsForRules(array $ruleIds): array
+    {
+        if ($ruleIds === []) {
+            return [];
+        }
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT t.recurring_rule_id AS rule_id, t.transaction_date AS day, CAST(t.amount AS REAL) AS amount
+             FROM bank_transaction t
+             WHERE t.recurring_rule_id IN (:rules) AND t.archived_at IS NULL AND t.status IN (:statuses)
+               AND t.transaction_date = (
+                   SELECT MAX(u.transaction_date) FROM bank_transaction u
+                   WHERE u.recurring_rule_id = t.recurring_rule_id AND u.archived_at IS NULL AND u.status IN (:statuses)
+               )',
+            ['rules' => $ruleIds, 'statuses' => $this->realStatuses()],
+            ['rules' => ArrayParameterType::INTEGER, 'statuses' => ArrayParameterType::STRING],
+        );
+        $last = [];
+        foreach ($rows as $row) {
+            $last[(int) $row['rule_id']] = ['date' => new \DateTimeImmutable(substr((string) $row['day'], 0, 10)), 'amount' => round((float) $row['amount'], 2)];
+        }
+
+        return $last;
+    }
+
+    /** @return BankTransaction[] plus grosses depenses realisees de la periode, virements internes exclus */
+    public function findLargestExpenses(User $user, \DateTimeInterface $from, \DateTimeInterface $to, int $limit): array
+    {
+        return $this->createQueryBuilder('t')
+            ->join('t.account', 'a')
+            ->andWhere('t.user = :user')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('a.archivedAt IS NULL')
+            ->andWhere('t.status IN (:statuses)')
+            ->andWhere('t.type = :type')
+            ->andWhere('t.date BETWEEN :fromDate AND :toDate')
+            ->setParameter('user', $user)
+            ->setParameter('statuses', $this->realStatuses())
+            ->setParameter('type', BankTransaction::TYPE_EXPENSE)
+            ->setParameter('fromDate', $from->format('Y-m-d'))
+            ->setParameter('toDate', $to->format('Y-m-d'))
+            ->orderBy('t.amount', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return BankTransaction[] operations prevues non archivees, sur comptes actifs, entre deux dates incluses */
+    public function findPlannedBetween(User $user, \DateTimeInterface $from, \DateTimeInterface $to): array
+    {
+        return $this->createQueryBuilder('t')
+            ->join('t.account', 'a')
+            ->andWhere('t.user = :user')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('a.archivedAt IS NULL')
+            ->andWhere('t.status = :status')
+            ->andWhere('t.date BETWEEN :fromDate AND :toDate')
+            ->setParameter('user', $user)
+            ->setParameter('status', BankTransaction::STATUS_PLANNED)
+            ->setParameter('fromDate', $from->format('Y-m-d'))
+            ->setParameter('toDate', $to->format('Y-m-d'))
+            ->orderBy('t.date', 'ASC')
+            ->addOrderBy('t.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** Date de la plus ancienne operation reelle (non archivee) de l'utilisateur, ou null s'il n'en a pas. */
+    public function firstRealDate(User $user): ?\DateTimeImmutable
+    {
+        $date = $this->createQueryBuilder('t')
+            ->select('MIN(t.date)')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')->andWhere('t.status = :status')
+            ->setParameter('user', $user)->setParameter('status', BankTransaction::STATUS_REAL)
+            ->getQuery()->getSingleScalarResult();
+
+        return is_string($date) && $date !== '' ? new \DateTimeImmutable(substr($date, 0, 10)) : null;
+    }
+
+    /** Vrai si l'operation porte une ventilation, une piece jointe ou un ticket de courses. */
+    public function hasDependents(BankTransaction $transaction): bool
+    {
+        if ($transaction->getId() === null) {
+            return false;
+        }
+
+        return (int) $this->getEntityManager()->getConnection()->fetchOne(
+            'SELECT (SELECT COUNT(*) FROM bank_transaction_split WHERE transaction_id = :id)
+                  + (SELECT COUNT(*) FROM bank_attachment WHERE transaction_id = :id)
+                  + (SELECT COUNT(*) FROM course_receipt_payment WHERE bank_transaction_id = :id)',
+            ['id' => $transaction->getId()],
+        ) > 0;
+    }
+
+    public function countForAccount(BankAccount $account): int
+    {
+        return (int) $this->createQueryBuilder('t')
+            ->select('COUNT(t.id)')
+            ->andWhere('t.account = :account')
+            ->setParameter('account', $account)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
+
     /** @return list<string> */
     private function realStatuses(): array
     {
-        return [BankTransaction::STATUS_REAL, BankTransaction::STATUS_RECONCILED];
+        return [BankTransaction::STATUS_REAL];
     }
 
     private function accountListQuery(BankAccount $account, BankTransactionListCriteria $criteria, bool $planned): QueryBuilder
@@ -471,22 +700,43 @@ class BankTransactionRepository extends ServiceEntityRepository
             ->andWhere('t.archivedAt IS NULL')
             ->setParameter('listAccount', $account);
 
-        if ($planned) {
+        return $this->applyListCriteria($queryBuilder, $criteria, $planned ? BankTransactionListCriteria::STATUS_PLANNED : BankTransactionListCriteria::STATUS_REAL, !$planned);
+    }
+
+    private function userListQuery(User $user, BankTransactionListCriteria $criteria): QueryBuilder
+    {
+        $queryBuilder = $this->createQueryBuilder('t')
+            ->innerJoin('t.account', 'listAccountEntity')
+            ->leftJoin('t.category', 'category')
+            ->andWhere('t.user = :listUser')
+            ->andWhere('t.archivedAt IS NULL')
+            ->andWhere('listAccountEntity.archivedAt IS NULL')
+            ->setParameter('listUser', $user);
+        if ($criteria->account !== null) {
+            $queryBuilder->andWhere('t.account = :listAccount')->setParameter('listAccount', $criteria->account);
+        }
+
+        return $this->applyListCriteria($queryBuilder, $criteria, $criteria->status, true);
+    }
+
+    private function applyListCriteria(QueryBuilder $queryBuilder, BankTransactionListCriteria $criteria, ?string $status, bool $applyDates): QueryBuilder
+    {
+        if ($status === BankTransactionListCriteria::STATUS_PLANNED) {
             $queryBuilder
                 ->andWhere('t.status = :listStatus')
                 ->setParameter('listStatus', BankTransaction::STATUS_PLANNED);
-        } else {
+        } elseif ($status === BankTransactionListCriteria::STATUS_REAL) {
             $queryBuilder
                 ->andWhere('t.status IN (:listStatuses)')
                 ->setParameter('listStatuses', $this->realStatuses());
         }
 
-        if ($criteria->from !== null && !$planned) {
+        if ($criteria->from !== null && $applyDates) {
             $queryBuilder
                 ->andWhere('t.date >= :listFrom')
                 ->setParameter('listFrom', $criteria->from->format('Y-m-d'));
         }
-        if ($criteria->to !== null && !$planned) {
+        if ($criteria->to !== null && $applyDates) {
             $queryBuilder
                 ->andWhere('t.date <= :listTo')
                 ->setParameter('listTo', $criteria->to->format('Y-m-d'));
@@ -501,8 +751,19 @@ class BankTransactionRepository extends ServiceEntityRepository
                 ->andWhere('t.type = :listType')
                 ->setParameter('listType', $criteria->type);
         }
-        if (!$planned && $criteria->verified !== null) {
-            $queryBuilder->andWhere($criteria->verified ? 't.verifiedAt IS NOT NULL' : 't.verifiedAt IS NULL');
+        if ($criteria->uncategorized) {
+            $queryBuilder->andWhere('t.category IS NULL');
+        }
+        if ($criteria->member === 0) {
+            $queryBuilder->andWhere('t.member IS NULL');
+        } elseif ($criteria->member !== null) {
+            $queryBuilder->andWhere('IDENTITY(t.member) = :listMember')->setParameter('listMember', $criteria->member);
+        }
+        if ($status !== BankTransactionListCriteria::STATUS_PLANNED && $criteria->verified !== null) {
+            $queryBuilder
+                ->andWhere($criteria->verified ? 't.verifiedAt IS NOT NULL' : 't.verifiedAt IS NULL')
+                ->andWhere('t.status IN (:verifiableStatuses)')
+                ->setParameter('verifiableStatuses', $this->realStatuses());
         }
 
         $direction = strtoupper($criteria->direction) === 'ASC' ? 'ASC' : 'DESC';
@@ -518,5 +779,158 @@ class BankTransactionRepository extends ServiceEntityRepository
         $queryBuilder->addOrderBy('t.id', $direction);
 
         return $queryBuilder;
+    }
+
+    /**
+     * Toutes les operations de la liste "Operations" pour les filtres donnes, sans pagination.
+     * Sert a la recherche par libelle: les libelles sont chiffres, le tri se fait donc en memoire.
+     *
+     * @return list<BankTransaction>
+     */
+    public function findAllForUser(User $user, BankTransactionListCriteria $criteria): array
+    {
+        return $this->userListQuery($user, $criteria)->getQuery()->getResult();
+    }
+
+    /**
+     * @param list<string> $publicIds
+     *
+     * @return list<BankTransaction> operations non archivees de l'utilisateur, dans l'ordre chronologique
+     */
+    public function findByPublicIds(User $user, array $publicIds): array
+    {
+        if ($publicIds === []) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')->andWhere('t.publicId IN (:ids)')
+            ->setParameter('user', $user)->setParameter('ids', $publicIds)
+            ->orderBy('t.date', 'ASC')->addOrderBy('t.id', 'ASC')
+            ->getQuery()->getResult();
+    }
+
+    /**
+     * Operations saisies ou importees (hors virements, recurrences et echeances de pret), les plus recentes
+     * en premier: la matiere des suggestions de saisie.
+     *
+     * @return list<BankTransaction>
+     */
+    public function findForSuggestions(User $user, \DateTimeInterface $since, int $limit = 3000): array
+    {
+        return $this->createQueryBuilder('t')
+            ->leftJoin('t.category', 'category')->addSelect('category')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.type IN (:types)')->andWhere('t.recurringRule IS NULL')->andWhere('t.loanAccount IS NULL')
+            ->andWhere('t.date >= :since')
+            ->setParameter('user', $user)
+            ->setParameter('types', [BankTransaction::TYPE_INCOME, BankTransaction::TYPE_EXPENSE])
+            ->setParameter('since', $since->format('Y-m-d'))
+            ->orderBy('t.date', 'DESC')->addOrderBy('t.id', 'DESC')
+            ->setMaxResults($limit)
+            ->getQuery()->getResult();
+    }
+
+    /** @return list<BankTransaction> operations realisees non verifiees d'un compte jusqu'a une date incluse */
+    public function findUnverifiedForAccountUntil(BankAccount $account, \DateTimeInterface $until): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.account = :account')->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.status = :status')->andWhere('t.verifiedAt IS NULL')->andWhere('t.date <= :until')
+            ->setParameter('account', $account)->setParameter('status', BankTransaction::STATUS_REAL)
+            ->setParameter('until', $until->format('Y-m-d'))
+            ->orderBy('t.date', 'ASC')->addOrderBy('t.id', 'ASC')
+            ->getQuery()->getResult();
+    }
+
+    /** Somme des operations realisees d'un compte jusqu'a une date incluse. */
+    public function sumRealForAccountUntil(BankAccount $account, \DateTimeInterface $until): float
+    {
+        return round((float) $this->createQueryBuilder('t')
+            ->select('COALESCE(SUM(t.amount), 0)')
+            ->andWhere('t.account = :account')->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.status = :status')->andWhere('t.date <= :until')
+            ->setParameter('account', $account)->setParameter('status', BankTransaction::STATUS_REAL)
+            ->setParameter('until', $until->format('Y-m-d'))
+            ->getQuery()->getSingleScalarResult(), 2);
+    }
+
+    /** Total (en valeur absolue) des occurrences realisees d'une recurrence. */
+    public function sumRealForRule(BankRecurringRule $rule): float
+    {
+        return round(abs((float) $this->createQueryBuilder('t')
+            ->select('COALESCE(SUM(t.amount), 0)')
+            ->andWhere('t.recurringRule = :rule')->andWhere('t.archivedAt IS NULL')->andWhere('t.status = :status')
+            ->setParameter('rule', $rule)->setParameter('status', BankTransaction::STATUS_REAL)
+            ->getQuery()->getSingleScalarResult()), 2);
+    }
+
+    /**
+     * Operations d'un compte proches d'une date (fenetre en jours), realisees ou prevues, pour rapprocher
+     * une ligne venue de la banque d'une operation deja connue.
+     *
+     * @return list<BankTransaction>
+     */
+    public function findAroundForAccount(BankAccount $account, \DateTimeInterface $from, \DateTimeInterface $to): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.account = :account')->andWhere('t.archivedAt IS NULL')
+            ->andWhere('t.date BETWEEN :from AND :to')
+            ->setParameter('account', $account)
+            ->setParameter('from', $from->format('Y-m-d'))->setParameter('to', $to->format('Y-m-d'))
+            ->orderBy('t.date', 'ASC')->addOrderBy('t.id', 'ASC')
+            ->getQuery()->getResult();
+    }
+
+    /** @return list<BankTransaction> operations non archivees (hors virements) d'une categorie, les plus recentes en premier */
+    public function findConvertibleForCategory(User $user, BankCategory $category): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')->andWhere('t.category = :category')
+            ->andWhere('t.type IN (:types)')->andWhere('t.loanAccount IS NULL')
+            ->setParameter('user', $user)->setParameter('category', $category)
+            ->setParameter('types', [BankTransaction::TYPE_INCOME, BankTransaction::TYPE_EXPENSE])
+            ->orderBy('t.date', 'DESC')->addOrderBy('t.id', 'DESC')
+            ->getQuery()->getResult();
+    }
+
+    /** @return list<BankTransaction> dernier virement interne sortant saisi, ou liste vide */
+    public function findLastTransferOut(User $user): array
+    {
+        return $this->createQueryBuilder('t')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')->andWhere('t.type = :type')->andWhere('t.recurringRule IS NULL')
+            ->setParameter('user', $user)->setParameter('type', BankTransaction::TYPE_TRANSFER_OUT)
+            ->orderBy('t.id', 'DESC')->setMaxResults(1)
+            ->getQuery()->getResult();
+    }
+
+    /**
+     * Dates des salaires de reference realises: chacune ouvre une periode de vie "de paie a paie".
+     * Deux salaires tombes a moins de quinze jours d'ecart appartiennent a la meme periode.
+     *
+     * @return list<string> dates Y-m-d, triees
+     */
+    public function salaryPeriodStarts(User $user): array
+    {
+        $rows = $this->createQueryBuilder('t')
+            ->select('t.date AS day')
+            ->innerJoin('t.recurringRule', 'rule')
+            ->andWhere('t.user = :user')->andWhere('t.archivedAt IS NULL')->andWhere('t.status = :status')
+            ->andWhere('rule.isSalaryReference = true')
+            ->setParameter('user', $user)->setParameter('status', BankTransaction::STATUS_REAL)
+            ->orderBy('t.date', 'ASC')
+            ->getQuery()->getArrayResult();
+        $starts = [];
+        $previous = null;
+        foreach ($rows as $row) {
+            $day = \DateTimeImmutable::createFromInterface($row['day'])->setTime(0, 0);
+            if ($previous !== null && $previous->diff($day)->days < 15) {
+                continue;
+            }
+            $starts[] = $day->format('Y-m-d');
+            $previous = $day;
+        }
+
+        return $starts;
     }
 }

@@ -23,8 +23,8 @@ final class BankTransferType extends AbstractType
             ->add('source', ChoiceType::class, ['label' => 'Compte source', 'choices' => $options['account_choices']])
             ->add('target', ChoiceType::class, ['label' => 'Compte destination', 'choices' => $options['account_choices']])
             ->add('date', DateType::class, ['label' => 'Date', 'widget' => 'single_text'])
-            ->add('label', TextType::class, ['label' => 'Libelle', 'constraints' => [new NotBlank()]])
-            ->add('amount', NumberType::class, ['label' => 'Montant', 'scale' => 2, 'constraints' => [new GreaterThan(0)]]);
+            ->add('label', TextType::class, ['label' => 'Libellé', 'constraints' => [new NotBlank()]])
+            ->add('amount', NumberType::class, ['label' => 'Montant', 'scale' => 2, 'html5' => true, 'constraints' => [new GreaterThan(0)]]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void
@@ -49,7 +49,7 @@ final class BankTransferType extends AbstractType
         }
 
         if ($source->getPublicId() === $target->getPublicId()) {
-            $context->buildViolation('Les comptes source et cible doivent etre differents.')
+            $context->buildViolation('Les comptes source et destination doivent être différents.')
                 ->atPath('[target]')
                 ->addViolation();
         }

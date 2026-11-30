@@ -7,7 +7,6 @@ use App\Entity\User;
 use App\Repository\BankAccountRepository;
 use App\Repository\BankRecurringRuleRepository;
 use App\Repository\BankTransactionRepository;
-use App\Repository\BankTransactionSplitRepository;
 use App\Repository\CourseReceiptRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankAuditLogger;
@@ -61,7 +60,7 @@ final class CourseStatisticsServiceTest extends TestCase
         $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([$rule]));
         $dashboard = $service->dashboard($user);
 
-        self::assertSame(sprintf('Periode du %s au %s', $today->format('d/m'), $expectedEnd->format('d/m')), $dashboard['periodLabel']);
+        self::assertSame(sprintf('Période du %s au %s', $today->format('d/m'), $expectedEnd->format('d/m')), $dashboard['periodLabel']);
     }
 
     public function testFallsBackToCalendarMonthWhenNoSalaryReferenceIsConfigured(): void
@@ -98,6 +97,7 @@ final class CourseStatisticsServiceTest extends TestCase
             $this->createMock(BankTransactionRepository::class),
             $this->createMock(EntityManagerInterface::class),
             $auditLogger,
+            new \App\Service\BankLoanStatementBook($this->createMock(\App\Repository\BankLoanStatementRepository::class), $this->createMock(BankTransactionRepository::class), $this->createMock(EntityManagerInterface::class)),
         );
 
         return new BankStatisticsService(
@@ -106,7 +106,10 @@ final class CourseStatisticsServiceTest extends TestCase
             $this->createMock(BankTransactionRepository::class),
             $recurringRuleRepository,
             new BankRecurringSchedule(),
-            $this->createMock(BankTransactionSplitRepository::class),
+            new \App\Repository\BankReportingRepository($this->createMock(\Doctrine\DBAL\Connection::class)),
+            $this->createMock(\App\Repository\BankCategoryRepository::class),
+            new \App\Service\BankLoanCalculator($this->createMock(BankAccountRepository::class), $accountManager, $this->createMock(BankTransactionRepository::class), new \App\Service\BankNaturalSorter()),
+            new \App\Service\BankNaturalSorter(),
         );
     }
 }

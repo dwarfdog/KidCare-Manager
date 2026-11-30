@@ -13,6 +13,9 @@ use App\Repository\NannyRateRepository;
 use App\Service\ActivityLogger;
 use App\Service\CareSegmenter;
 use App\Service\MonthlyPaymentCalculator;
+use App\Service\KidCarePaymentLedger;
+use App\Repository\MonthlyPaymentAdjustmentRepository;
+use App\Repository\MonthlyPaymentInstallmentRepository;
 use App\Service\CareStatusSynchronizer;
 use App\Service\TemplateApplicationService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -21,7 +24,7 @@ use Psr\Log\NullLogger;
 
 final class TemplateApplicationServiceTest extends TestCase
 {
-    public function testPreviewAcceptsValidSlotsAndRejectsOnlyConflictingSlots(): void
+    public function testPreviewAcceptsValidSlotsAndRejectsTheOnesThatOverlapAnExistingCare(): void
     {
         $user = (new User())->setUsername('parent');
         $nanny = (new Nanny())->setFirstname('Marie')->setLastname('Durand');
@@ -56,7 +59,8 @@ final class TemplateApplicationServiceTest extends TestCase
         $paymentRepository->method('findOneFor')->willReturn(null);
 
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $calculator = new MonthlyPaymentCalculator($careRepository, $paymentRepository, $rateRepository, $entityManager, new CareStatusSynchronizer($careRepository, $entityManager));
+        $ledger = new KidCarePaymentLedger($careRepository, $paymentRepository, $rateRepository, $this->createMock(MonthlyPaymentInstallmentRepository::class), $this->createMock(MonthlyPaymentAdjustmentRepository::class), $entityManager);
+        $calculator = new MonthlyPaymentCalculator($careRepository, $paymentRepository, $rateRepository, $entityManager, new CareStatusSynchronizer($careRepository, $entityManager), $ledger);
         $service = new TemplateApplicationService(
             new CareSegmenter(),
             $careRepository,
@@ -68,8 +72,9 @@ final class TemplateApplicationServiceTest extends TestCase
 
         $result = $service->preview($user, $template, new \DateTimeImmutable('2026-06-22'));
 
-        self::assertCount(2, $result['accepted']);
-        self::assertCount(0, $result['rejected']);
+        // Le creneau qui chevauche une garde existante est refuse: il ne sera pas cree une seconde fois.
+        self::assertCount(1, $result['accepted']);
+        self::assertCount(1, $result['rejected']);
         self::assertCount(1, $result['conflicts']);
         self::assertSame('Conflit avec une garde existante.', $result['conflicts'][0]['reason']);
     }

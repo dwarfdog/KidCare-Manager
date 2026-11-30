@@ -11,10 +11,8 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(columns: ['user_id', 'is_active', 'start_date'], name: 'IDX_BANK_RECURRING_USER_ACTIVE_START')]
 class BankRecurringRule
 {
-    public const FREQUENCY_WEEKLY = 'weekly';
     public const FREQUENCY_MONTHLY = 'monthly';
     public const FREQUENCY_YEARLY = 'yearly';
-    public const FREQUENCY_CUSTOM_DAYS = 'custom_days';
 
     public const ATTACHMENT_CURRENT = 'current';
     public const ATTACHMENT_NEXT = 'next';
@@ -48,14 +46,21 @@ class BankRecurringRule
     #[ORM\Column(length: 24)]
     private string $frequency = self::FREQUENCY_MONTHLY;
 
-    #[ORM\Column(nullable: true)]
-    private ?int $intervalDays = null;
-
     #[ORM\Column(type: Types::DATE_MUTABLE)]
     private \DateTimeInterface $startDate;
 
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $endDate = null;
+
+    /** Personne du foyer concernee par les operations generees; null = le foyer. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankHouseholdMember $member = null;
+
+    /** Compte de destination: s'il est renseigne, chaque occurrence est un virement interne vers ce compte. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankAccount $transferAccount = null;
 
     #[ORM\Column(options: ['default' => true])]
     private bool $isActive = true;
@@ -168,19 +173,6 @@ class BankRecurringRule
         return $this;
     }
 
-    public function getIntervalDays(): ?int
-    {
-        return $this->intervalDays;
-    }
-
-    public function setIntervalDays(?int $intervalDays): static
-    {
-        $this->intervalDays = $intervalDays !== null ? max(1, $intervalDays) : null;
-        $this->touch();
-
-        return $this;
-    }
-
     public function getStartDate(): \DateTimeInterface
     {
         return $this->startDate;
@@ -273,5 +265,34 @@ class BankRecurringRule
         $this->updatedAt = new \DateTime();
 
         return $this;
+    }
+
+    public function getMember(): ?BankHouseholdMember
+    {
+        return $this->member;
+    }
+
+    public function setMember(?BankHouseholdMember $member): static
+    {
+        $this->member = $member;
+
+        return $this;
+    }
+
+    public function getTransferAccount(): ?BankAccount
+    {
+        return $this->transferAccount;
+    }
+
+    public function setTransferAccount(?BankAccount $account): static
+    {
+        $this->transferAccount = $account;
+
+        return $this;
+    }
+
+    public function isTransfer(): bool
+    {
+        return $this->transferAccount !== null;
     }
 }

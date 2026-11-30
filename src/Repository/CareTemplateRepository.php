@@ -67,8 +67,9 @@ class CareTemplateRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('t')
             ->andWhere('t.user = :user')
+            ->andWhere('t.archivedAt IS NULL')
             ->setParameter('user', $user)
-            ->orderBy('t.createdAt', 'DESC')
+            ->orderBy('t.name', 'ASC')
             ->getQuery()
             ->getResult();
     }

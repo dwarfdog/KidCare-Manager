@@ -62,6 +62,55 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /**
+     * Lignes des tickets confirmes qui portent un de ces produits.
+     *
+     * @param CourseProduct[] $products
+     * @return CourseReceiptLine[]
+     */
+    public function findConfirmedForProducts(User $user, array $products): array
+    {
+        if ($products === []) {
+            return [];
+        }
+
+        return $this->createQueryBuilder('l')
+            ->select('l', 'r')
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IN (:products)')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('products', $products)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Nombre d'achats confirmes de chaque produit.
+     *
+     * @return array<int, int> nombre de lignes par identifiant de produit
+     */
+    public function countConfirmedByProduct(User $user): array
+    {
+        $rows = $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.product) AS product', 'COUNT(l.id) AS purchases')
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IS NOT NULL')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->groupBy('l.product')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_column(array_map(static fn (array $row): array => ['product' => (int) $row['product'], 'purchases' => (int) $row['purchases']], $rows), 'purchases', 'product');
+    }
+
     /** @return CourseReceiptLine[] */
     public function findConfirmedForProduct(User $user, CourseProduct $product): array
     {

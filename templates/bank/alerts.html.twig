@@ -1,76 +1,107 @@
 {% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Alertes bancaires{% endblock %}
+{% block title %}Alertes{% endblock %}
 
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
-{% set labels = {
-    low_balance: 'Solde faible',
-    budget_rate: 'Seuil de budget',
-    budget_over: 'Budget dépassé',
-    recurring_upcoming: 'Récurrence prochaine',
-    recurring_missing: 'Récurrence attendue absente'
-} %}
-{% set scope_labels = {global: 'Globale', account: 'Compte', budget: 'Budget', recurring: 'Récurrence'} %}
-
-<div class="space-y-5">
+{% set scope_labels = {recurring: 'Récurrence', loan: 'Prêt'} %}
+<div class="mx-auto max-w-4xl space-y-5">
     <div>
-        <h1 class="text-2xl font-semibold">Alertes internes</h1>
-        <p class="text-sm text-slate-500">Les réglages individuels remplacent le réglage global correspondant pour le compte, le budget ou la récurrence choisi.</p>
+        <h1 class="text-xl font-semibold">Alerte « opération à vérifier »</h1>
+        <p class="text-sm text-slate-500">Une récurrence ou une échéance de prêt passe en réelle toute seule à sa date. Si tu ne l'as pas vérifiée après le délai choisi, tu reçois <strong>une notification, une seule fois</strong> pour cette opération. Elle se ferme quand tu vérifies ou archives l'opération.</p>
     </div>
 
-    <form method="post" class="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-3">
-        <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
-        <label class="text-sm font-medium">Type
-            <select name="type" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">
-                {% for value, label in labels %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-            </select>
-        </label>
-        <label class="text-sm font-medium">Portée
-            <select name="target_type" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">
-                {% for value, label in scope_labels %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
-            </select>
-        </label>
-        <label class="text-sm font-medium">Cible facultative
-            <select name="target_public_id" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">
-                <option value="">Toutes</option>
-                <optgroup label="Comptes">{% for account in accounts %}<option value="{{ account.publicId }}">{{ accountManager.displayName(account) }}</option>{% endfor %}</optgroup>
-                <optgroup label="Budgets">{% for budget in budgets %}<option value="{{ budget.publicId }}">{{ budget.category.name }}</option>{% endfor %}</optgroup>
-                <optgroup label="Récurrences">{% for rule in rules %}<option value="{{ rule.publicId }}">{{ rule.publicId }}</option>{% endfor %}</optgroup>
-            </select>
-        </label>
-        <label class="text-sm font-medium">Seuil (€, %, ou jours)
-            <input type="number" step="0.01" name="threshold" class="mt-1 w-full rounded border border-slate-300 px-3 py-2">
-        </label>
-        <label class="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" name="active" value="1" checked> Active</label>
-        <button class="self-end rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Ajouter</button>
-    </form>
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">Réglage général</h2>
+        <p class="text-sm text-slate-500">S'applique à toutes les récurrences et à tous les prêts qui n'ont pas de réglage individuel.</p>
+        <form method="post" action="{{ path('app_bank_alert_save') }}" class="mt-4 flex flex-wrap items-end gap-4">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
+            <input type="hidden" name="target_type" value="global">
+            <label class="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" name="active" value="1" {{ globalActive ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerte activée</label>
+            <label class="text-sm font-medium text-slate-700">Me prévenir après <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ globalDelay }}" class="mx-1 w-20 rounded-md border border-slate-300 px-2 py-1.5 text-center"> jour(s) sans vérification</label>
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+        </form>
+    </section>
 
     <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold">Réglages individuels</h2>
+            <p class="text-sm text-slate-500">Un réglage individuel <strong>remplace</strong> le réglage général pour sa récurrence ou son prêt : un autre délai, ou plus d'alerte du tout.</p>
+        </div>
         <div class="divide-y divide-slate-100">
-            {% for setting in settings %}
-                <form method="post" class="grid grid-cols-1 gap-3 px-5 py-4 sm:grid-cols-2 md:grid-cols-6">
-                    <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
-                    <input type="hidden" name="setting" value="{{ setting.publicId }}">
-                    <label class="text-xs font-medium text-slate-600">Type
-                        <select name="type" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
-                            {% for value, label in labels %}<option value="{{ value }}" {{ setting.type == value ? 'selected' }}>{{ label }}</option>{% endfor %}
-                        </select>
-                    </label>
-                    <label class="text-xs font-medium text-slate-600">Portée
-                        <select name="target_type" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
-                            {% for value, label in scope_labels %}<option value="{{ value }}" {{ setting.targetType == value ? 'selected' }}>{{ label }}</option>{% endfor %}
-                        </select>
-                    </label>
-                    <label class="text-xs font-medium text-slate-600">ID cible
-                        <input name="target_public_id" value="{{ setting.targetPublicId }}" placeholder="Aucun pour global" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
-                    </label>
-                    <label class="text-xs font-medium text-slate-600">Seuil
-                        <input type="number" step="0.01" name="threshold" value="{{ setting.threshold }}" class="mt-1 w-full rounded border border-slate-300 px-2 py-1">
-                    </label>
-                    <label class="flex items-center gap-2 self-end pb-1 text-sm"><input type="checkbox" name="active" value="1" {{ setting.active ? 'checked' }}> Active</label>
-                    <button class="self-end rounded-md border border-teal-300 px-3 py-2 text-sm font-medium text-teal-700">Enregistrer</button>
-                </form>
+            {% for row in overrides %}
+                {% set setting = row.setting %}
+                <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                    <div class="min-w-0">
+                        <p class="truncate font-medium">{{ row.label ?? 'Élément désactivé ou archivé' }}</p>
+                        <p class="text-xs text-slate-500">{{ scope_labels[setting.targetType]|default(setting.targetType) }}</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <form method="post" action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-center gap-3 text-sm">
+                            <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
+                            <input type="hidden" name="target_type" value="{{ setting.targetType }}">
+                            <input type="hidden" name="target_public_id" value="{{ setting.targetPublicId }}">
+                            <label class="flex items-center gap-1.5"><input type="checkbox" name="active" value="1" {{ setting.active ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerter</label>
+                            <label>après <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ setting.delayDays }}" class="mx-1 w-16 rounded-md border border-slate-300 px-2 py-1 text-center" aria-label="Délai en jours pour {{ row.label }}"> j</label>
+                            <button class="rounded-md border border-teal-300 px-3 py-1.5 font-medium text-teal-700 hover:bg-teal-50">Enregistrer</button>
+                        </form>
+                        {{ ui.confirm_button(
+                            path('app_bank_alert_delete', {publicId: setting.publicId}),
+                            csrf_token('bank_alert_delete_' ~ setting.publicId),
+                            '',
+                            'Supprimer ce réglage individuel ?',
+                            'Le réglage général s\'appliquera de nouveau.',
+                            'Supprimer',
+                            'inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50',
+                            'trash-can'
+                        ) }}
+                    </div>
+                </div>
+            {% else %}
+                <p class="px-5 py-6 text-sm text-slate-500">Aucun réglage individuel : le réglage général s'applique partout.</p>
+            {% endfor %}
+        </div>
+        <form method="post" action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-end gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4" x-data="{ scope: 'recurring' }">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
+            <label class="text-xs font-medium text-slate-600">Pour
+                <select name="target_type" x-model="scope" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="recurring">une récurrence</option>
+                    <option value="loan">un prêt</option>
+                </select>
+            </label>
+            {% for scope, items in targets %}
+                <label class="text-xs font-medium text-slate-600" x-show="scope === '{{ scope }}'" x-cloak>{{ scope_labels[scope] }}
+                    <select name="target_public_id" :disabled="scope !== '{{ scope }}'" class="mt-1 block max-w-xs rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        {% for publicId, label in items %}<option value="{{ publicId }}">{{ label }}</option>{% else %}<option value="">Aucun élément</option>{% endfor %}
+                    </select>
+                </label>
+            {% endfor %}
+            <label class="text-xs font-medium text-slate-600">Délai (jours)<input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ globalDelay }}" class="mt-1 block w-20 rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="flex items-center gap-1.5 pb-2 text-sm"><input type="checkbox" name="active" value="1" checked class="h-4 w-4 rounded border-slate-300"> Alerter</label>
+            <button class="rounded-md bg-slate-900 px-3 py-2 text-sm font-semibold text-white hover:bg-slate-700">Ajouter</button>
+        </form>
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold">Opérations à vérifier aujourd'hui <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{{ pending|length }}</span></h2>
+            <p class="text-xs text-slate-500">Passées en réelles automatiquement et pas encore vérifiées, de la plus ancienne à la plus récente.</p>
+        </div>
+        <div class="divide-y divide-slate-100">
+            {% for transaction in pending %}
+                <div class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                    <div class="min-w-0">
+                        <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium hover:text-teal-700">{{ transactionManager.label(transaction) }}</a>
+                        <p class="text-xs text-slate-500">{{ transaction.date|date('d/m/Y') }}</p>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-3">
+                        <span class="font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</span>
+                        {{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction}) }}
+                    </div>
+                </div>
+            {% else %}
+                <p class="px-5 py-6 text-center text-sm text-slate-500"><i class="fa-regular fa-circle-check text-emerald-600"></i> Tout est vérifié.</p>
             {% endfor %}
         </div>
     </section>

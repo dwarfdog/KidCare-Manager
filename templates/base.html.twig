@@ -6,66 +6,85 @@
         <title>{% block title %}{% endblock %} - KidCare & Bank Manager</title>
         <meta name="description" content="{% block meta_description %}Gestion des heures de garde, contrats, paiements et finances du foyer{% endblock %}">
         <link rel="icon" href="{{ asset('favicon.png') }}">
+        {# Applique le theme (clair, sombre ou celui de l'appareil) avant le premier affichage, pour eviter un eclair de page claire. #}
+        <script>(function () { try { var p = window.localStorage.getItem('app-theme') || window.localStorage.getItem('bank-theme') || 'system'; if (p === 'dark' || (p === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) { document.documentElement.setAttribute('data-theme', 'dark'); } } catch (e) {} })();</script>
         {% block stylesheets %}{{ encore_entry_link_tags('app') }}{% endblock %}
         {% block javascripts_head %}{{ encore_entry_script_tags('app') }}{% endblock %}
     </head>
     <body class="min-h-screen bg-slate-50 text-slate-900" {{ stimulus_controller('tippy') }}>
         {% set current_route = app.request.attributes.get('_route')|default('') %}
         {% set notifBadge = app.user ? notification_badge(app.user) : {count: 0, severity: null} %}
+        {# Barre du haut: les quatre espaces de l'application, la cloche, et un menu personnel (compte, archives, theme). #}
+        {% set nanny_space = current_route starts with 'app_care_' or current_route starts with 'app_nanny_' or current_route starts with 'app_monthly_payment_' or current_route starts with 'app_kidcare_report' %}
+        {% set nav_items = [
+            {route: 'app_home', label: 'Accueil', active: current_route == 'app_home'},
+            {route: 'app_care_index', label: 'Nounou', active: nanny_space},
+            {route: 'app_bank_index', label: 'Banque', active: current_route starts with 'app_bank_'},
+            {route: 'app_courses_index', label: 'Courses', active: current_route starts with 'app_courses_'},
+        ] %}
+        {% set personal_active = current_route starts with 'app_account_' or current_route starts with 'app_archives' %}
+        {% set notif_label = notifBadge.count > 0 ? notifBadge.count ~ ' notification' ~ (notifBadge.count > 1 ? 's' : '') ~ ' non lue' ~ (notifBadge.count > 1 ? 's' : '') ~ (notifBadge.severity == 'warning' ? ', dont au moins une importante' : '') : 'Aucune notification non lue' %}
         <header class="border-b border-slate-200 bg-white">
-            <nav class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-                <a href="{{ path('app_home') }}" class="text-lg font-semibold text-slate-950">KidCare & Bank</a>
+            <nav class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8" aria-label="Navigation principale">
+                <a href="{{ path('app_home') }}" class="text-lg font-semibold text-slate-950">KidCare &amp; Bank</a>
 
                 {% if app.user %}
-                    <div class="hidden items-center gap-1 md:flex">
-                        <a href="{{ path('app_home') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route == 'app_home' or current_route starts with 'app_monthly_payment_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Accueil</a>
-                        <a href="{{ path('app_care_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_care_' and not (current_route starts with 'app_care_template_') ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Planning</a>
-                        <a href="{{ path('app_nanny_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_nanny_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Nounous</a>
-                        <a href="{{ path('app_care_template_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_care_template_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Templates</a>
-                        <a href="{{ path('app_bank_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_bank_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Banque</a>
-                        <a href="{{ path('app_courses_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_courses_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Courses</a>
-                        <a href="{{ path('app_notification_index') }}" aria-label="Notifications{{ notifBadge.count > 0 ? ' - ' ~ notifBadge.count ~ ' non lue' ~ (notifBadge.count > 1 ? 's' : '') : ' - aucune non lue' }}" data-tippy-content="{{ notifBadge.count > 0 ? notifBadge.count ~ ' notification' ~ (notifBadge.count > 1 ? 's' : '') ~ ' non lue' ~ (notifBadge.count > 1 ? 's' : '') ~ (notifBadge.severity == 'warning' ? ', dont au moins une importante' : '') : 'Aucune notification non lue' }}" class="relative rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_notification_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">
-                            <i class="fa-regular fa-bell"></i>
-                            {% if notifBadge.count > 0 %}
-                                <span class="absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white {{ notifBadge.severity == 'warning' ? 'bg-rose-600' : 'bg-teal-600' }}">{{ notifBadge.count > 9 ? '9+' : notifBadge.count }}</span>
-                            {% endif %}
-                        </a>
-                        <a href="{{ path('app_archives') }}" aria-label="Archives" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_archives' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}"><i class="fa-solid fa-box-archive"></i></a>
-                        <a href="{{ path('app_account_profile') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_account_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Compte</a>
+                    <div class="hidden flex-1 items-center gap-1 md:flex">
+                        {% for item in nav_items %}
+                            <a href="{{ path(item.route) }}" {{ item.active ? 'aria-current="page"' : '' }} class="rounded-md px-3 py-2 text-sm font-medium {{ item.active ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">{{ item.label }}</a>
+                        {% endfor %}
                     </div>
                 {% endif %}
 
-                <div class="hidden items-center gap-4 md:flex">
+                <div class="hidden items-center gap-2 md:flex">
                     {% if app.user %}
-                        <span class="text-sm text-slate-500">{{ app.user.username }}</span>
-                        <a href="{{ path('app_logout') }}" class="text-sm font-medium text-slate-700 hover:text-slate-950">Deconnexion</a>
+                        <a href="{{ path('app_notification_index') }}" aria-label="Notifications - {{ notif_label }}" data-tippy-content="{{ notif_label }}" class="relative rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_notification_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">
+                            <i class="fa-regular fa-bell"></i>
+                            {% if notifBadge.count > 0 %}
+                                <span class="absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white {{ notifBadge.severity == 'warning' ? 'bg-rose-600' : 'bg-teal-700' }}">{{ notifBadge.count > 9 ? '9+' : notifBadge.count }}</span>
+                            {% endif %}
+                        </a>
+                        <div class="relative" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                            <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" aria-label="Menu personnel de {{ app.user.username }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ personal_active ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">
+                                <i class="fa-regular fa-circle-user"></i>
+                                {{ app.user.username }}
+                                <i class="fa-solid fa-chevron-down text-[10px] transition-transform" :class="open ? 'rotate-180' : ''"></i>
+                            </button>
+                            <div x-show="open" x-cloak x-transition class="absolute right-0 top-full z-50 mt-1 w-60 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
+                                <a href="{{ path('app_account_profile') }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with 'app_account_' ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}"><i class="fa-solid fa-user-gear w-4 text-center text-xs"></i>Compte</a>
+                                <a href="{{ path('app_archives') }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with 'app_archives' ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}"><i class="fa-solid fa-box-archive w-4 text-center text-xs"></i>Archives</a>
+                                <button type="button" data-controller="theme" data-action="theme#cycle" class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"><span class="w-4 text-center text-xs"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon"></i></span><span data-theme-target="label">Thème</span></button>
+                                <div class="my-1 border-t border-slate-100"></div>
+                                <a href="{{ path('app_logout') }}" class="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-right-from-bracket w-4 text-center text-xs"></i>Déconnexion</a>
+                            </div>
+                        </div>
                     {% else %}
+                        <button type="button" data-controller="theme" data-action="theme#cycle" class="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon"></i></button>
                         <a href="{{ path('app_login') }}" class="text-sm font-medium text-slate-700 hover:text-slate-950">Connexion</a>
-                        <a href="{{ path('app_register') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700">Inscription</a>
+                        <a href="{{ path('app_register') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Inscription</a>
                     {% endif %}
                 </div>
 
-                <div x-data="{ open: false }" class="md:hidden">
+                <div x-data="{ open: false }" class="flex items-center gap-1 md:hidden">
+                    <button type="button" data-controller="theme" data-action="theme#cycle" class="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon"></i></button>
                     <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-label="Ouvrir le menu principal" class="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100">
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div x-show="open" x-cloak @click.away="open = false" class="absolute right-4 top-14 z-50 w-56 rounded-md border border-slate-200 bg-white py-2 shadow-lg">
                         {% if app.user %}
-                            <a href="{{ path('app_home') }}" class="block px-4 py-2 text-sm {{ current_route == 'app_home' or current_route starts with 'app_monthly_payment_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Accueil</a>
-                            <a href="{{ path('app_care_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_care_' and not (current_route starts with 'app_care_template_') ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Planning</a>
-                            <a href="{{ path('app_nanny_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_nanny_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Nounous</a>
-                            <a href="{{ path('app_care_template_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_care_template_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Templates</a>
-                            <a href="{{ path('app_bank_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_bank_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Banque</a>
-                            <a href="{{ path('app_courses_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_courses_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Courses</a>
+                            {% for item in nav_items %}
+                                <a href="{{ path(item.route) }}" class="block px-4 py-2 text-sm {{ item.active ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">{{ item.label }}</a>
+                            {% endfor %}
+                            <div class="my-1 border-t border-slate-100"></div>
                             <a href="{{ path('app_notification_index') }}" class="flex items-center justify-between px-4 py-2 text-sm {{ current_route starts with 'app_notification_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">
                                 <span>Notifications</span>
                                 {% if notifBadge.count > 0 %}
-                                    <span class="flex h-4 min-w-[1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white {{ notifBadge.severity == 'warning' ? 'bg-rose-600' : 'bg-teal-600' }}">{{ notifBadge.count > 9 ? '9+' : notifBadge.count }}</span>
+                                    <span class="flex h-4 min-w-[1rem] items-center justify-center rounded-full px-1 text-[10px] font-bold leading-none text-white {{ notifBadge.severity == 'warning' ? 'bg-rose-600' : 'bg-teal-700' }}">{{ notifBadge.count > 9 ? '9+' : notifBadge.count }}</span>
                                 {% endif %}
                             </a>
-                            <a href="{{ path('app_archives') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_archives' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Archives</a>
                             <a href="{{ path('app_account_profile') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_account_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Compte</a>
-                            <a href="{{ path('app_logout') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Deconnexion</a>
+                            <a href="{{ path('app_archives') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_archives' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Archives</a>
+                            <a href="{{ path('app_logout') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Déconnexion</a>
                         {% else %}
                             <a href="{{ path('app_login') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Connexion</a>
                             <a href="{{ path('app_register') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Inscription</a>
@@ -79,7 +98,7 @@
 
         <main class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:px-8">
             {% block sidebar %}{% endblock %}
-            <section class="{% if show_sidebar is defined and show_sidebar %}min-w-0 flex-1{% else %}w-full{% endif %}">
+            <section class="{% if show_sidebar is defined and show_sidebar %}min-w-0 flex-1{% else %}w-full min-w-0{% endif %}">
                 {% block body %}{% endblock %}
             </section>
         </main>
@@ -88,7 +107,7 @@
             <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 text-sm text-slate-500 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
                 <p>&copy; {{ "now"|date("Y") }} KidCare & Bank Manager.</p>
                 <div class="flex flex-wrap gap-4">
-                    <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-900">Confidentialite</a>
+                    <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-900">Confidentialité</a>
                     <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-900">Conditions</a>
                 </div>
             </div>

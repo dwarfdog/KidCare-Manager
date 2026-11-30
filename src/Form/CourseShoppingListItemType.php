@@ -6,15 +6,16 @@ use App\Entity\CourseProduct;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
+use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\GreaterThan;
-use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Length;
 
 final class CourseShoppingListItemType extends AbstractType
 {
     private const UNIT_LABELS = [
-        'A la piece' => CourseProduct::UNIT_PIECE,
+        'À la pièce' => CourseProduct::UNIT_PIECE,
         'Au kilo (kg)' => CourseProduct::UNIT_KG,
         'Au gramme (g)' => CourseProduct::UNIT_G,
         'Au litre (l)' => CourseProduct::UNIT_L,
@@ -25,19 +26,26 @@ final class CourseShoppingListItemType extends AbstractType
     {
         $builder
             ->add('product', ChoiceType::class, [
-                'label' => 'Produit',
-                'constraints' => [new NotBlank(['message' => 'Choisissez un produit.'])],
+                'label' => 'Produit du catalogue',
+                'required' => false,
+                'placeholder' => 'Aucun : article libre',
                 'choices' => $options['product_choices'],
             ])
+            ->add('label', TextType::class, [
+                'label' => 'ou article libre',
+                'required' => false,
+                'attr' => ['placeholder' => 'Par exemple : piles, cadeau…', 'maxlength' => 120],
+                'constraints' => [new Length(['max' => 120])],
+            ])
             ->add('desiredQuantity', NumberType::class, [
-                'label' => 'Quantite souhaitee',
+                'label' => 'Quantité souhaitée',
                 'scale' => 3,
                 'html5' => true,
                 'attr' => ['min' => '0.001', 'step' => '0.001'],
                 'constraints' => [new GreaterThan(0)],
             ])
             ->add('unit', ChoiceType::class, [
-                'label' => 'Unite',
+                'label' => 'Unité',
                 'choices' => self::UNIT_LABELS,
             ]);
     }

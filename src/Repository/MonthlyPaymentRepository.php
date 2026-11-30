@@ -54,6 +54,29 @@ class MonthlyPaymentRepository extends ServiceEntityRepository
         return $qb->getQuery()->getOneOrNullResult();
     }
 
+    /**
+     * Tous les paiements, du plus recent au plus ancien; filtrables par nounou (cle memorisee, pour
+     * retrouver aussi une nounou detachee) et par etat.
+     *
+     * @return MonthlyPayment[]
+     */
+    public function findFiltered(User $user, ?string $nannySnapshotKey = null, ?bool $paid = null): array
+    {
+        $qb = $this->createQueryBuilder('mp')
+            ->andWhere('mp.user = :user')
+            ->setParameter('user', $user)
+            ->orderBy('mp.month', 'DESC')
+            ->addOrderBy('mp.nannyDisplayName', 'ASC');
+        if ($nannySnapshotKey !== null) {
+            $qb->andWhere('mp.nannySnapshotKey = :key')->setParameter('key', $nannySnapshotKey);
+        }
+        if ($paid !== null) {
+            $qb->andWhere('mp.isPaid = :paid')->setParameter('paid', $paid);
+        }
+
+        return $qb->getQuery()->getResult();
+    }
+
     /** @return MonthlyPayment[] */
     public function findAllExceptCurrentMonth(User $user): array
     {

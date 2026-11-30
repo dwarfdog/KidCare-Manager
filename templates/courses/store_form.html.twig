@@ -10,10 +10,29 @@
         {{ form_start(form) }}
             {{ form_widget(form) }}
             <div class="mt-4 flex flex-wrap gap-3">
-                <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700">Enregistrer</button>
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800">Enregistrer</button>
                 <a href="{{ path('app_courses_stores') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</a>
             </div>
         {{ form_end(form) }}
     </div>
+
+    {% if store is defined and store and others is defined and others|length %}
+        <div class="mt-5 rounded-lg border border-slate-200 bg-white p-6 text-sm shadow-sm">
+            <h2 class="text-base font-semibold">Fusionner avec un autre magasin</h2>
+            <p class="mt-1 text-slate-500">Quand le même magasin existe deux fois (son nom lu de deux façons sur les tickets), fusionnez-les. Les tickets, les offres et les libellés appris de ce magasin passent au magasin gardé ; celui-ci est archivé, et son nom reste reconnu sur les prochains tickets. Rien ne change dans la Banque.</p>
+            <form method="post" action="{{ path('app_courses_store_merge', {publicId: store.publicId}) }}" class="mt-4 flex flex-wrap items-end gap-3" data-controller="confirm" data-confirm-title-value="Fusionner ces deux magasins ?" data-confirm-text-value="Ce magasin sera archivé et ses tickets repris par le magasin choisi. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner" data-action="confirm#submit">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_store_merge_' ~ store.publicId) }}">
+                <label class="text-xs text-slate-500">Magasin à garder
+                    <select name="target" required class="mt-1 block w-72 rounded-md border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">Choisir</option>
+                        {% for other in others %}
+                            <option value="{{ other.publicId }}">{{ storeManager.name(other) }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-code-merge"></i> Fusionner dans ce magasin</button>
+            </form>
+        </div>
+    {% endif %}
 </div>
 {% endblock %}

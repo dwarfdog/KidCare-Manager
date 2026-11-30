@@ -8,7 +8,10 @@
 <div class="rounded-lg border border-slate-200 bg-white">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <h1 class="text-lg font-semibold">Magasins</h1>
-        <a href="{{ path('app_courses_store_new') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><i class="fa-solid fa-plus"></i> Nouveau magasin</a>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="{{ path('app_courses_stores_nearby') }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50"><i class="fa-solid fa-map-location-dot"></i> Magasins du secteur</a>
+            <a href="{{ path('app_courses_store_new') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Nouveau magasin</a>
+        </div>
     </div>
     <div class="overflow-x-auto">
         <table class="min-w-full divide-y divide-slate-200">
@@ -17,15 +20,24 @@
                     <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Magasin</th>
                     <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Enseigne</th>
                     <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Adresse</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Pays</th>
+                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500" data-tippy-content="Seuls les magasins d'habitude entrent dans le calcul des listes de courses.">Magasin d'habitude</th>
                     <th class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Actions</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
                 {% for store in stores %}
                     <tr class="hover:bg-slate-50">
-                        <td class="px-5 py-3 text-sm font-medium">{{ storeManager.name(store) }}</td>
+                        <td class="px-5 py-3 text-sm font-medium"><a href="{{ path('app_courses_store_show', {publicId: store.publicId}) }}" class="text-teal-700 hover:underline" data-tippy-content="Voir les produits achetés dans ce magasin et leurs prix">{{ storeManager.name(store) }}</a></td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ store.chain ?? '—' }}</td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ storeManager.address(store) ?? '—' }}</td>
+                        <td class="px-5 py-3 text-sm text-slate-500">{{ {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'}[store.country] ?? store.country }}</td>
+                        <td class="px-5 py-3 text-sm">
+                            <form method="post" action="{{ path('app_courses_store_usual', {publicId: store.publicId}) }}">
+                                <input type="hidden" name="_token" value="{{ csrf_token('courses_store_usual_' ~ store.publicId) }}">
+                                <button class="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold {{ store.usual ? 'bg-teal-50 text-teal-800 hover:bg-teal-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200' }}" aria-pressed="{{ store.usual ? 'true' : 'false' }}"><i class="fa-solid fa-{{ store.usual ? 'check' : 'minus' }}"></i> {{ store.usual ? 'Oui' : 'Non' }}</button>
+                            </form>
+                        </td>
                         <td class="px-5 py-3 text-right text-sm">
                             <span class="inline-flex items-center gap-1">
                                 {{ icons.link('pen', 'Modifier ' ~ storeManager.name(store), path('app_courses_store_edit', {publicId: store.publicId})) }}
@@ -37,7 +49,7 @@
                         </td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="4" class="px-5 py-8 text-center text-sm text-slate-500">Aucun magasin.</td></tr>
+                    <tr><td colspan="6" class="px-5 py-8 text-center text-sm text-slate-500">Aucun magasin.</td></tr>
                 {% endfor %}
             </tbody>
         </table>

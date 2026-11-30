@@ -1,0 +1,112 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Calendrier des échéances{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set params = account ? {account: account.publicId} : {} %}
+{% set firstWeekday = view.month|date('N') %}
+<div class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-semibold">Calendrier des échéances</h1>
+            <p class="text-sm text-slate-500">{{ account ? accountManager.displayName(account) : 'Tous les comptes courants' }} · jusqu'à aujourd'hui les opérations réalisées, ensuite ce qui est attendu.</p>
+        </div>
+        <form method="get" class="flex items-end gap-2">
+            <input type="hidden" name="month" value="{{ view.month|date('Y-m') }}">
+            <label class="text-xs font-medium text-slate-600">Compte
+                <select name="account" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                    <option value="">Tous les comptes courants</option>
+                    {% for candidate in accounts %}<option value="{{ candidate.publicId }}" {{ account and account.publicId == candidate.publicId ? 'selected' }}>{{ accountManager.displayName(candidate) }}</option>{% endfor %}
+                </select>
+            </label>
+        </form>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-5 py-3">
+        <a href="{{ path('app_bank_calendar', params|merge({month: previous|date('Y-m')})) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50" aria-label="Mois précédent"><i class="fa-solid fa-chevron-left"></i></a>
+        <div class="text-center">
+            <p class="text-lg font-semibold capitalize">{{ view.month|format_date('none', 'MMMM yyyy', locale='fr') }}</p>
+            {% if view.month|date('Y-m') != today|date('Y-m') %}<a href="{{ path('app_bank_calendar', params) }}" class="text-xs font-medium text-teal-700">Revenir au mois en cours</a>{% endif %}
+        </div>
+        <a href="{{ path('app_bank_calendar', params|merge({month: next|date('Y-m')})) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50" aria-label="Mois suivant"><i class="fa-solid fa-chevron-right"></i></a>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {{ ui.stat('Solde en début de mois', ui.eur(view.start_balance), null, view.start_balance < 0 ? 'text-rose-700' : '') }}
+        {{ ui.stat('Entrées', ui.eur(view.totals.real_income + view.totals.planned_income), ui.eur(view.totals.real_income) ~ ' réalisées · ' ~ ui.eur(view.totals.planned_income) ~ ' attendues', 'text-emerald-700') }}
+        {{ ui.stat('Sorties', ui.eur(view.totals.real_expense + view.totals.planned_expense), ui.eur(view.totals.real_expense) ~ ' réalisées · ' ~ ui.eur(view.totals.planned_expense) ~ ' attendues', 'text-rose-700') }}
+        <div class="rounded-lg border p-4 {{ view.low and view.low.balance < 0 ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-white' }}">
+            <p class="text-sm font-medium text-slate-500">Point bas à venir</p>
+            {% if view.low %}
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ view.low.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(view.low.balance) }}</p>
+                <p class="mt-1 text-xs text-slate-500">le {{ view.low.date|format_date('none', 'EEEE d MMMM', locale='fr') }} · fin de mois {{ ui.eur(view.end_balance) }}</p>
+            {% else %}
+                <p class="mt-2 text-2xl font-semibold tabular-nums">{{ ui.eur(view.end_balance) }}</p>
+                <p class="mt-1 text-xs text-slate-500">solde en fin de mois (mois terminé)</p>
+            {% endif %}
+        </div>
+    </div>
+
+    {# Grille du mois #}
+    <section class="overflow-hidden rounded-lg border border-slate-200 bg-white">
+        <div class="hidden grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-semibold uppercase text-slate-500 md:grid">
+            {% for name in ['Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.', 'Dim.'] %}<div class="px-2 py-2">{{ name }}</div>{% endfor %}
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-7">
+            {% for blank in 1..firstWeekday %}{% if loop.index < firstWeekday %}<div class="hidden min-h-[6.5rem] border-b border-r border-slate-100 bg-slate-50/50 md:block"></div>{% endif %}{% endfor %}
+            {% for key, day in view.days %}
+                <div class="min-h-[6.5rem] border-b border-r border-slate-100 p-2 {{ day.is_today ? 'bg-teal-50' : (day.is_low ? (day.balance < 0 ? 'bg-rose-50' : 'bg-amber-50') : (day.is_past ? 'bg-slate-50/60' : '')) }} {{ day.items|length == 0 ? 'hidden md:block' : '' }}">
+                    <div class="flex items-baseline justify-between gap-1">
+                        <span class="text-sm font-semibold {{ day.is_today ? 'text-teal-800' : 'text-slate-700' }}">{{ day.date|date('j') }}<span class="ml-1 text-xs font-normal text-slate-500 md:hidden">{{ day.date|format_date('none', 'EEEE', locale='fr') }}</span></span>
+                        {% if day.balance is not null %}<span class="text-[11px] tabular-nums {{ day.balance < 0 ? 'font-semibold text-rose-700' : 'text-slate-500' }}" data-tippy-content="Solde en fin de journée{{ day.is_past or day.is_today ? '' : ' (projeté)' }}">{{ day.balance|number_format(0, ',', ' ') }} €</span>{% endif %}
+                    </div>
+                    {% if day.is_low %}<p class="text-[11px] font-medium {{ day.balance < 0 ? 'text-rose-700' : 'text-amber-800' }}"><i class="fa-solid fa-arrow-down"></i> point bas</p>{% endif %}
+                    <ul class="mt-1 space-y-0.5">
+                        {% for item in day.items|slice(0, 4) %}
+                            <li class="flex items-baseline justify-between gap-1 text-[11px] leading-tight {{ item.projected ? 'italic text-slate-500' : 'text-slate-700' }}">
+                                {% if item.transaction %}<a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="truncate hover:text-teal-700" title="{{ item.label }}">{{ item.label }}</a>{% else %}<span class="truncate" title="{{ item.label }} (projection)">{{ item.label }}</span>{% endif %}
+                                <span class="shrink-0 tabular-nums {{ ui.tone(item.amount) }}">{{ item.amount|number_format(0, ',', ' ') }}</span>
+                            </li>
+                        {% endfor %}
+                        {% if day.items|length > 4 %}<li class="text-[11px] text-slate-500">+ {{ day.items|length - 4 }} autre{{ day.items|length - 4 > 1 ? 's' : '' }}</li>{% endif %}
+                    </ul>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    {# Liste détaillée: même contenu, lisible et complet #}
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold">Jour par jour</h2>
+            <p class="text-xs text-slate-500">En italique : projection d'une récurrence, d'une échéance de prêt ou d'un paiement de nounou attendu, pas encore enregistrés.</p>
+        </div>
+        <div class="divide-y divide-slate-100">
+            {% set shown = 0 %}
+            {% for key, day in view.days %}
+                {% if day.items|length > 0 %}
+                    {% set shown = shown + 1 %}
+                    <div class="grid grid-cols-1 gap-2 px-5 py-3 sm:grid-cols-[9rem_minmax(0,1fr)_8rem] {{ day.is_today ? 'bg-teal-50/60' : '' }}">
+                        <div>
+                            <p class="text-sm font-semibold capitalize">{{ day.date|format_date('none', 'EEE d MMM', locale='fr') }}</p>
+                            <p class="text-xs text-slate-500">{{ day.is_today ? 'aujourd\'hui' : (day.is_past ? 'réalisé' : 'à venir') }}</p>
+                        </div>
+                        <ul class="space-y-1 text-sm">
+                            {% for item in day.items %}
+                                <li class="flex items-baseline justify-between gap-3 {{ item.projected ? 'italic text-slate-500' : '' }}">
+                                    <span class="min-w-0 truncate">{% if item.transaction %}<a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="hover:text-teal-700">{{ item.label }}</a>{% else %}{{ item.label }}{% endif %} <span class="text-xs text-slate-500">· {{ accountManager.displayName(item.account) }}</span></span>
+                                    <span class="shrink-0 font-medium tabular-nums {{ ui.tone(item.amount) }}">{{ ui.eur(item.amount) }}</span>
+                                </li>
+                            {% endfor %}
+                        </ul>
+                        <p class="text-right text-sm tabular-nums {{ day.balance is not null and day.balance < 0 ? 'font-semibold text-rose-700' : 'text-slate-600' }}">{% if day.balance is not null %}{{ ui.eur(day.balance) }}{% if day.is_low %}<span class="block text-[11px] font-medium {{ day.balance < 0 ? 'text-rose-700' : 'text-amber-800' }}">point bas</span>{% endif %}{% endif %}</p>
+                    </div>
+                {% endif %}
+            {% endfor %}
+            {% if shown == 0 %}<p class="px-5 py-8 text-center text-sm text-slate-500">Aucun mouvement ce mois.</p>{% endif %}
+        </div>
+    </section>
+</div>
+{% endblock %}

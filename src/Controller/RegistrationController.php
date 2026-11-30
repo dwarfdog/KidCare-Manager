@@ -120,7 +120,7 @@ class RegistrationController extends AbstractController
         $entityManager->flush();
         $verificationService->sendVerificationEmail($user, $token);
 
-        $this->addFlash('success', 'Un nouvel email de validation a ete envoye.');
+        $this->addFlash('success', 'Un nouvel email de validation a été envoyé.');
 
         return $this->redirectToRoute('app_verification_required');
     }

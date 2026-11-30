@@ -2,16 +2,25 @@
 
 namespace App\Controller;
 
+use App\Entity\MonthlyPayment;
+use App\Entity\MonthlyPaymentAdjustment;
+use App\Entity\MonthlyPaymentInstallment;
+use App\Repository\BankAccountRepository;
+use App\Repository\BankCategoryRepository;
 use App\Repository\CareRepository;
+use App\Repository\MonthlyPaymentAdjustmentRepository;
+use App\Repository\MonthlyPaymentInstallmentRepository;
 use App\Repository\MonthlyPaymentRepository;
+use App\Repository\NannyAssignmentRepository;
+use App\Repository\NannyRateRepository;
 use App\Service\ActivityLogger;
 use App\Service\ApplicationSettings;
 use App\Service\BankAccountManager;
+use App\Service\BankRequestResolver;
+use App\Service\CareStatusSynchronizer;
 use App\Service\KidCareBankBridge;
-use App\Service\MonthlyPaymentCalculator;
+use App\Service\KidCarePaymentLedger;
 use App\Service\PaymentExportService;
-use App\Repository\BankAccountRepository;
-use App\Repository\BankCategoryRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -20,53 +29,167 @@ use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
+/**
+ * Paiements des nounous: un mois par nounou, ses versements, ses reliquats, son solde.
+ */
 #[Route('/monthly-payment', name: 'app_monthly_payment_')]
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 class MonthlyPaiementController extends AbstractController
 {
+    public function __construct(
+        private readonly MonthlyPaymentRepository $payments,
+        private readonly KidCarePaymentLedger $ledger,
+        private readonly EntityManagerInterface $entityManager,
+    ) {
+    }
+
+    /**
+     * Tous les paiements, par annee, avec ce qui reste a verser en tete.
+     */
+    #[Route('', name: 'index', methods: ['GET'])]
+    public function index(Request $request, ApplicationSettings $settings, CareStatusSynchronizer $statuses, MonthlyPaymentAdjustmentRepository $adjustments): Response
+    {
+        $user = $this->getUser();
+        $statuses->synchronize($user);
+        $status = (string) $request->query->get('status', '');
+        $nannyKey = trim((string) $request->query->get('nanny', ''));
+        $all = $this->payments->findFiltered($user);
+        // Le filtre par nounou propose toutes celles qui ont un paiement, detachees comprises.
+        $nannyChoices = [];
+        foreach ($all as $payment) {
+            if ($payment->getNannySnapshotKey() !== null) {
+                $nannyChoices[$payment->getNannySnapshotKey()] = $payment->getNannyDisplayName();
+            }
+        }
+        asort($nannyChoices, SORT_NATURAL | SORT_FLAG_CASE);
+        if (!isset($nannyChoices[$nannyKey])) {
+            $nannyKey = '';
+        }
+        $currentMonth = (new \DateTimeImmutable('today'))->format('Y-m');
+        $years = [];
+        $pending = ['count' => 0, 'amount' => 0.0];
+        foreach ($all as $payment) {
+            $inProgress = $payment->getMonth() === $currentMonth;
+            // "A verser": les mois termines non soldes. Le mois en cours n'est pas encore du.
+            if (!$payment->isPaid() && !$inProgress && ($nannyKey === '' || $payment->getNannySnapshotKey() === $nannyKey)) {
+                ++$pending['count'];
+                $pending['amount'] += $payment->getRemainingAmount();
+            }
+            if ($nannyKey !== '' && $payment->getNannySnapshotKey() !== $nannyKey) {
+                continue;
+            }
+            if (($status === 'paid' && !$payment->isPaid()) || ($status === 'pending' && $payment->isPaid())) {
+                continue;
+            }
+            $year = substr((string) $payment->getMonth(), 0, 4);
+            $years[$year] ??= ['year' => $year, 'rows' => [], 'hours' => 0.0, 'meals' => 0, 'amount' => 0.0, 'paid' => 0.0];
+            $years[$year]['rows'][] = ['payment' => $payment, 'in_progress' => $inProgress];
+            $years[$year]['hours'] += $payment->getTotalsHours();
+            $years[$year]['meals'] += $payment->getTotalMeals();
+            $years[$year]['amount'] += $payment->getCareAmount();
+            $years[$year]['paid'] += $payment->getPaidAmount();
+        }
+        // Reliquats qui attendent un mois ou se poser (aucun mois non solde pour l'instant).
+        $waiting = 0.0;
+        foreach ($adjustments->findPending($user, $nannyKey !== '' ? $nannyKey : null) as $adjustment) {
+            $waiting += $adjustment->getAmount();
+        }
+
+        return $this->render('monthly_paiement/index.html.twig', [
+            'years' => array_values($years),
+            'pending' => ['count' => $pending['count'], 'amount' => round($pending['amount'], 2)],
+            'waiting' => round($waiting, 2),
+            'status' => in_array($status, ['paid', 'pending'], true) ? $status : '',
+            'nannyKey' => $nannyKey,
+            'nannyChoices' => $nannyChoices,
+            'currency' => $settings->currency(),
+        ]);
+    }
+
     #[Route('/show/{publicId}', name: 'show', methods: ['GET'])]
     public function show(
         string $publicId,
-        MonthlyPaymentRepository $paymentRepository,
         CareRepository $careRepository,
+        NannyRateRepository $rateRepository,
         ApplicationSettings $settings,
         BankAccountRepository $bankAccountRepository,
         BankCategoryRepository $bankCategoryRepository,
         BankAccountManager $bankAccountManager,
-        KidCareBankBridge $kidCareBankBridge,
+        MonthlyPaymentInstallmentRepository $installments,
+        MonthlyPaymentAdjustmentRepository $adjustments,
+        NannyAssignmentRepository $assignments,
     ): Response {
-        $payment = $paymentRepository->findOneForUserByPublicId($this->getUser(), $publicId);
-        if ($payment === null) {
-            throw $this->createNotFoundException();
+        $user = $this->getUser();
+        $payment = $this->payment($publicId);
+        $nanny = $payment->getNanny();
+        $key = (string) $payment->getNannySnapshotKey();
+
+        $careRows = [];
+        foreach ($careRepository->findForPayment($user, $nanny, (string) $payment->getMonth(), $payment->getNannySnapshotKey()) as $care) {
+            $rate = $nanny !== null ? $rateRepository->findApplicableRate($user, $nanny, $care->getDate()) : $rateRepository->findApplicableRateForSnapshot($user, $key, $care->getDate());
+            // Montant exact de la garde: jusqu'a quatre decimales, deux au minimum (3,325 pour 1,33 h a 2,50).
+            $exact = number_format($this->ledger->exactCareAmount($user, $care), 4, ',', ' ');
+            $exact = preg_replace('/0{1,2}$/', '', $exact) ?? $exact;
+            $careRows[] = ['care' => $care, 'rate' => $rate, 'amount' => $exact];
         }
+
+        // Reliquats recus: les ecarts de calcul des anciens mois sont regroupes sur une ligne, leur detail reste consultable.
+        $received = [];
+        $rounding = ['amount' => 0.0, 'lines' => []];
+        foreach ($adjustments->findForTarget($payment) as $adjustment) {
+            if ($adjustment->getKind() === MonthlyPaymentAdjustment::KIND_ROUNDING) {
+                $rounding['amount'] += $adjustment->getAmount();
+                $rounding['lines'][] = $adjustment;
+            } else {
+                $received[] = $adjustment;
+            }
+        }
+        $rounding['amount'] = round($rounding['amount'], 2);
+        // Reports partis de ce mois vers la suite.
+        $carried = array_values(array_filter(
+            $adjustments->findForNanny($user, $key),
+            static fn (MonthlyPaymentAdjustment $adjustment): bool => $adjustment->isAutomatic() && $adjustment->getOriginMonth() === $payment->getMonth(),
+        ));
+
+        $siblings = $this->payments->findFiltered($user, $key);
+        usort($siblings, static fn (MonthlyPayment $a, MonthlyPayment $b): int => strcmp((string) $a->getMonth(), (string) $b->getMonth()));
+        $position = array_search($payment, $siblings, true);
+        $assignment = $nanny !== null ? $assignments->findActive($user, $nanny) : null;
 
         return $this->render('monthly_paiement/show.html.twig', [
             'payment' => $payment,
-            'cares' => $careRepository->findForPayment($this->getUser(), $payment->getNanny(), $payment->getMonth(), $payment->getNannySnapshotKey()),
+            'careRows' => $careRows,
+            'installments' => $installments->findForPayment($payment),
+            'received' => $received,
+            'rounding' => $rounding,
+            'carried' => $carried,
+            'previous' => $position !== false && $position > 0 ? $siblings[$position - 1] : null,
+            'next' => $position !== false && $position < count($siblings) - 1 ? $siblings[$position + 1] : null,
+            'modes' => MonthlyPaymentInstallment::MODES,
             'currency' => $settings->currency(),
-            'bankAccounts' => $bankAccountRepository->findActiveForUser($this->getUser()),
-            'bankCategories' => $bankCategoryRepository->findActiveForUser($this->getUser()),
+            // Un pret ne porte pas d'operation: il n'est pas propose pour le report.
+            'bankAccounts' => array_values(array_filter($bankAccountRepository->findActiveForUser($user), static fn ($account): bool => !$account->isLoan())),
+            'bankCategories' => $bankCategoryRepository->findActiveForUser($user),
             'bankAccountManager' => $bankAccountManager,
-            'hasBankTransaction' => $kidCareBankBridge->hasLinkedTransaction($this->getUser(), $payment),
+            'defaultAccount' => $assignment?->getPaymentAccount(),
         ]);
     }
 
     #[Route('/export/{publicId}/csv', name: 'export_csv', methods: ['GET'])]
     public function exportCsv(
         string $publicId,
-        MonthlyPaymentRepository $paymentRepository,
         CareRepository $careRepository,
         PaymentExportService $exportService,
         ActivityLogger $activityLogger,
         EntityManagerInterface $entityManager,
     ): Response {
-        $payment = $paymentRepository->findOneForUserByPublicId($this->getUser(), $publicId);
+        $payment = $this->payments->findOneForUserByPublicId($this->getUser(), $publicId);
         if ($payment === null) {
             throw $this->createNotFoundException();
         }
 
         if (!$payment->isPaid()) {
-            $this->addFlash('error', 'Export indisponible tant que le paiement n\'est pas marque comme paye.');
+            $this->addFlash('error', 'Export disponible une fois le mois soldé.');
 
             return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]);
         }
@@ -84,19 +207,18 @@ class MonthlyPaiementController extends AbstractController
     #[Route('/export/{publicId}/pdf', name: 'export_pdf', methods: ['GET'])]
     public function exportPdf(
         string $publicId,
-        MonthlyPaymentRepository $paymentRepository,
         CareRepository $careRepository,
         PaymentExportService $exportService,
         ActivityLogger $activityLogger,
         EntityManagerInterface $entityManager,
     ): Response {
-        $payment = $paymentRepository->findOneForUserByPublicId($this->getUser(), $publicId);
+        $payment = $this->payments->findOneForUserByPublicId($this->getUser(), $publicId);
         if ($payment === null) {
             throw $this->createNotFoundException();
         }
 
         if (!$payment->isPaid()) {
-            $this->addFlash('error', 'Export indisponible tant que le paiement n\'est pas marque comme paye.');
+            $this->addFlash('error', 'Export disponible une fois le mois soldé.');
 
             return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]);
         }
@@ -116,86 +238,170 @@ class MonthlyPaiementController extends AbstractController
         return $response;
     }
 
-    #[Route('/mark-as-paid/{publicId}', name: 'mark_as_paid', methods: ['POST'])]
-    public function markAsPaid(
-        string $publicId,
-        Request $request,
-        MonthlyPaymentRepository $paymentRepository,
-        MonthlyPaymentCalculator $calculator,
-        EntityManagerInterface $entityManager,
-        ActivityLogger $activityLogger,
-        BankAccountRepository $bankAccountRepository,
-        BankCategoryRepository $bankCategoryRepository,
-        KidCareBankBridge $kidCareBankBridge,
-    ): Response {
-        if (!$this->isCsrfTokenValid('payment_paid_' . $publicId, (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException('Token CSRF invalide.');
+    /**
+     * Enregistre un versement, le reporte dans la banque si demande, et solde le mois si demande.
+     */
+    #[Route('/{publicId}/installments', name: 'installment_add', methods: ['POST'])]
+    public function installmentAdd(string $publicId, Request $request, BankAccountRepository $bankAccountRepository, BankCategoryRepository $bankCategoryRepository, KidCareBankBridge $bridge, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_installment_' . $publicId);
+        $user = $this->getUser();
+        $payment = $this->payment($publicId);
+        try {
+            $amount = BankRequestResolver::parseAmount($request->request->get('amount'));
+            if ($amount === null) {
+                throw new \InvalidArgumentException('Indique le montant du versement.');
+            }
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->request->get('paid_on')) ?: new \DateTimeImmutable('today');
+            $account = null;
+            if ($request->request->getBoolean('report_to_bank')) {
+                $account = $bankAccountRepository->findOneForUserByPublicId($user, (string) $request->request->get('bank_account'));
+                if ($account === null || $account->isLoan() || $account->isArchived()) {
+                    throw new \InvalidArgumentException('Compte bancaire invalide pour le report.');
+                }
+            }
+            $installment = $this->ledger->addInstallment($user, $payment, $amount, $date, (string) $request->request->get('mode'), $request->request->get('note'));
+            if ($account !== null) {
+                $categoryId = (string) $request->request->get('bank_category');
+                $category = $categoryId !== '' ? $bankCategoryRepository->findOneForUserByPublicId($user, $categoryId) : null;
+                $bridge->createExpenseForInstallment($user, $installment, $account, $category, trim((string) $request->request->get('bank_label')) ?: null);
+            }
+            if ($request->request->getBoolean('settle')) {
+                $this->ledger->settle($user, $payment);
+            }
+            $activityLogger->record($user, 'payment.installment_add', 'Versement enregistré.', ['payment' => $payment->getPublicId(), 'month' => $payment->getMonth(), 'amount' => $amount]);
+            $this->entityManager->flush();
+            $this->addFlash('success', $payment->isPaid() ? 'Versement enregistré et mois soldé.' : 'Versement enregistré.');
+        } catch (\DomainException|\InvalidArgumentException $exception) {
+            $this->addFlash('error', $exception->getMessage());
         }
 
-        $payment = $paymentRepository->findOneForUserByPublicId($this->getUser(), $publicId);
-        if ($payment === null) {
+        return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $publicId]);
+    }
+
+    #[Route('/installments/{installmentId}/delete', name: 'installment_delete', methods: ['POST'])]
+    public function installmentDelete(string $installmentId, Request $request, MonthlyPaymentInstallmentRepository $installments, KidCareBankBridge $bridge, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_installment_delete_' . $installmentId);
+        $user = $this->getUser();
+        $installment = $installments->findOneForUser($user, $installmentId);
+        if ($installment === null || $installment->getPayment() === null) {
             throw $this->createNotFoundException();
         }
-
-        $calculator->recalculate($this->getUser(), $payment->getNanny(), $payment->getMonth(), true, $payment->getNannySnapshotKey());
-        $payment->setPaid(true);
-        if ($request->request->getBoolean('report_to_bank')) {
-            $bankAccount = $bankAccountRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('bank_account'));
-            if ($bankAccount === null) {
-                $this->addFlash('error', 'Compte bancaire invalide pour le report.');
-
-                return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]);
+        $payment = $installment->getPayment();
+        try {
+            if ($payment->isPaid()) {
+                throw new \DomainException('Ce mois est soldé : rouvre-le pour retirer un versement.');
             }
-
-            $bankCategory = null;
-            $bankCategoryId = (string) $request->request->get('bank_category');
-            if ($bankCategoryId !== '') {
-                $bankCategory = $bankCategoryRepository->findOneForUserByPublicId($this->getUser(), $bankCategoryId);
-            }
-
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->request->get('bank_date')) ?: new \DateTimeImmutable('today');
-            $label = trim((string) $request->request->get('bank_label')) ?: null;
-            $kidCareBankBridge->createExpense($this->getUser(), $payment, $bankAccount, $bankCategory, $date, $label);
+            $bridge->deleteInstallmentTransaction($user, $installment);
+            $this->ledger->removeInstallment($user, $installment);
+            $activityLogger->record($user, 'payment.installment_delete', 'Versement retiré.', ['payment' => $payment->getPublicId(), 'month' => $payment->getMonth()]);
+            $this->entityManager->flush();
+            $this->addFlash('warning', 'Versement retiré.');
+        } catch (\DomainException $exception) {
+            $this->addFlash('error', $exception->getMessage());
         }
-        $activityLogger->record($this->getUser(), 'payment.mark_paid', 'Paiement marque paye.', [
-            'payment' => $payment->getPublicId(),
-            'month' => $payment->getMonth(),
-        ]);
-        $entityManager->flush();
-        $this->addFlash('success', 'Le paiement a ete marque comme paye.');
 
         return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]);
     }
 
-    #[Route('/mark-as-unpaid/{publicId}', name: 'mark_as_unpaid', methods: ['POST'])]
-    public function markAsUnpaid(
-        string $publicId,
-        Request $request,
-        MonthlyPaymentRepository $paymentRepository,
-        MonthlyPaymentCalculator $calculator,
-        EntityManagerInterface $entityManager,
-        ActivityLogger $activityLogger,
-        KidCareBankBridge $kidCareBankBridge,
-    ): Response {
-        if (!$this->isCsrfTokenValid('payment_unpaid_' . $publicId, (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException('Token CSRF invalide.');
+    /** Solde le mois: l'ecart eventuel entre du et verse part en reliquat sur le mois suivant. */
+    #[Route('/{publicId}/settle', name: 'settle', methods: ['POST'])]
+    public function settle(string $publicId, Request $request, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_settle_' . $publicId);
+        $user = $this->getUser();
+        $payment = $this->payment($publicId);
+        $this->ledger->settle($user, $payment);
+        $activityLogger->record($user, 'payment.mark_paid', 'Mois soldé.', ['payment' => $payment->getPublicId(), 'month' => $payment->getMonth()]);
+        $this->entityManager->flush();
+        $this->addFlash('success', 'Mois soldé.');
+
+        return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $publicId]);
+    }
+
+    #[Route('/{publicId}/reopen', name: 'reopen', methods: ['POST'])]
+    public function reopen(string $publicId, Request $request, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_reopen_' . $publicId);
+        $user = $this->getUser();
+        $payment = $this->payment($publicId);
+        try {
+            $this->ledger->reopen($user, $payment);
+            $activityLogger->record($user, 'payment.mark_unpaid', 'Mois rouvert.', ['payment' => $payment->getPublicId(), 'month' => $payment->getMonth()]);
+            $this->entityManager->flush();
+            $this->addFlash('warning', 'Mois rouvert : ses versements sont conservés.');
+        } catch (\DomainException $exception) {
+            $this->addFlash('error', $exception->getMessage());
         }
 
-        $payment = $paymentRepository->findOneForUserByPublicId($this->getUser(), $publicId);
+        return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $publicId]);
+    }
+
+    /** Regularisation saisie a la main sur un mois non solde (oubli, arrangement). */
+    #[Route('/{publicId}/adjustments', name: 'adjustment_add', methods: ['POST'])]
+    public function adjustmentAdd(string $publicId, Request $request, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_adjustment_' . $publicId);
+        $user = $this->getUser();
+        $payment = $this->payment($publicId);
+        try {
+            if ($payment->isPaid()) {
+                throw new \DomainException('Ce mois est soldé : la régularisation se saisit sur un mois non soldé.');
+            }
+            $amount = BankRequestResolver::parseAmount($request->request->get('amount'));
+            if ($amount === null) {
+                throw new \InvalidArgumentException('Indique le montant de la régularisation.');
+            }
+            $this->ledger->addManualAdjustment($user, (string) $payment->getNannySnapshotKey(), $amount, (string) $request->request->get('label'), null, $payment);
+            $activityLogger->record($user, 'payment.adjustment_add', 'Régularisation ajoutée.', ['payment' => $payment->getPublicId(), 'month' => $payment->getMonth(), 'amount' => $amount]);
+            $this->entityManager->flush();
+            $this->addFlash('success', 'Régularisation ajoutée.');
+        } catch (\DomainException|\InvalidArgumentException $exception) {
+            $this->addFlash('error', $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $publicId]);
+    }
+
+    #[Route('/adjustments/{adjustmentId}/delete', name: 'adjustment_delete', methods: ['POST'])]
+    public function adjustmentDelete(string $adjustmentId, Request $request, MonthlyPaymentAdjustmentRepository $adjustments, ActivityLogger $activityLogger): Response
+    {
+        $this->requireToken($request, 'payment_adjustment_delete_' . $adjustmentId);
+        $user = $this->getUser();
+        $adjustment = $adjustments->findOneForUser($user, $adjustmentId);
+        if ($adjustment === null) {
+            throw $this->createNotFoundException();
+        }
+        $target = $adjustment->getTargetPayment();
+        try {
+            $this->ledger->removeManualAdjustment($user, $adjustment);
+            $activityLogger->record($user, 'payment.adjustment_delete', 'Régularisation retirée.', ['payment' => $target?->getPublicId()]);
+            $this->entityManager->flush();
+            $this->addFlash('warning', 'Régularisation retirée.');
+        } catch (\DomainException $exception) {
+            $this->addFlash('error', $exception->getMessage());
+        }
+
+        return $target !== null && $this->entityManager->contains($target)
+            ? $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $target->getPublicId()])
+            : $this->redirectToRoute('app_monthly_payment_index');
+    }
+
+    private function payment(string $publicId): MonthlyPayment
+    {
+        $payment = $this->payments->findOneForUserByPublicId($this->getUser(), $publicId);
         if ($payment === null) {
             throw $this->createNotFoundException();
         }
 
-        $payment->setPaid(false);
-        $kidCareBankBridge->deleteLinkedTransaction($this->getUser(), $payment);
-        $calculator->recalculate($this->getUser(), $payment->getNanny(), $payment->getMonth(), true, $payment->getNannySnapshotKey());
-        $activityLogger->record($this->getUser(), 'payment.mark_unpaid', 'Paiement remis en attente.', [
-            'payment' => $payment->getPublicId(),
-            'month' => $payment->getMonth(),
-        ]);
-        $entityManager->flush();
-        $this->addFlash('warning', 'Le paiement a ete remis en attente et recalcule.');
+        return $payment;
+    }
 
-        return $this->redirectToRoute('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]);
+    private function requireToken(Request $request, string $id): void
+    {
+        if (!$this->isCsrfTokenValid($id, (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
     }
 }

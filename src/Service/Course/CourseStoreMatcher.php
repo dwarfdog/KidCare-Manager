@@ -25,18 +25,41 @@ final class CourseStoreMatcher
     ) {
     }
 
+    /**
+     * Correspondance sûre seulement: en-tete deja associe a un magasin, ou nom de magasin identique.
+     * C'est la seule admise quand un ticket est confirme sans relecture ("Auchan" n'est pas "Auchan Drive").
+     */
+    public function matchExact(User $user, ?string $storeNameGuess): ?CourseStore
+    {
+        if ($storeNameGuess === null || trim($storeNameGuess) === '') {
+            return null;
+        }
+        $normalized = CourseStoreAlias::normalize($storeNameGuess);
+        $alias = $this->aliases->findOneForUserByLabel($user, $normalized);
+        if ($alias !== null && $alias->getStore() !== null && !$alias->getStore()->isArchived()) {
+            return $alias->getStore();
+        }
+        foreach ($this->stores->findActiveForUser($user) as $store) {
+            if (CourseStoreAlias::normalize($this->encryption->decrypt($store->getEncryptedName())) === $normalized) {
+                return $store;
+            }
+        }
+
+        return null;
+    }
+
+    /** Correspondance sûre ou, a defaut, approchee (un nom contient l'autre): une proposition pour la relecture. */
     public function match(User $user, ?string $storeNameGuess): ?CourseStore
     {
         if ($storeNameGuess === null || trim($storeNameGuess) === '') {
             return null;
         }
-
-        $normalized = CourseStoreAlias::normalize($storeNameGuess);
-        $alias = $this->aliases->findOneForUserByLabel($user, $normalized);
-        if ($alias !== null) {
-            return $alias->getStore();
+        $exact = $this->matchExact($user, $storeNameGuess);
+        if ($exact !== null) {
+            return $exact;
         }
 
+        $normalized = CourseStoreAlias::normalize($storeNameGuess);
         $best = null;
         $bestLength = 0;
         foreach ($this->stores->findActiveForUser($user) as $store) {
@@ -44,7 +67,7 @@ final class CourseStoreMatcher
             if ($name === '' || mb_strlen($name) < 3) {
                 continue;
             }
-            if ((str_contains($normalized, $name) || str_contains($name, $normalized)) && mb_strlen($name) > $bestLength) {
+            if ((CourseProductMatcher::containsWords($normalized, $name) || CourseProductMatcher::containsWords($name, $normalized)) && mb_strlen($name) > $bestLength) {
                 $best = $store;
                 $bestLength = mb_strlen($name);
             }
@@ -53,6 +76,9 @@ final class CourseStoreMatcher
         return $best;
     }
 
+    /** @var array<string, CourseStoreAlias> alias appris pendant la requete en cours, pas encore enregistres */
+    private array $pending = [];
+
     public function learn(User $user, string $storeNameGuess, CourseStore $store): void
     {
         $normalized = CourseStoreAlias::normalize($storeNameGuess);
@@ -60,7 +86,7 @@ final class CourseStoreMatcher
             return;
         }
 
-        $existing = $this->aliases->findOneForUserByLabel($user, $normalized);
+        $existing = $this->aliases->findOneForUserByLabel($user, $normalized) ?? (isset($this->pending[$normalized]) && $this->entityManager->contains($this->pending[$normalized]) ? $this->pending[$normalized] : null);
         if ($existing !== null) {
             if ($existing->getStore() !== $store) {
                 $existing->setStore($store);
@@ -75,5 +101,6 @@ final class CourseStoreMatcher
             ->setNormalizedLabel($normalized);
 
         $this->entityManager->persist($alias);
+        $this->pending[$normalized] = $alias;
     }
 }

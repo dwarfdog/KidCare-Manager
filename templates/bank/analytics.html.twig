@@ -1,89 +1,247 @@
 {% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Analyse par categorie{% endblock %}
+{% block title %}Analyses{% endblock %}
 
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
-<div class="space-y-5" data-controller="bank-category-evolution"
-     data-bank-category-evolution-endpoint-value="{{ path('app_bank_analytics_data') }}"
-     data-bank-category-evolution-favorite-endpoint-value="{{ path('app_bank_analytics_favorite') }}"
-     data-bank-category-evolution-csrf-value="{{ csrf_token('bank_analytics_favorite') }}"
-     data-bank-category-evolution-initial-value="{{ analyticsData|json_encode|e('html_attr') }}">
-    <section class="rounded-lg border border-slate-200 bg-white p-5">
-        <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <p class="text-sm font-semibold uppercase tracking-wide text-teal-700">Bank Manager</p>
-                <h1 class="mt-1 text-2xl font-semibold">Evolution par categorie</h1>
-                <p class="mt-1 text-sm text-slate-500">Gains, depenses et solde mensuel sur les comptes actifs.</p>
-            </div>
+{% set account_options = [] %}
+{% for account in accounts %}{% set account_options = account_options|merge([{value: account.publicId, label: accountManager.displayName(account)}]) %}{% endfor %}
+{% set category_options = [] %}
+{% for category in categories %}{% set category_options = category_options|merge([{value: category.publicId, label: category.name}]) %}{% endfor %}
+{% set period_word = grain == 'pay' ? 'période de paie' : 'mois' %}
+<div class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-semibold">Analyses</h1>
+            <p class="text-sm text-slate-500">Opérations réalisées, virements internes exclus. Les remboursements sont déduits des dépenses ; les emprunts reçus et les retraits d'épargne ne comptent pas dans les revenus. La période en cours, incomplète, est affichée en plus clair.</p>
         </div>
+        <div class="flex gap-2">
+            <a href="{{ path('app_bank_report') }}" class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-file-lines"></i> Bilan mensuel</a>
+            <a href="{{ path('app_bank_budget_split') }}" class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-chart-simple"></i> Besoins, envies, épargne</a>
+        </div>
+    </div>
 
-        <form method="get" class="mt-5 flex flex-wrap items-end gap-3" data-bank-category-evolution-target="form" data-action="submit->bank-category-evolution#submit change->bank-category-evolution#change">
-            <label class="text-sm font-medium text-slate-700">Categorie
-                <select name="category" class="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    {% for category in categories %}<option value="{{ category.publicId }}" {{ selectedCategory and selectedCategory.publicId == category.publicId ? 'selected' }}>{{ category.name }}</option>{% endfor %}
-                </select>
-            </label>
-            <label class="text-sm font-medium text-slate-700">Periode
-                <select name="period" class="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    <option value="6" {{ period == '6' ? 'selected' }}>6 mois</option>
-                    <option value="12" {{ period == '12' ? 'selected' }}>12 mois</option>
-                    <option value="custom" {{ period == 'custom' ? 'selected' }}>Personnalisee</option>
-                </select>
-            </label>
-            <label class="text-sm font-medium text-slate-700 {{ period != 'custom' ? 'hidden' }}" data-bank-category-evolution-target="customPeriod">Du
-                <input type="date" name="from" value="{{ from|date('Y-m-d') }}" class="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm">
-            </label>
-            <label class="text-sm font-medium text-slate-700 {{ period != 'custom' ? 'hidden' }}" data-bank-category-evolution-target="customPeriod">Au
-                <input type="date" name="to" value="{{ to|date('Y-m-d') }}" class="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm">
-            </label>
-            <div class="text-sm font-medium text-slate-700" x-data="{ open: false, selected: {{ selectedAccountIds|json_encode }} }" @click.away="open = false">
-                Comptes
-                <div class="relative mt-1 w-48">
-                    <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="flex w-full items-center justify-between rounded-md border border-slate-300 bg-white px-3 py-2 text-left text-sm font-normal text-slate-700">
-                        <span x-text="selected.length + ' compte' + (selected.length > 1 ? 's' : '')"></span>
-                        <i class="fa-solid fa-chevron-down text-xs" :class="open ? 'rotate-180' : ''"></i>
-                    </button>
-                    <div x-show="open" x-cloak x-transition class="absolute left-0 top-full z-20 mt-1 max-h-56 w-64 overflow-y-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg">
-                        {% for account in accounts %}
-                            <label class="flex items-center gap-2 rounded px-2 py-1.5 text-sm font-normal hover:bg-slate-50">
-                                <input type="checkbox" name="accounts[]" value="{{ account.publicId }}" {{ account.publicId in selectedAccountIds ? 'checked' }}
-                                       @change="$event.target.checked ? selected.push('{{ account.publicId }}') : selected = selected.filter(id => id !== '{{ account.publicId }}')"
-                                       class="rounded border-slate-300 text-teal-600 focus:ring-teal-500">
-                                {{ accountManager.displayName(account) }}
-                            </label>
-                        {% endfor %}
-                    </div>
+    <div class="flex flex-wrap gap-1 border-b border-slate-200 text-sm">
+        {% for key, label in views %}
+            <a href="{{ path('app_bank_analytics', {view: key}) }}" class="px-3 py-2 font-medium {{ view == key ? 'border-b-2 border-teal-600 text-teal-700' : 'text-slate-600 hover:text-slate-950' }}">{{ label }}</a>
+        {% endfor %}
+    </div>
+
+    {# Filtres: une seule rangée, au-dessus des graphiques #}
+    {% if view != 'budgets' %}
+        <form method="get" class="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-4 xl:grid-cols-6" x-data="{ period: '{{ period }}', mode: '{{ compare ? compare.mode : '' }}' }">
+            <input type="hidden" name="view" value="{{ view }}">
+            {% if view == 'compare' %}
+                <label class="col-span-2 text-xs font-medium text-slate-600">Comparer
+                    <select name="mode" x-model="mode" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">{% for value, label in compareModes %}<option value="{{ value }}" {{ compare.mode == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+                </label>
+                <label class="text-xs font-medium text-slate-600" x-show="mode !== 'custom'">Jusqu'au mois de<input type="month" name="month" value="{{ compare.month|date('Y-m') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <div class="col-span-2 grid grid-cols-2 gap-2 md:col-span-4" x-show="mode === 'custom'" x-cloak>
+                    <label class="text-xs font-medium text-slate-600">Période étudiée, du<input type="month" name="a_from" value="{{ compare.current[0]|date('Y-m') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                    <label class="text-xs font-medium text-slate-600">au<input type="month" name="a_to" value="{{ compare.current[1]|date('Y-m') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                    <label class="text-xs font-medium text-slate-600">Période de référence, du<input type="month" name="b_from" value="{{ compare.previous[0]|date('Y-m') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                    <label class="text-xs font-medium text-slate-600">au<input type="month" name="b_to" value="{{ compare.previous[1]|date('Y-m') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
                 </div>
+            {% else %}
+                <label class="text-xs font-medium text-slate-600">Période
+                    <select name="period" x-model="period" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">{% for value, label in periods %}<option value="{{ value }}" {{ period == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+                </label>
+                <label class="text-xs font-medium text-slate-600" x-show="period === 'custom'" x-cloak>Du<input type="date" name="from" value="{{ from|date('Y-m-d') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="text-xs font-medium text-slate-600" x-show="period === 'custom'" x-cloak>Au<input type="date" name="to" value="{{ to|date('Y-m-d') }}" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            {% endif %}
+            {% if view in ['categories', 'compare'] %}
+                <label class="text-xs font-medium text-slate-600">Sens
+                    <select name="direction" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="expense" {{ direction == 'expense' ? 'selected' }}>Dépenses</option><option value="income" {{ direction == 'income' ? 'selected' }}>Revenus</option></select>
+                </label>
+                <div class="col-span-2">{{ ui.checklist('categories', 'Catégories', 'Les plus importantes', category_options, selectedCategoryIds) }}</div>
+            {% endif %}
+            <div class="col-span-2">{{ ui.checklist('accounts', 'Comptes', 'Tous les comptes', account_options, allAccounts ? [] : selectedAccountIds) }}</div>
+            {% if view in ['flows', 'categories'] and payAvailable %}
+                <label class="text-xs font-medium text-slate-600">Découpage
+                    <select name="grain" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <option value="month" {{ grain == 'month' ? 'selected' }}>Par mois civil</option>
+                        <option value="pay" {{ grain == 'pay' ? 'selected' }}>De paie à paie</option>
+                    </select>
+                </label>
+            {% endif %}
+            {% if view == 'flows' and members %}
+                <label class="text-xs font-medium text-slate-600">Pour qui
+                    <select name="member" class="mt-1 block w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <option value="">Tout le monde</option>
+                        <option value="-" {{ memberToken == '-' ? 'selected' }}>Le foyer</option>
+                        {% for member in members %}<option value="{{ member.publicId }}" {{ memberToken == member.publicId ? 'selected' }}>{{ member.name }}</option>{% endfor %}
+                    </select>
+                </label>
+            {% endif %}
+            <div class="flex items-end gap-2">
+                <button class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">Afficher</button>
+                <a href="{{ path('app_bank_analytics', {view: view}) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700">Effacer</a>
             </div>
-            <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">Actualiser</button>
         </form>
-    </section>
+    {% endif %}
 
-    {% if favorites is not empty %}<section class="rounded-lg border border-slate-200 bg-white p-4"><h2 class="text-sm font-semibold">Vues favorites</h2><div class="mt-2 flex flex-wrap gap-2">{% for favorite in favorites %}<span class="inline-flex items-center gap-1 rounded-md border border-slate-300"><a href="{{ path('app_bank_analytics', favorite.filters) }}" class="px-3 py-1.5 text-sm text-teal-700">{{ favorite.name }}</a><form method="post" action="{{ path('app_bank_analytics_favorite_delete',{publicId:favorite.publicId}) }}" class="pr-2"><input type="hidden" name="_token" value="{{ csrf_token('bank_analytics_favorite_delete_'~favorite.publicId) }}"><button aria-label="Supprimer la vue favorite" class="text-slate-400 hover:text-rose-700">×</button></form></span>{% endfor %}</div></section>{% endif %}
-
-    <div data-bank-category-evolution-target="error" class="{{ analyticsError ? '' : 'hidden' }} rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="alert">{{ analyticsError }}</div>
-    <div data-bank-category-evolution-target="empty" class="{{ not analyticsError and not analyticsData.hasData ? '' : 'hidden' }} rounded-md border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucune donnee exploitable pour cette selection et cette periode.</div>
-
-    <section data-bank-category-evolution-target="result" class="{{ analyticsData.hasData ? '' : 'hidden' }} rounded-lg border border-slate-200 bg-white p-5">
-        <div class="mb-4 flex flex-wrap justify-end gap-2"><button type="button" data-action="bank-category-evolution#downloadPng" class="rounded border border-slate-300 px-3 py-2 text-sm">PNG</button><button type="button" data-action="bank-category-evolution#downloadCsv" class="rounded border border-slate-300 px-3 py-2 text-sm">CSV</button><button type="button" data-action="bank-category-evolution#printPdf" class="rounded border border-slate-300 px-3 py-2 text-sm">PDF</button><button type="button" data-action="bank-category-evolution#saveFavorite" class="rounded border border-teal-300 px-3 py-2 text-sm text-teal-700">Enregistrer la vue</button></div>
-        <div class="h-80"><canvas data-bank-category-evolution-target="canvas"></canvas></div>
-        <p class="sr-only" aria-live="polite" data-bank-category-evolution-target="status"></p>
-        <div class="mt-6 overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm">
-                <thead class="bg-slate-50"><tr><th class="px-3 py-2 text-left">Mois</th><th class="px-3 py-2 text-right">Gains</th><th class="px-3 py-2 text-right">Depenses</th><th class="px-3 py-2 text-right">Solde</th></tr></thead>
-                <tbody class="divide-y divide-slate-100" data-bank-category-evolution-target="table">
-                    {% for row in analyticsData.rows %}
-                        <tr>
-                            <td class="px-3 py-2">{{ row.month }}</td>
-                            <td class="px-3 py-2 text-right tabular-nums">{{ row.gains|number_format(2, ',', ' ') }} €</td>
-                            <td class="px-3 py-2 text-right tabular-nums">{{ row.expenses|number_format(2, ',', ' ') }} €</td>
-                            <td class="px-3 py-2 text-right tabular-nums">{{ row.balance|number_format(2, ',', ' ') }} €</td>
-                        </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    {% if view == 'flows' %}
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {% set average_hint = data.totals.average_count > 0 ? ' par ' ~ period_word ~ ' en moyenne, sur ' ~ data.totals.average_count ~ ' terminé' ~ (grain == 'pay' ? 'e' : '') ~ (data.totals.average_count > 1 ? 's' : '') : null %}
+            {{ ui.stat('Revenus', ui.eur(data.totals.income), average_hint ? ui.eur(data.totals.average_income) ~ average_hint : 'aucune période terminée pour une moyenne', 'text-emerald-700', 'Entrées de nature « revenu ». Moyenne hors opérations exceptionnelles.') }}
+            {{ ui.stat('Dépenses', ui.eur(data.totals.expense), average_hint ? ui.eur(data.totals.average_expense) ~ average_hint : 'aucune période terminée pour une moyenne', 'text-rose-700', 'Remboursements déduits. Moyenne hors opérations exceptionnelles.') }}
+            {{ ui.stat('Résultat', ui.eur(data.totals.net, true), 'revenus moins dépenses, du ' ~ from|date('d/m/Y') ~ ' au ' ~ to|date('d/m/Y'), data.totals.net < 0 ? 'text-rose-700' : 'text-emerald-700') }}
+            {{ ui.stat('Taux d\'épargne', data.totals.saving_rate is not null ? data.totals.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—', data.totals.funding > 0 ? 'hors ' ~ ui.eur(data.totals.funding) ~ ' d\'emprunts reçus et de retraits d\'épargne' : 'part des revenus non dépensée') }}
         </div>
-    </section>
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-lg font-semibold">Revenus et dépenses par {{ period_word }}</h2>
+            <div class="mt-3 h-80" data-controller="bank-graph" data-bank-graph-config-value="{{ data.chart|json_encode|e('html_attr') }}"><canvas data-bank-graph-target="canvas" role="img" aria-label="Revenus, dépenses et résultat de chaque période"></canvas></div>
+        </section>
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-lg font-semibold">Ce que la période a rapporté</h2>
+            <p class="text-xs text-slate-500">Cumul des résultats depuis le début de la période : la courbe monte quand tu dépenses moins que tu ne gagnes.</p>
+            <div class="mt-3 h-64" data-controller="bank-graph" data-bank-graph-config-value="{{ data.cumulative_chart|json_encode|e('html_attr') }}"><canvas data-bank-graph-target="canvas" role="img" aria-label="Solde cumulé sur la période"></canvas></div>
+        </section>
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="px-5 py-2">{{ grain == 'pay' ? 'Période ouverte le' : 'Mois' }}</th><th class="px-3 py-2 text-right">Revenus</th><th class="px-3 py-2 text-right">Dépenses</th><th class="px-3 py-2 text-right">Résultat</th>{% if data.totals.funding > 0 %}<th class="px-3 py-2 text-right">Emprunts et retraits d'épargne</th>{% endif %}<th class="px-3 py-2 text-right">Taux d'épargne</th><th class="px-5 py-2 text-right">Cumul</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in data.rows|reverse %}
+                            <tr>
+                                <td class="whitespace-nowrap px-5 py-2 font-medium">{% if grain == 'month' %}<a href="{{ path('app_bank_report', {month: row.month}) }}" class="hover:text-teal-700">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}{% if row.exceptional > 0 %} <i class="fa-solid fa-star text-[10px] text-slate-400" data-tippy-content="Comprend {{ ui.eur(row.exceptional) }} d'opérations exceptionnelles, écartées des moyennes"></i>{% endif %}{% if row.partial %} <span class="text-xs font-normal text-slate-500">(en cours)</span>{% endif %}{% if row.tracking_start|default(false) %} <span class="text-xs font-normal text-slate-500">(début du suivi, hors moyennes)</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-emerald-700">{{ ui.eur(row.income) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-rose-700">{{ ui.eur(row.expense) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(row.net) }}">{{ ui.eur(row.net, true) }}</td>{% if data.totals.funding > 0 %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.funding > 0 ? ui.eur(row.funding) : '' }}</td>{% endif %}
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.saving_rate is not null ? row.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                                <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.cumulative, true) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+    {% elseif view == 'categories' %}
+        {% if data.series|length == 0 %}
+            <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucune {{ direction == 'expense' ? 'dépense' : 'recette' }} réalisée sur cette période.</p>
+        {% else %}
+            <section class="rounded-lg border border-slate-200 bg-white p-5">
+                <h2 class="text-lg font-semibold">{{ direction == 'expense' ? 'Dépenses' : 'Revenus' }} par catégorie, par {{ period_word }}</h2>
+                <p class="text-xs text-slate-500">Total de la période : <span class="font-semibold tabular-nums text-slate-700">{{ ui.eur(data.total) }}</span>. Chaque barre empile les catégories d'un mois.</p>
+                <div class="mt-3 h-96" data-controller="bank-graph" data-bank-graph-config-value="{{ data.chart|json_encode|e('html_attr') }}"><canvas data-bank-graph-target="canvas" role="img" aria-label="Montants par catégorie empilés pour chaque mois"></canvas></div>
+            </section>
+            <section class="rounded-lg border border-slate-200 bg-white p-5">
+                <h2 class="text-lg font-semibold">Cumul sur la période</h2>
+                <div class="mt-3 h-56" data-controller="bank-graph" data-bank-graph-config-value="{{ data.cumulative_chart|json_encode|e('html_attr') }}"><canvas data-bank-graph-target="canvas" role="img" aria-label="Cumul des montants depuis le début de la période"></canvas></div>
+            </section>
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                            <tr><th class="px-5 py-2">Catégorie</th>{% for row in data.rows %}<th class="px-3 py-2 text-right">{{ row.label }}{% if row.partial %}*{% endif %}</th>{% endfor %}<th class="px-5 py-2 text-right">Total</th><th class="px-5 py-2 text-right">Part</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {% for serie in data.series %}
+                                <tr>
+                                    <td class="whitespace-nowrap px-5 py-2 font-medium"><span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background-color: {{ serie.color }}"></span>{{ serie.label }}</td>
+                                    {% for value in serie.data %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ value == 0 ? 'text-slate-300' : 'text-slate-700' }}">{{ value|number_format(0, ',', ' ') }}</td>{% endfor %}
+                                    <td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums">{{ ui.eur(serie.total) }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-500">{{ data.total > 0 ? (serie.total / data.total * 100)|number_format(1, ',', ' ') : '0' }} %</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                        <tfoot class="border-t-2 border-slate-200 bg-slate-50 font-semibold">
+                            <tr><td class="px-5 py-2">Total</td>{% for row in data.rows %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.total|number_format(0, ',', ' ') }}</td>{% endfor %}<td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ ui.eur(data.total) }}</td><td></td></tr>
+                        </tfoot>
+                    </table>
+                </div>
+                <p class="border-t border-slate-100 px-5 py-2 text-xs text-slate-500">Montants en euros, arrondis. * mois en cours, incomplet.</p>
+            </section>
+        {% endif %}
+
+    {% elseif view == 'compare' %}
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {{ ui.stat('Période étudiée', ui.eur(data.totals.current), compare.current[0]|date('m/Y') == compare.current[1]|date('m/Y') ? compare.current[0]|format_date('none', 'MMMM yyyy', locale='fr') : 'de ' ~ compare.current[0]|date('m/Y') ~ ' à ' ~ compare.current[1]|date('m/Y')) }}
+            {{ ui.stat('Période de référence', ui.eur(data.totals.previous), compare.previous[0]|date('m/Y') == compare.previous[1]|date('m/Y') ? compare.previous[0]|format_date('none', 'MMMM yyyy', locale='fr') : 'de ' ~ compare.previous[0]|date('m/Y') ~ ' à ' ~ compare.previous[1]|date('m/Y')) }}
+            {{ ui.stat('Écart', ui.eur(data.totals.delta, true), data.totals.delta_rate is not null ? (data.totals.delta_rate > 0 ? '+' : '') ~ data.totals.delta_rate|number_format(1, ',', ' ') ~ ' % par rapport à la référence' : 'référence vide', direction == 'expense' ? (data.totals.delta > 0 ? 'text-rose-700' : 'text-emerald-700') : (data.totals.delta < 0 ? 'text-rose-700' : 'text-emerald-700')) }}
+        </div>
+        {% if compare.current[1]|date('Y-m') >= 'now'|date('Y-m') %}<p class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-triangle-exclamation"></i> La période étudiée contient le mois en cours, qui n'est pas terminé : la comparaison est provisoire.</p>{% endif %}
+        {% if data.rows|length == 0 %}
+            <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucune donnée sur ces deux périodes.</p>
+        {% else %}
+            <section class="rounded-lg border border-slate-200 bg-white p-5">
+                <h2 class="text-lg font-semibold">{{ direction == 'expense' ? 'Dépenses' : 'Revenus' }} par catégorie, les deux périodes côte à côte</h2>
+                <div class="mt-3" style="height: {{ max(240, data.chart.labels|length * 44 + 80) }}px" data-controller="bank-graph" data-bank-graph-config-value="{{ data.chart|json_encode|e('html_attr') }}"><canvas data-bank-graph-target="canvas" role="img" aria-label="Comparaison des deux périodes par catégorie"></canvas></div>
+            </section>
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="px-5 py-2">Catégorie</th><th class="px-3 py-2 text-right">Référence</th><th class="px-3 py-2 text-right">Étudiée</th><th class="px-3 py-2 text-right">Écart</th><th class="px-5 py-2 text-right">Variation</th></tr></thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {% for row in data.rows %}
+                                {% set bad = direction == 'expense' ? row.delta > 0 : row.delta < 0 %}
+                                <tr>
+                                    <td class="whitespace-nowrap px-5 py-2 font-medium"><span class="inline-flex items-center gap-2">{{ include('bank/_category_icon.html.twig', {icon: row.icon, color: row.color, size: 'h-4 w-4'}) }} {{ row.label }}</span></td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.previous) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ ui.eur(row.current) }}</td>
+                                    <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.delta == 0 ? 'text-slate-500' : (bad ? 'text-rose-700' : 'text-emerald-700') }}">{{ ui.eur(row.delta, true) }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-600">{% if row.delta_rate is not null %}<i class="fa-solid fa-arrow-{{ row.delta > 0 ? 'up' : (row.delta < 0 ? 'down' : 'right') }} text-xs {{ row.delta == 0 ? 'text-slate-400' : (bad ? 'text-rose-600' : 'text-emerald-600') }}"></i> {{ row.delta_rate|abs|number_format(1, ',', ' ') }} %{% else %}nouveau{% endif %}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {% endif %}
+
+    {% else %}
+        {% if data.current|length == 0 %}
+            <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucun budget actif. <a href="{{ path('app_bank_budgets') }}" class="font-medium text-teal-700">Créer un budget</a> pour comparer le réel au plafond.</p>
+        {% else %}
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Période en cours de chaque budget</h2><p class="text-xs text-slate-500">Barre pleine : dépensé. Zone claire : déjà prévu d'ici la fin de la période. Trait : plafond.</p></div>
+                <div class="divide-y divide-slate-100">
+                    {% for row in data.current %}
+                        {% set amount = row.budget.amount %}
+                        {% set scale = max(amount, row.spent + row.planned, 1) * 1.1 %}
+                        {% set labels = {ok: 'Dans le budget', risk: 'À surveiller', over: 'Dépassé', upcoming: 'À venir', ended: 'Terminé'} %}
+                        {% set icons = {ok: 'circle-check', risk: 'eye', over: 'triangle-exclamation', upcoming: 'clock', ended: 'flag-checkered'} %}
+                        {% set tones = {ok: 'text-emerald-700', risk: 'text-amber-700', over: 'text-rose-700', upcoming: 'text-slate-500', ended: 'text-slate-500'} %}
+                        <div class="px-5 py-3">
+                            <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                                <span class="font-medium"><span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background-color: {{ row.budget.category.color }}"></span>{{ row.budget.category.name }} <span class="ml-2 text-xs font-medium {{ tones[row.status] }}"><i class="fa-solid fa-{{ icons[row.status] }}"></i> {{ labels[row.status] }}</span></span>
+                                <span class="tabular-nums text-slate-700"><span class="font-semibold">{{ ui.eur(row.spent) }}</span> sur {{ ui.eur(amount) }}{% if row.planned > 0 %} · {{ ui.eur(row.planned) }} prévus{% endif %}{% if row.projected is not null %} · estimé en fin de période {{ ui.eur(row.projected) }}{% endif %}</span>
+                            </div>
+                            <div class="relative mt-2 flex h-3 gap-0.5 rounded-full bg-slate-100" role="img" aria-label="{{ row.budget.category.name }} : {{ row.spent|number_format(2, ',', ' ') }} € dépensés sur {{ amount|number_format(2, ',', ' ') }} €">
+                                <div class="h-3 rounded-l-full {{ row.status == 'over' ? 'bg-rose-600' : 'bg-teal-700' }}" style="width: {{ (row.spent / scale * 100)|round(2) }}%"></div>
+                                {% if row.planned > 0 %}<div class="h-3 {{ row.status == 'over' ? 'bg-rose-200' : 'bg-teal-200' }}" style="width: {{ (row.planned / scale * 100)|round(2) }}%"></div>{% endif %}
+                                <div class="absolute -top-1 h-5 w-0.5 bg-slate-800" style="left: {{ (amount / scale * 100)|round(2) }}%"></div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+            {% if data.history|length > 0 %}
+                <section class="rounded-lg border border-slate-200 bg-white">
+                    <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Budgets mensuels sur six mois</h2><p class="text-xs text-slate-500">Dépense réelle de chaque mois ; en rouge quand le plafond est dépassé.</p></div>
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full text-sm">
+                            <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="px-5 py-2">Budget</th><th class="px-3 py-2 text-right">Plafond</th>{% for label in data.months %}<th class="px-3 py-2 text-right">{{ label }}{% if loop.last %}*{% endif %}</th>{% endfor %}<th class="px-5 py-2 text-right">Dépassements</th></tr></thead>
+                            <tbody class="divide-y divide-slate-100">
+                                {% for row in data.history %}
+                                    <tr>
+                                        <td class="whitespace-nowrap px-5 py-2 font-medium">{{ row.budget.category.name }}</td>
+                                        <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.budget.amount) }}</td>
+                                        {% for cell in row.cells %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ cell.over ? 'font-semibold text-rose-700' : 'text-slate-700' }}">{{ cell.spent|number_format(0, ',', ' ') }}{% if cell.over %} <i class="fa-solid fa-triangle-exclamation text-[10px]"></i>{% endif %}</td>{% endfor %}
+                                        <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ row.over_count }} / {{ row.cells|length }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="border-t border-slate-100 px-5 py-2 text-xs text-slate-500">* mois en cours, incomplet.</p>
+                </section>
+            {% endif %}
+        {% endif %}
+    {% endif %}
+
+    {# Vues enregistrées #}
 </div>
 {% endblock %}

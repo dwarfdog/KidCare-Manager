@@ -59,14 +59,45 @@ class AccountController extends AbstractController
             if ($token !== null) {
                 $verificationService->sendVerificationEmail($user, $token);
             }
-            $activityLogger->record($user, 'account.profile_update', 'Profil utilisateur modifie.');
+            $activityLogger->record($user, 'account.profile_update', 'Profil utilisateur modifié.');
             $entityManager->flush();
-            $this->addFlash('success', 'Profil mis a jour.');
+            $this->addFlash('success', 'Profil mis à jour.');
 
             return $this->redirectToRoute('app_account_profile');
         }
 
         return $this->renderAccount($verificationService->isRequired(), $form->createView());
+    }
+
+    /**
+     * Region: zone scolaire et jours feries d'Alsace-Moselle. La copie du calendrier scolaire est mise a jour
+     * au passage quand elle manque, quand la zone change, ou sur demande.
+     */
+    #[Route('/region', name: 'region', methods: ['POST'])]
+    public function region(Request $request, EntityManagerInterface $entityManager, \App\Service\SchoolHolidayProvider $schoolHolidays): Response
+    {
+        if (!$this->isCsrfTokenValid('account_region', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            throw $this->createAccessDeniedException();
+        }
+        $previous = $user->getSchoolZone();
+        $user->setSchoolZone((string) $request->request->get('school_zone'))->setAlsaceMoselle($request->request->getBoolean('alsace_moselle'));
+        $entityManager->flush();
+        $zone = $user->getSchoolZone();
+        if ($zone !== null && ($request->request->getBoolean('refresh') || $zone !== $previous || $schoolHolidays->needsRefresh($zone))) {
+            try {
+                $this->addFlash('success', sprintf('Région enregistrée. Calendrier scolaire de la zone %s mis à jour : %d périodes.', $zone, $schoolHolidays->refresh($zone)));
+            } catch (\RuntimeException $exception) {
+                $this->addFlash('warning', 'Région enregistrée. ' . $exception->getMessage() . ' La copie déjà enregistrée continue de servir.');
+            }
+        } else {
+            $this->addFlash('success', 'Région enregistrée.');
+        }
+
+        return $this->redirectToRoute('app_account_profile');
     }
 
     #[Route('/password', name: 'password', methods: ['POST'])]
@@ -95,9 +126,9 @@ class AccountController extends AbstractController
             }
 
             $user->setPassword($passwordHasher->hashPassword($user, (string) $form->get('newPassword')->getData()));
-            $activityLogger->record($user, 'account.password_update', 'Mot de passe utilisateur modifie.');
+            $activityLogger->record($user, 'account.password_update', 'Mot de passe utilisateur modifié.');
             $entityManager->flush();
-            $this->addFlash('success', 'Mot de passe mis a jour.');
+            $this->addFlash('success', 'Mot de passe mis à jour.');
         }
 
         return $this->redirectToRoute('app_account_profile');
@@ -132,7 +163,7 @@ class AccountController extends AbstractController
         $accountManager->deleteAccount($user);
         $tokenStorage->setToken(null);
         $request->getSession()->invalidate();
-        $this->addFlash('success', 'Votre compte a ete supprime.');
+        $this->addFlash('success', 'Votre compte a été supprimé.');
 
         return $this->redirectToRoute('app_home');
     }

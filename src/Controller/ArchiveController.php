@@ -34,31 +34,73 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
-#[IsGranted('IS_AUTHENTICATED_REMEMBERED')] final class ArchiveController extends AbstractController
+/**
+ * Archives du foyer: memoire en lecture seule de tout ce qui a ete archive.
+ */
+#[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
+final class ArchiveController extends AbstractController
 {
-    #[Route('/archives', name: 'app_archives', methods: ['GET'])] public function index(BankAccountRepository $accounts, BankTransactionRepository $transactions, BankRecurringRuleRepository $recurring, BankCategoryRepository $categories, BankBudgetRepository $budgets, BankGoalRepository $goals, BankAttachmentRepository $attachments, BankCategoryRuleRepository $rules, BankSimulationRepository $simulations, BankAssetRepository $assets, CareRepository $cares, CareAbsenceRepository $absences, CareTemplateRepository $templates, NannyRateRepository $rates, NannyDocumentRepository $documents, NannyAssignmentRepository $assignments, CourseReceiptRepository $courseReceipts, CourseStoreRepository $courseStores, CourseProductRepository $courseProducts, CourseShoppingListRepository $courseShoppingLists, BankAccountManager $accountManager, BankTransactionManager $transactionManager, BankAttachmentManager $attachmentManager, NannyDocumentManager $documentManager, CourseStoreManager $courseStoreManager, CourseProductManager $courseProductManager, BankEncryptionService $encryption): Response
-    {
+    #[Route('/archives', name: 'app_archives', methods: ['GET'])]
+    public function index(
+        BankAccountRepository $accounts,
+        BankTransactionRepository $transactions,
+        BankRecurringRuleRepository $recurring,
+        BankCategoryRepository $categories,
+        BankBudgetRepository $budgets,
+        BankGoalRepository $goals,
+        BankAttachmentRepository $attachments,
+        BankCategoryRuleRepository $rules,
+        BankSimulationRepository $simulations,
+        BankAssetRepository $assets,
+        CareRepository $cares,
+        CareAbsenceRepository $absences,
+        CareTemplateRepository $templates,
+        NannyRateRepository $rates,
+        NannyDocumentRepository $documents,
+        NannyAssignmentRepository $assignments,
+        CourseReceiptRepository $courseReceipts,
+        CourseStoreRepository $courseStores,
+        CourseProductRepository $courseProducts,
+        CourseShoppingListRepository $courseShoppingLists,
+        BankAccountManager $accountManager,
+        BankTransactionManager $transactionManager,
+        BankAttachmentManager $attachmentManager,
+        NannyDocumentManager $documentManager,
+        CourseStoreManager $courseStoreManager,
+        CourseProductManager $courseProductManager,
+        BankEncryptionService $encryption,
+    ): Response {
+        $user = $this->getUser();
+
         return $this->render('archives/index.html.twig', ['groups' => [
-            'Comptes bancaires' => $accounts->findArchivedForUser($this->getUser()),
-            'Opérations bancaires' => $transactions->findArchivedForUser($this->getUser()),
-            'Récurrences' => $recurring->findFilteredForUser($this->getUser(), ['active' => false]),
-            'Catégories' => $categories->findArchivedForUser($this->getUser()),
-            'Budgets' => $budgets->findArchivedForUser($this->getUser()),
-            'Objectifs' => $goals->findArchivedForUser($this->getUser()),
-            'Pièces jointes bancaires' => $attachments->findArchivedForUser($this->getUser()),
-            'Règles de catégorisation' => $rules->findArchivedForUser($this->getUser()),
-            'Simulations' => $simulations->findArchivedForUser($this->getUser()),
-            'Actifs et dettes' => $assets->findArchivedForUser($this->getUser()),
-            'Nounous détachées' => $assignments->findDetachedForUser($this->getUser()),
-            'Gardes' => $cares->findArchivedForUser($this->getUser()),
-            'Indisponibilités' => $absences->findArchivedForUser($this->getUser()),
-            'Templates de garde' => $templates->findArchivedForUser($this->getUser()),
-            'Tarifs nounou' => $rates->findArchivedForUser($this->getUser()),
-            'Documents privés' => $documents->findArchivedForUser($this->getUser()),
-            'Tickets de courses' => $courseReceipts->findArchivedForUser($this->getUser()),
-            'Magasins' => $courseStores->findArchivedForUser($this->getUser()),
-            'Produits' => $courseProducts->findArchivedForUser($this->getUser()),
-            'Listes de courses' => $courseShoppingLists->findArchivedForUser($this->getUser()),
-        ], 'accountManager' => $accountManager, 'transactionManager' => $transactionManager, 'attachmentManager' => $attachmentManager, 'documentManager' => $documentManager, 'courseStoreManager' => $courseStoreManager, 'courseProductManager' => $courseProductManager, 'encryption' => $encryption]);
+            'Comptes bancaires' => $accounts->findArchivedForUser($user),
+            'Opérations bancaires' => $transactions->findArchivedForUser($user),
+            'Récurrences' => $recurring->findFilteredForUser($user, ['active' => false]),
+            'Catégories' => $categories->findArchivedForUser($user),
+            'Budgets' => $budgets->findArchivedForUser($user),
+            'Objectifs' => $goals->findArchivedForUser($user),
+            'Pièces jointes bancaires' => $attachments->findArchivedForUser($user),
+            'Règles de catégorisation' => $rules->findArchivedForUser($user),
+            'Simulations' => $simulations->findArchivedForUser($user),
+            'Actifs et dettes' => $assets->findArchivedForUser($user),
+            'Nounous détachées' => $assignments->findDetachedForUser($user),
+            'Gardes' => $cares->findArchivedForUser($user),
+            'Indisponibilités' => $absences->findArchivedForUser($user),
+            'Templates de garde' => $templates->findArchivedForUser($user),
+            'Tarifs nounou' => $rates->findArchivedForUser($user),
+            'Documents privés' => $documents->findArchivedForUser($user),
+            'Tickets de courses' => $courseReceipts->findArchivedForUser($user),
+            'Magasins' => $courseStores->findArchivedForUser($user),
+            'Produits' => $courseProducts->findArchivedForUser($user),
+            'Listes de courses' => $courseShoppingLists->findArchivedForUser($user),
+        ],
+            'accountManager' => $accountManager,
+            'transactionManager' => $transactionManager,
+            'attachmentManager' => $attachmentManager,
+            'documentManager' => $documentManager,
+            'courseStoreManager' => $courseStoreManager,
+            'courseProductManager' => $courseProductManager,
+            'encryption' => $encryption,
+        ]);
     }
 }

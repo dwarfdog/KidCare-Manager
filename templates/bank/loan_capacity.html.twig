@@ -1,0 +1,195 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Capacité d'emprunt{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+<div class="space-y-6">
+    <div>
+        <p class="text-sm"><a href="{{ path('app_bank_loans') }}" class="font-medium text-teal-700 hover:text-teal-900">← Prêts</a></p>
+        <h1 class="mt-1 text-xl font-semibold">Capacité d'emprunt</h1>
+        <p class="text-sm text-slate-500">Peux-tu supporter une mensualité de plus, et à partir de quand ?</p>
+    </div>
+
+    {% if capacity.income_rule_count == 0 %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-triangle-exclamation"></i> Aucune récurrence de revenu n'est active : le taux d'endettement et le reste à vivre ne peuvent pas être calculés. <a href="{{ path('app_bank_recurring') }}" class="font-medium underline">Créer une récurrence de revenu</a></div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-slate-500">Taux d'endettement
+                <i class="fa-regular fa-circle-question text-slate-400" data-tippy-content="Mensualités des prêts en cours divisées par tes revenus récurrents mensuels."></i>
+            </p>
+            {% if capacity.debt_ratio is not null %}
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ capacity.debt_ratio > capacity.limit ? 'text-rose-700' : '' }}">{{ capacity.debt_ratio|number_format(1, ',', ' ') }} %</p>
+                <div class="relative mt-2 h-2 rounded-full bg-slate-100" role="img" aria-label="Taux d'endettement {{ capacity.debt_ratio|number_format(1, ',', ' ') }} %, repère {{ capacity.limit|number_format(0) }} %">
+                    <div class="h-2 rounded-full {{ capacity.debt_ratio > capacity.limit ? 'bg-rose-600' : 'bg-teal-700' }}" style="width: {{ min(capacity.debt_ratio, 60) / 60 * 100 }}%"></div>
+                    <div class="absolute -top-1 h-4 w-0.5 bg-slate-700" style="left: {{ capacity.limit / 60 * 100 }}%"></div>
+                </div>
+                <p class="mt-1 text-xs text-slate-500">{% if capacity.debt_ratio > capacity.limit %}<i class="fa-solid fa-triangle-exclamation text-rose-600"></i> Au-dessus du repère de {{ capacity.limit|number_format(0) }} %{% else %}<i class="fa-solid fa-circle-check text-emerald-600"></i> Sous le repère de {{ capacity.limit|number_format(0) }} %{% endif %}</p>
+            {% else %}
+                <p class="mt-2 text-sm text-slate-600">Non calculable.</p>
+            {% endif %}
+        </div>
+        {{ ui.stat('Revenus récurrents', ui.eur(capacity.income), 'par mois, somme des récurrences de revenu') }}
+        {{ ui.stat('Reste à vivre après charges fixes', ui.eur(capacity.living_after_fixed), 'revenus − ' ~ ui.eur(capacity.fixed_charges) ~ ' de charges récurrentes − ' ~ ui.eur(capacity.loans) ~ ' de prêts', capacity.living_after_fixed < 0 ? 'text-rose-700' : 'text-teal-800', 'Ce qui reste chaque mois pour les dépenses variables (courses, essence, loisirs) une fois payés les prélèvements récurrents et les mensualités.') }}
+        {{ ui.stat('Mensualité supplémentaire possible', ui.eur(capacity.max_additional_payment), 'sans dépasser ' ~ capacity.limit|number_format(0) ~ ' % d\'endettement', capacity.max_additional_payment <= 0 ? 'text-rose-700' : '') }}
+    </div>
+
+    {# Simulateur de nouveau prêt #}
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">Simuler un nouveau prêt</h2>
+        <p class="text-sm text-slate-500">Renseigne deux valeurs parmi le montant, la durée et la mensualité : la troisième est calculée. Le taux est facultatif.</p>
+        <form method="get" class="mt-4 flex flex-wrap items-end gap-3">
+            <input type="hidden" name="simulate" value="1">
+            <label class="text-sm font-medium text-slate-700">Montant emprunté (€)<input type="number" step="0.01" min="0" name="amount" value="{{ input.amount }}" class="mt-1 block w-40 rounded-md border border-slate-300 px-3 py-2"></label>
+            <label class="text-sm font-medium text-slate-700">Durée (mois)<input type="number" step="1" min="1" max="600" name="months" value="{{ input.months }}" class="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2"></label>
+            <label class="text-sm font-medium text-slate-700">Mensualité (€)<input type="number" step="0.01" min="0" name="monthly" value="{{ input.monthly }}" class="mt-1 block w-36 rounded-md border border-slate-300 px-3 py-2"></label>
+            <label class="text-sm font-medium text-slate-700">Taux annuel (%)<input type="number" step="0.001" min="0" max="30" name="rate" value="{{ input.rate }}" class="mt-1 block w-32 rounded-md border border-slate-300 px-3 py-2"></label>
+            <button class="rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Simuler</button>
+        </form>
+        {% if newLoan %}
+            <div class="mt-5 rounded-md border px-4 py-3 text-sm {{ newLoan.feasible_now ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900' }}">
+                {% if newLoan.ratio_after is null %}
+                    <i class="fa-solid fa-circle-info"></i> Sans revenu récurrent, l'effet sur le taux d'endettement ne peut pas être évalué.
+                {% elseif newLoan.feasible_now %}
+                    <i class="fa-solid fa-circle-check"></i> <strong>Supportable dès maintenant</strong> : le taux d'endettement passerait à {{ newLoan.ratio_after|number_format(1, ',', ' ') }} %, sous le repère de {{ newLoan.limit|number_format(0) }} %.
+                {% elseif newLoan.feasible_from %}
+                    <i class="fa-solid fa-triangle-exclamation"></i> <strong>Trop tôt</strong> : le taux d'endettement passerait à {{ newLoan.ratio_after|number_format(1, ',', ' ') }} %. Cette mensualité tient sous {{ newLoan.limit|number_format(0) }} % <strong>à partir de {{ newLoan.feasible_from|format_date('none', 'MMMM yyyy', locale='fr') }}</strong>, quand des prêts en cours seront terminés.
+                {% else %}
+                    <i class="fa-solid fa-triangle-exclamation"></i> <strong>Au-dessus du repère</strong> : le taux d'endettement passerait à {{ newLoan.ratio_after|number_format(1, ',', ' ') }} %, et aucune fin de prêt connue ne le ramène sous {{ newLoan.limit|number_format(0) }} %.
+                {% endif %}
+            </div>
+            <dl class="mt-4 grid grid-cols-2 gap-4 text-sm md:grid-cols-4">
+                <div><dt class="text-xs text-slate-500">Mensualité</dt><dd class="text-lg font-semibold tabular-nums">{{ ui.eur(newLoan.monthly) }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Durée</dt><dd class="text-lg font-semibold tabular-nums">{{ newLoan.months }} mois</dd><dd class="text-xs text-slate-500">fin en {{ newLoan.end_date|format_date('none', 'MMMM yyyy', locale='fr') }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Montant emprunté</dt><dd class="text-lg font-semibold tabular-nums">{{ ui.eur(newLoan.amount) }}</dd><dd class="text-xs text-slate-500">coût du crédit {{ ui.eur(newLoan.cost) }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Reste à vivre après charges fixes</dt><dd class="text-lg font-semibold tabular-nums {{ newLoan.living_after < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(newLoan.living_after) }}</dd><dd class="text-xs text-slate-500">au lieu de {{ ui.eur(newLoan.living_before) }}</dd></div>
+            </dl>
+            <p class="mt-3 text-xs text-slate-500">Calcul indicatif, hors assurance et frais de dossier.</p>
+        {% endif %}
+    </section>
+
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        {# Calendrier de libération #}
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 px-5 py-4">
+                <h2 class="text-lg font-semibold">Calendrier de libération</h2>
+                <p class="text-xs text-slate-500">À chaque fin de prêt, la mensualité qu'il libère et le taux d'endettement qui en résulte.</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-5 py-2">Fin</th><th class="px-3 py-2">Prêt</th><th class="px-3 py-2 text-right">Libère</th><th class="px-3 py-2 text-right">Mensualités ensuite</th><th class="px-5 py-2 text-right">Endettement</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for release in releases %}
+                            <tr>
+                                <td class="whitespace-nowrap px-5 py-2.5 font-medium capitalize">{{ release.end_date ? release.end_date|format_date('none', 'MMM yyyy', locale='fr') : 'Indéterminée' }}</td>
+                                <td class="px-3 py-2.5"><a href="{{ path('app_bank_loan_show', {publicId: release.loan.account.publicId}) }}" class="hover:text-teal-700">{{ release.loan.name }}</a></td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-emerald-700">+{{ release.monthly|number_format(2, ',', ' ') }} €</td>
+                                <td class="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{{ release.end_date ? ui.eur(release.loans_after) : '—' }}</td>
+                                <td class="whitespace-nowrap px-5 py-2.5 text-right tabular-nums">{{ release.ratio_after is not null ? release.ratio_after|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="5" class="px-5 py-8 text-center text-slate-500">Aucun prêt en cours.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        {# Ordre de remboursement #}
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 px-5 py-4">
+                <h2 class="text-lg font-semibold">Si tu rembourses par anticipation</h2>
+                <p class="text-xs text-slate-500">
+                    {% if payoffOrder.method == 'rate' %}Ordre conseillé : le taux le plus élevé d'abord, c'est ce qui économise le plus d'intérêts. Les prêts sans taux saisi sont classés ensuite par capital restant.
+                    {% else %}Aucun taux n'est saisi : l'ordre proposé est le plus petit capital restant d'abord, celui qui libère une mensualité le plus vite.{% endif %}
+                </p>
+            </div>
+            <ol class="divide-y divide-slate-100">
+                {% for loan in payoffOrder.rows %}
+                    <li class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                        <span class="flex min-w-0 items-center gap-3"><span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-semibold text-slate-700">{{ loop.index }}</span><a href="{{ path('app_bank_loan_show', {publicId: loan.account.publicId}) }}" class="truncate font-medium hover:text-teal-700">{{ loan.name }}</a></span>
+                        <span class="shrink-0 text-right tabular-nums text-slate-600">{{ ui.eur(loan.remaining) }}{% if loan.rate %} · {{ loan.rate|number_format(2, ',', ' ') }} %{% endif %} · libère {{ ui.eur(loan.monthly) }}</span>
+                    </li>
+                {% else %}
+                    <li class="px-5 py-8 text-center text-sm text-slate-500">Aucun prêt en cours.</li>
+                {% endfor %}
+            </ol>
+        </section>
+    </div>
+
+    {# Trajectoire de désendettement #}
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">Quand un prêt se termine, que devient sa mensualité ?</h2>
+        <p class="text-sm text-slate-500">Reporte la mensualité libérée sur un autre prêt pour l'éteindre plus vite, ou mets-la de côté.</p>
+        {% set active = overview.active %}
+        <form method="get" class="mt-3 flex flex-wrap items-end gap-3">
+            <label class="text-xs font-medium text-slate-600">Prêt qui se termine
+                <select name="realloc_from" class="mt-1 block w-64 max-w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="">— Choisir —</option>
+                    {% for row in active %}{% if row.end_date %}<option value="{{ row.account.publicId }}" {{ reallocFrom == row.account.publicId ? 'selected' }}>{{ row.name }} ({{ row.end_date|date('m/Y') }}, {{ ui.eur(row.monthly) }})</option>{% endif %}{% endfor %}
+                </select>
+            </label>
+            <label class="text-xs font-medium text-slate-600">Sa mensualité irait vers
+                <select name="realloc_to" class="mt-1 block w-64 max-w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="">L'épargne</option>
+                    {% for row in active %}<option value="{{ row.account.publicId }}" {{ reallocTo == row.account.publicId ? 'selected' }}>{{ row.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <button class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">Simuler</button>
+        </form>
+        {% if reallocation %}
+            <div class="mt-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                <p>« {{ reallocation.from.name }} » se termine en <strong>{{ reallocation.date|format_date('none', 'MMMM yyyy', locale='fr') }}</strong> et libère <strong class="tabular-nums">{{ ui.eur(reallocation.freed) }}</strong> par mois.</p>
+                {% if reallocation.to is null %}
+                    <p class="mt-1">Mise de côté, cette somme représente <strong class="tabular-nums">{{ ui.eur(reallocation.yearly) }}</strong> par an.</p>
+                {% elseif reallocation.finished_before %}
+                    <p class="mt-1">« {{ reallocation.to.name }} » sera déjà remboursé à cette date : choisis un autre prêt.</p>
+                {% elseif reallocation.months_after is null %}
+                    <p class="mt-1">La simulation n'aboutit pas pour « {{ reallocation.to.name }} » : vérifie son taux et sa mensualité.</p>
+                {% else %}
+                    <p class="mt-1">Reportée sur « {{ reallocation.to.name }} » (il restera alors {{ ui.eur(reallocation.remaining_at_date) }} à rembourser), elle le solde en <strong>{{ reallocation.months_after }} mois au lieu de {{ reallocation.months_before }}</strong>, soit vers {{ reallocation.new_end_date|format_date('none', 'MMMM yyyy', locale='fr') }} : <strong>{{ reallocation.months_saved }} mois gagnés</strong>{% if reallocation.interest_saved is not null %} et <strong class="tabular-nums">{{ ui.eur(reallocation.interest_saved) }}</strong> d'intérêts économisés{% endif %}.</p>
+                    {% if reallocation.interest_saved is null %}<p class="mt-1 text-xs">Sans taux renseigné sur ce prêt, l'économie d'intérêts ne peut pas être chiffrée.</p>{% endif %}
+                {% endif %}
+            </div>
+        {% elseif reallocFrom %}
+            <p class="mt-3 text-sm text-slate-500">Choisis deux prêts différents ; le premier doit avoir une date de fin connue.</p>
+        {% endif %}
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-lg font-semibold">Trajectoire de désendettement</h2>
+            <p class="text-sm text-slate-600">
+                {% if trajectory.debt_free %}Plus aucun prêt en <strong class="capitalize">{{ trajectory.debt_free|format_date('none', 'MMMM yyyy', locale='fr') }}</strong>
+                {% elseif trajectory.labels|length > 0 %}Date de fin indéterminée{% endif %}
+            </p>
+        </div>
+        <p class="text-xs text-slate-500">Capital restant dû de l'ensemble des prêts en cours, mois par mois, s'ils suivent leur échéancier.{% if trajectory.truncated %} Courbe limitée à 40 ans.{% endif %}</p>
+        {% if trajectory.labels|length > 1 %}
+            <div class="mt-4 h-72" data-controller="bank-graph" data-bank-graph-config-value="{{ {type: 'line', area: true, labels: trajectory.labels, datasets: [{label: 'Capital restant dû', data: trajectory.values, color: '#257de0'}]}|json_encode|e('html_attr') }}">
+                <canvas data-bank-graph-target="canvas" role="img" aria-label="Courbe du capital restant dû de l'ensemble des prêts, de {{ trajectory.values|first|number_format(0, ',', ' ') }} € aujourd'hui à {{ trajectory.values|last|number_format(0, ',', ' ') }} € en {{ trajectory.labels|last }}"></canvas>
+            </div>
+            <details class="mt-3 text-sm">
+                <summary class="cursor-pointer font-medium text-teal-700">Voir les chiffres année par année</summary>
+                <table class="mt-2 min-w-full text-sm">
+                    <thead class="text-left text-xs font-semibold uppercase text-slate-500"><tr><th class="py-1 pr-4">Mois</th><th class="py-1 pr-4 text-right">Capital restant dû</th><th class="py-1 text-right">Mensualités du mois</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for label in trajectory.labels %}
+                            {% if loop.first or loop.last or label|slice(0, 2) == '01' %}
+                                <tr><td class="py-1 pr-4">{{ label }}</td><td class="py-1 pr-4 text-right tabular-nums">{{ ui.eur(trajectory.values[loop.index0]) }}</td><td class="py-1 text-right tabular-nums">{{ ui.eur(trajectory.monthly[loop.index0]) }}</td></tr>
+                            {% endif %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </details>
+        {% else %}
+            <p class="mt-4 text-sm text-slate-500">Aucun prêt en cours.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

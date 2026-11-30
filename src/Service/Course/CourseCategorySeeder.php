@@ -2,6 +2,7 @@
 
 namespace App\Service\Course;
 
+use App\Entity\BankCategory;
 use App\Entity\CourseCategory;
 use App\Entity\User;
 use App\Repository\BankCategoryRepository;
@@ -9,9 +10,10 @@ use App\Repository\CourseCategoryRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Seede les sous-categories de courses par defaut, chacune rattachee a une App\Entity\BankCategory
- * parente existante (toutes vers "Alimentation" au depart, l'utilisateur peut ensuite reassigner
- * chaque sous-categorie a une autre categorie Bank depuis l'ecran de gestion des categories Courses).
+ * Seede les sous-categories de courses par defaut, chacune rattachee a une App\Entity\BankCategory:
+ * "Alimentation" pour ce qui se mange, et pour le reste la categorie de la Banque qui lui correspond
+ * (voir BANK_PARENTS), creee si elle manque. L'utilisateur peut ensuite reassigner chaque
+ * sous-categorie depuis l'ecran de gestion des categories Courses.
  * Clone de App\Service\BankCategorySeeder.
  */
 final class CourseCategorySeeder
@@ -31,7 +33,40 @@ final class CourseCategorySeeder
         ['Autres', '#64748b', 'shopping-basket'],
     ];
 
+    /**
+     * Categories non alimentaires, ajoutees en novembre 2026 (tickets Gifi, Kik, Action, Stokomani).
+     */
+    private const EXTRAS = [
+        ['Vetements', '#7c3aed', 'shirt'],
+        ['Maison & Decoration', '#0d9488', 'couch'],
+        ['Jouets & Loisirs', '#e11d48', 'puzzle-piece'],
+        ['Papeterie', '#4f46e5', 'pen'],
+        ['Bricolage & Jardin', '#16a34a', 'screwdriver-wrench'],
+        ['Sport', '#0369a1', 'person-running'],
+    ];
+
     private const PARENT_BANK_CATEGORY = 'Alimentation';
+
+    /**
+     * Categorie de la Banque de chaque categorie de Courses qui n'est pas de l'alimentation: nom, puis
+     * couleur et icone de la categorie a creer si elle manque. Les autres vont dans "Alimentation".
+     */
+    private const BANK_PARENTS = [
+        'Hygiene & Beaute' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
+        'Entretien & Maison' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
+        'Bebe' => ['Enfants', '#db2777', 'baby'],
+        'Animalerie' => ['Animaux', '#a16207', 'paw'],
+        'Autres' => ['À classer', '#64748b', 'circle-question'],
+        'Vetements' => ['Habillement / Chaussures', '#7c3aed', 'shirt'],
+        'Maison & Decoration' => ['Maison & Décoration', '#0d9488', 'couch'],
+        'Jouets & Loisirs' => ['Loisirs', '#9333ea', 'ticket'],
+        'Papeterie' => ['Papeterie', '#4f46e5', 'pen'],
+        'Bricolage & Jardin' => ['Bricolage & Jardin', '#16a34a', 'screwdriver-wrench'],
+        'Sport' => ['Sport', '#0369a1', 'person-running'],
+    ];
+
+    /** @var array<string, BankCategory> categories de la Banque creees pendant l'appel en cours, par nom */
+    private array $created = [];
 
     public function __construct(
         private readonly CourseCategoryRepository $categoryRepository,
@@ -42,20 +77,22 @@ final class CourseCategorySeeder
 
     public function ensureForUser(User $user): void
     {
-        if ($this->categoryRepository->countForUser($user) > 0) {
-            return;
-        }
-
         $parent = $this->bankCategoryRepository->findOneByName($user, self::PARENT_BANK_CATEGORY);
         if ($parent === null) {
             return;
         }
 
-        foreach (self::DEFAULTS as [$name, $color, $icon]) {
+        if ($this->categoryRepository->countForUser($user) > 0) {
+            $this->ensureExtras($user, $parent);
+
+            return;
+        }
+
+        foreach ([...self::DEFAULTS, ...self::EXTRAS] as [$name, $color, $icon]) {
             $category = (new CourseCategory())
                 ->setUser($user)
                 ->setName($name)
-                ->setParentCategory($parent)
+                ->setParentCategory($this->bankParent($user, $name, $parent))
                 ->setColor($color)
                 ->setIcon($icon)
                 ->setDefault(true);
@@ -64,5 +101,76 @@ final class CourseCategorySeeder
         }
 
         $this->entityManager->flush();
+    }
+
+    /**
+     * Rattache les categories fournies par defaut a leur categorie de la Banque (voir BANK_PARENTS), en
+     * creant dans la Banque celles qui manquent. Une categorie de Courses ajoutee ou renommee par
+     * l'utilisateur n'est pas touchee.
+     *
+     * @return list<array{category: string, from: string, to: string, created: bool}> ce qui a change
+     */
+    public function remap(User $user): array
+    {
+        $fallback = $this->bankCategoryRepository->findOneByName($user, self::PARENT_BANK_CATEGORY);
+        if ($fallback === null) {
+            return [];
+        }
+        $changes = [];
+        foreach ($this->categoryRepository->findActiveForUser($user) as $category) {
+            if (!isset(self::BANK_PARENTS[$category->getName()])) {
+                continue;
+            }
+            $before = count($this->created);
+            $parent = $this->bankParent($user, $category->getName(), $fallback);
+            if ($category->getParentCategory() === $parent) {
+                continue;
+            }
+            $changes[] = ['category' => $category->getName(), 'from' => (string) $category->getParentCategory()?->getName(), 'to' => $parent->getName(), 'created' => count($this->created) > $before];
+            $category->setParentCategory($parent);
+        }
+        $this->entityManager->flush();
+
+        return $changes;
+    }
+
+    /** Categorie de la Banque d'une categorie de Courses par defaut; creee si elle manque. */
+    private function bankParent(User $user, string $courseName, BankCategory $fallback): BankCategory
+    {
+        if (!isset(self::BANK_PARENTS[$courseName])) {
+            return $fallback;
+        }
+        [$name, $color, $icon] = self::BANK_PARENTS[$courseName];
+        $existing = $this->created[$name] ?? $this->bankCategoryRepository->findOneByName($user, $name);
+        if ($existing !== null) {
+            return $existing;
+        }
+        $category = (new BankCategory())->setUser($user)->setName($name)->setType(BankCategory::TYPE_EXPENSE)->setColor($color)->setIcon($icon);
+        $this->entityManager->persist($category);
+
+        return $this->created[$name] = $category;
+    }
+
+    /**
+     * Ajoute une fois les categories non alimentaires a un utilisateur qui a deja ses categories. Une
+     * categorie de ce nom deja presente, meme archivee, n'est pas recreee: l'archiver suffit a s'en passer.
+     */
+    private function ensureExtras(User $user, BankCategory $parent): void
+    {
+        $existing = [];
+        foreach ($this->categoryRepository->findBy(['user' => $user]) as $category) {
+            $existing[mb_strtolower($category->getName())] = true;
+        }
+        $added = false;
+        foreach (self::EXTRAS as [$name, $color, $icon]) {
+            if (isset($existing[mb_strtolower($name)])) {
+                continue;
+            }
+            $this->entityManager->persist((new CourseCategory())->setUser($user)->setName($name)->setParentCategory($this->bankParent($user, $name, $parent))->setColor($color)->setIcon($icon)->setDefault(true));
+            $added = true;
+        }
+        if ($added) {
+            $this->entityManager->flush();
+        }
     }
 }

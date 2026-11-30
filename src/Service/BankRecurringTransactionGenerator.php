@@ -2,91 +2,112 @@
 
 namespace App\Service;
 
-use App\Entity\BankRecurringException;
 use App\Entity\BankRecurringRule;
 use App\Entity\BankTransaction;
 use App\Entity\User;
-use App\Repository\BankRecurringExceptionRepository;
 use App\Repository\BankRecurringRuleRepository;
 use App\Repository\BankTransactionRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
+/**
+ * Cree les operations des recurrences.
+ *
+ * Une occurrence est identifiee par sa date theorique (BankTransaction::occurrenceDate), archives
+ * comprises: deplacer ou archiver une occurrence ne la fait donc jamais recreer. La generation
+ * reprend apres la derniere occurrence passee connue, pas a partir d'aujourd'hui: rien n'est perdu
+ * si l'application n'est pas ouverte pendant longtemps.
+ */
 final class BankRecurringTransactionGenerator
 {
+    public const HORIZON = '+3 months';
+
     public function __construct(
         private readonly BankRecurringRuleRepository $ruleRepository,
-        private readonly BankRecurringExceptionRepository $exceptionRepository,
         private readonly BankTransactionRepository $transactionRepository,
         private readonly BankEncryptionService $encryption,
         private readonly BankRecurringSchedule $schedule,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly BankTransferManager $transferManager,
     ) {
     }
 
-    public function generateForUser(User $user, ?\DateTimeInterface $from = null, ?\DateTimeInterface $to = null): int
+    public function generateForUser(User $user, ?\DateTimeInterface $horizon = null): int
     {
-        $from = $from !== null ? \DateTimeImmutable::createFromInterface($from) : new \DateTimeImmutable('today');
-        $to = $to !== null ? \DateTimeImmutable::createFromInterface($to) : $from->modify('+3 months');
+        $known = $this->transactionRepository->occurrenceDatesByRule($user);
         $created = 0;
-
         foreach ($this->ruleRepository->findActiveForUser($user) as $rule) {
-            $created += $this->generateForRule($user, $rule, $from, $to);
+            $created += $this->generateForRule($user, $rule, $horizon, null, $known[$rule->getId()] ?? []);
         }
 
         return $created;
     }
 
-    public function generateForRule(User $user, BankRecurringRule $rule, ?\DateTimeInterface $from = null, ?\DateTimeInterface $to = null): int
+    /**
+     * @param \DateTimeInterface|null $catchUpFrom date a partir de laquelle rattraper les occurrences passees
+     *                                             (creation d'une recurrence dont le debut est passe)
+     * @param list<string>|null        $knownDates  dates d'occurrence deja connues de la regle, archives comprises
+     */
+    public function generateForRule(User $user, BankRecurringRule $rule, ?\DateTimeInterface $horizon = null, ?\DateTimeInterface $catchUpFrom = null, ?array $knownDates = null): int
     {
-        if (!$rule->isActive()) {
+        if (!$rule->isActive() || $rule->getAccount() === null || $rule->getAccount()->isArchived()) {
             return 0;
         }
 
-        $from = $from !== null ? \DateTimeImmutable::createFromInterface($from) : new \DateTimeImmutable('today');
-        $to = $to !== null ? \DateTimeImmutable::createFromInterface($to) : $from->modify('+3 months');
-        $exceptions = $this->exceptionRepository->findIndexedForRule($rule);
-        $cursor = \DateTimeImmutable::createFromInterface($rule->getStartDate());
-        $created = 0;
+        $today = new \DateTimeImmutable('today');
+        $horizon = $horizon !== null ? \DateTimeImmutable::createFromInterface($horizon)->setTime(0, 0) : $today->modify(self::HORIZON);
+        $knownDates ??= $rule->getId() !== null ? $this->transactionRepository->occurrenceDatesForRule($rule) : [];
 
-        while ($cursor < $from) {
-            $cursor = $this->schedule->nextOccurrence($rule, $cursor);
+        $slots = [];
+        $lastPast = null;
+        foreach ($knownDates as $dateString) {
+            $date = new \DateTimeImmutable($dateString);
+            $slots[$this->schedule->slotKey($rule, $date)] = true;
+            if ($date <= $today && ($lastPast === null || $date > $lastPast)) {
+                $lastPast = $date;
+            }
         }
 
-        while ($cursor <= $to && $rule->isActive()) {
-            if ($rule->getEndDate() !== null && $cursor > \DateTimeImmutable::createFromInterface($rule->getEndDate())) {
-                break;
+        if ($catchUpFrom !== null) {
+            $from = \DateTimeImmutable::createFromInterface($catchUpFrom)->setTime(0, 0);
+        } else {
+            $from = $lastPast !== null ? $lastPast->modify('+1 day') : $today;
+        }
+
+        $label = $this->encryption->decrypt($rule->getEncryptedLabel());
+        $created = 0;
+        foreach ($this->schedule->between($rule, $from, $horizon) as $date) {
+            $slot = $this->schedule->slotKey($rule, $date);
+            if (isset($slots[$slot])) {
+                continue;
+            }
+            $slots[$slot] = true;
+
+            $transaction = (new BankTransaction())
+                ->setUser($user)
+                ->setAccount($rule->getAccount())
+                ->setCategory($rule->getCategory())
+                ->setDate($date)
+                ->setOccurrenceDate($date)
+                ->setEncryptedLabel($this->encryption->encrypt($label) ?? '')
+                ->setSignedAmount($rule->getAmount())
+                ->setStatus($date <= $today ? BankTransaction::STATUS_REAL : BankTransaction::STATUS_PLANNED)
+                ->setSource(BankTransaction::SOURCE_RECURRING)
+                ->setRecurringRule($rule)
+                ->setMember($rule->getMember() ?? $rule->getAccount()->getDefaultMember());
+            if ($rule->getAmount() > 0) {
+                $transaction->setNature($rule->getCategory()?->resolveIncomeNature() ?? BankTransaction::NATURE_INCOME);
+            }
+            if ($rule->getTransferAccount() !== null) {
+                $this->transferManager->pairGenerated($transaction, $rule->getTransferAccount());
             }
 
-            $dateKey = $cursor->format('Y-m-d');
-            $exception = $exceptions[$dateKey] ?? null;
-            if ($exception?->getAction() !== BankRecurringException::ACTION_SKIP && $this->transactionRepository->findOneByRuleAndDate($user, $rule, $cursor) === null) {
-                $transactionDate = $exception?->getOverrideDate() !== null ? \DateTimeImmutable::createFromInterface($exception->getOverrideDate()) : $cursor;
-                $amount = $exception?->getOverrideAmount() ?? $rule->getAmount();
-                $label = $exception?->getOverrideEncryptedLabel() !== null
-                    ? $this->encryption->decrypt($exception->getOverrideEncryptedLabel())
-                    : $this->encryption->decrypt($rule->getEncryptedLabel());
-
-                $transaction = (new BankTransaction())
-                    ->setUser($user)
-                    ->setAccount($rule->getAccount())
-                    ->setCategory($rule->getCategory())
-                    ->setDate($transactionDate)
-                    ->setEncryptedLabel($this->encryption->encrypt($label) ?? '')
-                    ->setSignedAmount($amount)
-                    ->setStatus($transactionDate <= new \DateTimeImmutable('today') ? BankTransaction::STATUS_REAL : BankTransaction::STATUS_PLANNED)
-                    ->setSource(BankTransaction::SOURCE_RECURRING)
-                    ->setRecurringRule($rule);
-
-                $this->entityManager->persist($transaction);
-                $this->auditLogger->record($user, 'bank.recurring.generate_transaction', 'bank_transaction', $transaction->getPublicId(), [
-                    'rule' => $rule->getPublicId(),
-                    'date' => $transactionDate->format('Y-m-d'),
-                ]);
-                ++$created;
-            }
-
-            $cursor = $this->schedule->nextOccurrence($rule, $cursor);
+            $this->entityManager->persist($transaction);
+            $this->auditLogger->record($user, 'bank.recurring.generate_transaction', 'bank_transaction', $transaction->getPublicId(), [
+                'rule' => $rule->getPublicId(),
+                'date' => $date->format('Y-m-d'),
+            ]);
+            ++$created;
         }
 
         return $created;

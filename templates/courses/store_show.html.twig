@@ -1,0 +1,89 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}{{ storeName }}{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set countries = {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'} %}
+<div class="space-y-5" x-data="{ q: '', cat: '', cheaper: false }">
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h1 class="text-2xl font-semibold">{{ storeName }}</h1>
+                <p class="mt-1 text-sm text-slate-500">{{ store.chain ?? 'Enseigne non renseignée' }} · {{ countries[store.country] ?? store.country }} · {{ rows|length }} produit{{ rows|length > 1 ? 's' }} acheté{{ rows|length > 1 ? 's' }} ici d'après les tickets confirmés</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <a href="{{ path('app_courses_stores') }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">Tous les magasins</a>
+                <a href="{{ path('app_courses_store_edit', {publicId: store.publicId}) }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-pen"></i> Modifier</a>
+            </div>
+        </div>
+        {% if rows|length %}
+            <div class="mt-4 flex flex-wrap items-end gap-3 text-sm">
+                <label class="text-xs text-slate-500">Chercher un produit
+                    <input type="search" x-model="q" placeholder="Nom ou libellé du ticket" class="mt-1 block w-64 rounded-md border border-slate-300 px-3 py-2 text-sm">
+                </label>
+                <label class="text-xs text-slate-500">Catégorie
+                    <select x-model="cat" class="mt-1 block rounded-md border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">Toutes</option>
+                        {% for category in rows|map(r => (r.category ?? 'Sans catégorie'))|reduce((carry, c) => c in carry ? carry : carry|merge([c]), []) %}
+                            <option value="{{ category }}">{{ category }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label class="flex items-center gap-2 pb-2"><input type="checkbox" x-model="cheaper"> Seulement les produits moins chers ailleurs</label>
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-base font-semibold">Produits achetés dans ce magasin</h2>
+            <p class="text-xs text-slate-500">Dernier prix normal (hors remise) payé ici. « Ailleurs » : le dernier prix le plus bas relevé dans un autre magasin pour le même produit, au kilo ou au litre quand la contenance est connue des deux côtés, sinon dans la même unité. Deux produits créés séparément pour le même article ne se comparent qu'une fois fusionnés (fiche du produit).</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <tr>
+                        <th class="px-5 py-2 text-left">Produit</th>
+                        <th class="px-5 py-2 text-left">Libellé sur le ticket</th>
+                        <th class="px-5 py-2 text-left">Catégorie</th>
+                        <th class="px-5 py-2 text-right">Dernier prix ici</th>
+                        <th class="px-5 py-2 text-right">Au kilo / litre</th>
+                        <th class="px-5 py-2 text-right">Achats</th>
+                        <th class="px-5 py-2 text-left">Ailleurs</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in rows %}
+                        <tr class="hover:bg-slate-50" x-show="(q === '' || $el.dataset.text.includes(q.toLowerCase())) && (cat === '' || $el.dataset.category === cat) && (!cheaper || $el.dataset.cheaper === '1')" data-text="{{ (row.name ~ ' ' ~ row.label)|lower }}" data-category="{{ row.category ?? 'Sans catégorie' }}" data-cheaper="{{ row.elsewhere and row.elsewhere.difference > 0 ? '1' : '0' }}">
+                            <td class="px-5 py-2"><a href="{{ path('app_courses_analytics', {product: row.product.publicId}) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
+                            <td class="px-5 py-2 text-slate-500">{{ row.label }}</td>
+                            <td class="px-5 py-2 text-slate-500">{{ row.category ?? '—' }}</td>
+                            <td class="px-5 py-2 text-right tabular-nums">
+                                {{ row.unitPrice|course_unit_price(row.unit) }}
+                                <span class="block text-xs text-slate-500">le {{ row.date|date('d/m/Y') }}{% if row.old %} · ancien{% endif %}{% if row.promoUnitPrice is not null %} · payé {{ row.promoUnitPrice|course_unit_price(row.unit) }} avec remise{% endif %}</span>
+                            </td>
+                            <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.referencePrice is not null ? row.referencePrice|course_unit_price(row.referenceUnit) : '—' }}</td>
+                            <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.purchases }}</td>
+                            <td class="px-5 py-2">
+                                {% if row.elsewhere %}
+                                    <span class="tabular-nums">{{ row.elsewhere.price|course_unit_price(row.elsewhere.unit) }}</span> chez {{ row.elsewhere.storeName }}
+                                    <span class="block text-xs font-semibold {{ row.elsewhere.difference > 0 ? 'text-rose-700' : (row.elsewhere.difference < 0 ? 'text-emerald-700' : 'text-slate-500') }}">
+                                        {% if row.elsewhere.difference > 0 %}ici {{ row.elsewhere.percent|abs|number_format(1, ',', ' ') }} % plus cher{% elseif row.elsewhere.difference < 0 %}ici {{ row.elsewhere.percent|abs|number_format(1, ',', ' ') }} % moins cher{% else %}même prix{% endif %}
+                                        <span class="font-normal text-slate-500">· relevé le {{ row.elsewhere.date|date('d/m/Y') }}</span>
+                                    </span>
+                                {% else %}
+                                    <span class="text-slate-400">Pas acheté ailleurs</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Aucun ticket confirmé dans ce magasin pour l'instant.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{% endblock %}

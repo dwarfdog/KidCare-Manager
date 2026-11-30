@@ -1,0 +1,140 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{# Liste deroulante d'une colonne du fichier. #}
+{% macro column_select(name, label, config) %}
+    <label class="text-xs font-medium text-slate-600">{{ label }}
+        <select name="{{ name }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+            <option value="">—</option>
+            {% for index, column in config.columns %}<option value="{{ index }}" {{ config[name] is not null and config[name] == index ? 'selected' }}>{{ column }}</option>{% endfor %}
+        </select>
+    </label>
+{% endmacro %}
+
+{% block title %}Aperçu avant intégration{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% set counts = {create: 0, match: 0, ignore: 0, duplicate: 0} %}
+{% for row in plan %}{% set counts = counts|merge({(row.action): counts[row.action] + 1}) %}{% endfor %}
+{% set delimiters = {';': 'Point-virgule ( ; )', ',': 'Virgule ( , )', 'tab': 'Tabulation', '|': 'Barre verticale ( | )'} %}
+{% set current_delimiter = config.delimiter|default(';') == "\t" ? 'tab' : config.delimiter|default(';') %}
+
+<div class="space-y-5">
+    <div>
+        <p class="text-sm"><a href="{{ isFile ? path('app_bank_import') : path('app_bank_sync') }}" class="font-medium text-teal-700 hover:text-teal-900">← {{ isFile ? 'Import' : 'Synchronisation' }}</a></p>
+        <h1 class="mt-1 text-xl font-semibold">Aperçu avant intégration</h1>
+        <p class="text-sm text-slate-500">{{ origin }} → {{ accountManager.displayName(account) }}. Rien n'est enregistré tant que tu n'as pas confirmé en bas de page.</p>
+    </div>
+
+    {% if isFile %}
+        <details class="rounded-lg border border-slate-200 bg-white" {{ plan is empty or errors ? 'open' }}>
+            <summary class="cursor-pointer px-5 py-3 text-sm font-semibold">
+                Lecture du fichier
+                <span class="font-normal text-slate-500">— {{ remembered ? 'réglage mémorisé pour ce compte' : 'reconnue automatiquement' }} : date en colonne « {{ config.date_column is not null ? config.columns[config.date_column] : '?' }} » ({{ dateFormats[config.date_format]|default(config.date_format) }}), libellé « {{ config.label_column is not null ? config.columns[config.label_column] : '?' }} », {% if config.amount_mode == 'split' %}débit « {{ config.debit_column is not null ? config.columns[config.debit_column] : '?' }} » et crédit « {{ config.credit_column is not null ? config.columns[config.credit_column] : '?' }} »{% else %}montant « {{ config.amount_column is not null ? config.columns[config.amount_column] : '?' }} »{% endif %}. Corriger…</span>
+            </summary>
+            <form method="post" class="grid grid-cols-2 gap-3 border-t border-slate-100 p-5 md:grid-cols-4" x-data="{ mode: '{{ config.amount_mode }}' }">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_incoming_' ~ token) }}">
+                <input type="hidden" name="step" value="config">
+                <label class="text-xs font-medium text-slate-600">Séparateur
+                    <select name="delimiter" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">{% for value, label in delimiters %}<option value="{{ value }}" {{ current_delimiter == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+                </label>
+                {{ _self.column_select('date_column', 'Colonne de la date', config) }}
+                <label class="text-xs font-medium text-slate-600">Format des dates
+                    <select name="date_format" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">{% for value, label in dateFormats %}<option value="{{ value }}" {{ config.date_format == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+                </label>
+                {{ _self.column_select('label_column', 'Colonne du libellé', config) }}
+                <label class="text-xs font-medium text-slate-600">Montants
+                    <select name="amount_mode" x-model="mode" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        <option value="single">Une colonne, avec le signe</option>
+                        <option value="split">Deux colonnes : débit et crédit</option>
+                    </select>
+                </label>
+                <div x-show="mode === 'single'">{{ _self.column_select('amount_column', 'Colonne du montant', config) }}</div>
+                <div x-show="mode === 'split'" x-cloak>{{ _self.column_select('debit_column', 'Colonne du débit', config) }}</div>
+                <div x-show="mode === 'split'" x-cloak>{{ _self.column_select('credit_column', 'Colonne du crédit', config) }}</div>
+                <label class="col-span-2 flex items-center gap-2 text-sm text-slate-700 md:col-span-4">
+                    <input type="checkbox" name="invert" value="1" {{ config.invert|default(false) ? 'checked' }} class="h-4 w-4 rounded border-slate-300">
+                    Inverser le signe (pour un fichier où les dépenses sont écrites en positif)
+                </label>
+                <div class="col-span-2 md:col-span-4"><button class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">Relire le fichier avec ce réglage</button></div>
+            </form>
+        </details>
+    {% endif %}
+
+    {% if errors %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> {{ errors|length }} ligne(s) du fichier n'ont pas pu être lues et seront laissées de côté :</p>
+            <ul class="mt-1 list-inside list-disc text-xs">{% for error in errors|slice(0, 8) %}<li>{{ error }}</li>{% endfor %}{% if errors|length > 8 %}<li>… et {{ errors|length - 8 }} autre(s).</li>{% endif %}</ul>
+        </div>
+    {% endif %}
+
+    {% if plan %}
+        <div class="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
+            {{ ui.stat('À créer', counts.create, 'nouvelles opérations, vérifiées') }}
+            {{ ui.stat('À rapprocher', counts.match, 'opérations déjà connues, confirmées par la banque') }}
+            {{ ui.stat('Ignorées', counts.ignore, 'voir la raison sur chaque ligne') }}
+            {{ ui.stat('Déjà intégrées', counts.duplicate, 'lors d\'un import précédent') }}
+        </div>
+
+        <form method="post" class="rounded-lg border border-slate-200 bg-white">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_incoming_' ~ token) }}">
+            <input type="hidden" name="step" value="apply">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-5 py-3">Date</th><th class="px-3 py-3">Libellé de la banque</th><th class="px-3 py-3 text-right">Montant</th><th class="px-3 py-3">Action</th><th class="px-5 py-3">Détail</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in plan %}
+                            <tr class="{{ row.action == 'duplicate' ? 'bg-slate-50 text-slate-500' : '' }}" x-data="{ action: '{{ row.action }}' }">
+                                <td class="whitespace-nowrap px-5 py-2">{{ row.line.date|date('d/m/Y') }}</td>
+                                <td class="max-w-sm px-3 py-2"><span class="block truncate" title="{{ row.line.label }}">{{ row.line.label }}</span></td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ row.action == 'duplicate' ? '' : ui.tone(row.line.amount) }}">{{ ui.eur(row.line.amount) }}</td>
+                                <td class="px-3 py-2">
+                                    {% if row.action == 'duplicate' %}
+                                        Déjà intégrée
+                                    {% else %}
+                                        <select name="action[{{ row.index }}]" x-model="action" aria-label="Action pour {{ row.line.label }}" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                            <option value="create">Créer</option>
+                                            {% if row.candidate %}<option value="match">Rapprocher</option>{% endif %}
+                                            <option value="ignore">Ignorer</option>
+                                        </select>
+                                    {% endif %}
+                                </td>
+                                <td class="px-5 py-2 text-xs text-slate-600">
+                                    {% if row.candidate %}
+                                        <span x-show="action === 'match'">
+                                            avec « <a href="{{ path('app_bank_transaction_edit', {publicId: row.candidate.publicId}) }}" target="_blank" rel="noopener" class="font-medium text-teal-700 hover:underline">{{ transactionManager.label(row.candidate) }}</a> » du {{ row.candidate.date|date('d/m/Y') }}
+                                            ({{ row.candidate.real ? 'réalisée' : 'prévue' }}{{ row.candidate.verified ? ', déjà vérifiée' : '' }})
+                                        </span>
+                                    {% endif %}
+                                    {% if row.action != 'duplicate' %}
+                                        <span x-show="action === 'create'" {{ row.action != 'create' ? 'x-cloak' }}>
+                                            <select name="category[{{ row.index }}]" aria-label="Catégorie de {{ row.line.label }}" class="w-full min-w-[11rem] rounded-md border px-2 py-1 text-xs {{ row.category ? 'border-teal-400 bg-teal-50' : 'border-slate-300' }}">
+                                                <option value="">Sans catégorie (les règles s'appliquent)</option>
+                                                {{ ui.category_options(categoryGroups, row.category ? row.category.publicId : null) }}
+                                            </select>
+                                        </span>
+                                    {% endif %}
+                                    {% if row.note %}<span class="block {{ row.action == 'duplicate' ? '' : 'text-amber-800' }}" x-show="action === '{{ row.action }}'">{{ row.note }}</span>{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 px-5 py-4">
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-check"></i> Intégrer ces opérations</button>
+                <a href="{{ isFile ? path('app_bank_import') : path('app_bank_sync') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Abandonner</a>
+                <p class="text-xs text-slate-500">Une opération rapprochée prend la date de la banque et passe en « réelle, vérifiée ».{% if isFile %} Le réglage de lecture sera mémorisé pour ce compte.{% endif %}</p>
+            </div>
+        </form>
+    {% else %}
+        <div class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">
+            Aucune opération lisible. {% if isFile %}Ouvre « Lecture du fichier » ci-dessus pour corriger les colonnes.{% endif %}
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

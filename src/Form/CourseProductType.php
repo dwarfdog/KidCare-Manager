@@ -10,12 +10,14 @@ use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\GreaterThan;
+use Symfony\Component\Validator\Constraints\Length;
+use Symfony\Component\Validator\Constraints\Regex;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
 final class CourseProductType extends AbstractType
 {
     private const UNIT_LABELS = [
-        'A la piece' => CourseProduct::UNIT_PIECE,
+        'À la pièce' => CourseProduct::UNIT_PIECE,
         'Au kilo (kg)' => CourseProduct::UNIT_KG,
         'Au gramme (g)' => CourseProduct::UNIT_G,
         'Au litre (l)' => CourseProduct::UNIT_L,
@@ -30,23 +32,41 @@ final class CourseProductType extends AbstractType
                 'constraints' => [new NotBlank(['message' => 'Le nom du produit est obligatoire.'])],
             ])
             ->add('category', ChoiceType::class, [
-                'label' => 'Categorie',
+                'label' => 'Catégorie',
                 'placeholder' => 'Aucune',
                 'required' => false,
                 'choices' => $options['category_choices'],
             ])
             ->add('defaultUnit', ChoiceType::class, [
-                'label' => 'Unite de reference',
+                'label' => 'Unité de référence',
                 'choices' => self::UNIT_LABELS,
-                'help' => 'Sert de base au prix au kilo/litre/piece pour les comparatifs.',
+                'help' => 'Unité dans laquelle le prix de ce produit est suivi et comparé.',
             ])
             ->add('packageQuantity', NumberType::class, [
-                'label' => 'Quantite habituelle du conditionnement',
+                'label' => 'Contenance d\'une pièce',
                 'required' => false,
                 'scale' => 3,
                 'html5' => true,
-                'help' => 'Ex : 0.5 pour un pot de 500g, 1 pour une piece.',
+                'help' => 'Exemple : 500 pour un pot de 500 g. Avec l\'unité ci-dessous, elle sert à ramener le prix au kilo ou au litre.',
                 'constraints' => [new GreaterThan(0)],
+            ])
+            ->add('contentUnit', ChoiceType::class, [
+                'label' => 'Unité de la contenance',
+                'required' => false,
+                'placeholder' => 'Non renseignée',
+                'choices' => ['grammes (g)' => CourseProduct::UNIT_G, 'kilos (kg)' => CourseProduct::UNIT_KG, 'millilitres (ml)' => CourseProduct::UNIT_ML, 'litres (l)' => CourseProduct::UNIT_L, 'pièces dans le lot' => CourseProduct::UNIT_PIECE],
+            ])
+            ->add('barcode', TextType::class, [
+                'label' => 'Code-barres',
+                'required' => false,
+                'help' => 'Les chiffres sous le code-barres de l\'emballage (8 à 14 chiffres). Sert à lire les prix publics et le nom allemand.',
+                'constraints' => [new Regex(['pattern' => '/^\\s*\\d{8,14}\\s*$/', 'message' => 'Un code-barres compte de 8 à 14 chiffres.'])],
+            ])
+            ->add('germanName', TextType::class, [
+                'label' => 'Nom en allemand',
+                'required' => false,
+                'help' => 'Pour retrouver le produit dans un magasin allemand. Peut aussi être lu dans Open Food Facts à partir du code-barres.',
+                'constraints' => [new Length(['max' => 160])],
             ]);
     }
 

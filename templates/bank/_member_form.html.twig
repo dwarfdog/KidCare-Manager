@@ -1,0 +1,16 @@
+{# Formulaire d'une personne du foyer (creation si member est null). #}
+<form method="post" action="{{ path('app_bank_household_member_save') }}" class="grid grid-cols-[minmax(0,1fr)_4rem] gap-3">
+    <input type="hidden" name="_token" value="{{ csrf_token('bank_household_member') }}">
+    {% if member %}<input type="hidden" name="member" value="{{ member.publicId }}">{% endif %}
+    <label class="text-xs font-medium text-slate-600">Prénom
+        <input type="text" name="name" required maxlength="80" value="{{ member ? member.name : '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+    </label>
+    <label class="text-xs font-medium text-slate-600">Couleur
+        <input type="color" name="color" value="{{ member ? member.color : '#0f766e' }}" class="mt-1 h-[34px] w-full rounded-md border border-slate-300 p-0.5">
+    </label>
+    <label class="col-span-2 text-xs font-medium text-slate-600">Part attendue des charges communes, en % (vide : parts égales)
+        <input type="text" inputmode="decimal" name="share" value="{{ member and member.sharePercent is not null ? member.sharePercent|number_format(2, ',', '') : '' }}" placeholder="50" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+    </label>
+    <label class="col-span-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" name="cared_child" value="1" {{ member and member.caredChild ? 'checked' : '' }} class="mt-0.5 rounded border-slate-300"><span><span class="font-medium">Enfant gardé.</span> Cette personne peut être désignée sur une garde, dans la partie Nounou.</span></label>
+    <div class="col-span-2"><button class="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-semibold text-white">{{ member ? 'Enregistrer' : 'Ajouter' }}</button></div>
+</form>

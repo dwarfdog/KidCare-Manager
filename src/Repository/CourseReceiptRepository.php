@@ -2,7 +2,6 @@
 
 namespace App\Repository;
 
-use App\Entity\BankTransaction;
 use App\Entity\CourseReceipt;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -66,22 +65,95 @@ class CourseReceiptRepository extends ServiceEntityRepository
             ->andWhere('r.purchaseDate BETWEEN :from AND :to')
             ->setParameter('user', $user)
             ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
-            ->setParameter('from', $from)
-            ->setParameter('to', $to)
+            // La colonne est une date sans heure: on compare des dates, sinon le premier jour serait exclu.
+            ->setParameter('from', $from->format('Y-m-d'))
+            ->setParameter('to', $to->format('Y-m-d'))
             ->orderBy('r.purchaseDate', 'DESC')
             ->getQuery()
             ->getResult();
     }
 
-    public function findOneForBankTransaction(User $user, BankTransaction $transaction): ?CourseReceipt
+    /**
+     * Tickets qui ressemblent a celui-ci: meme total, date a trois jours pres (la facture d'une commande
+     * Drive est datee du jour de la commande, le ticket du jour du retrait) et, quand elle est connue des
+     * deux cotes, meme enseigne. Sans doute le meme achat importe deux fois (ticket papier et numerique).
+     *
+     * @param bool $confirmedOnly ne regarder que les tickets deja confirmes
+     * @return CourseReceipt[]
+     */
+    public function findPossibleDuplicates(User $user, CourseReceipt $receipt, bool $confirmedOnly = false): array
     {
-        return $this->createQueryBuilder('r')
+        $date = $receipt->getPurchaseDate();
+        if ($date === null || $receipt->getTotalAmount() <= 0) {
+            return [];
+        }
+        $day = \DateTimeImmutable::createFromInterface($date);
+        $builder = $this->createQueryBuilder('r')
             ->andWhere('r.user = :user')
-            ->andWhere('r.bankTransaction = :transaction')
+            ->andWhere('r.archivedAt IS NULL')
+            ->andWhere('r.status IN (:statuses)')
+            ->andWhere('r.purchaseDate BETWEEN :from AND :to')
+            ->andWhere('r.totalAmount = :total')
             ->setParameter('user', $user)
-            ->setParameter('transaction', $transaction)
-            ->getQuery()
-            ->getOneOrNullResult();
+            ->setParameter('statuses', $confirmedOnly ? [CourseReceipt::STATUS_CONFIRMED] : [CourseReceipt::STATUS_CONFIRMED, CourseReceipt::STATUS_PENDING_REVIEW])
+            ->setParameter('from', $day->modify('-3 days')->format('Y-m-d'))
+            ->setParameter('to', $day->modify('+3 days')->format('Y-m-d'))
+            ->setParameter('total', number_format($receipt->getTotalAmount(), 2, '.', ''))
+            ->orderBy('r.purchaseDate', 'DESC');
+        $chain = self::chainOf($receipt);
+
+        return array_values(array_filter(
+            $builder->getQuery()->getResult(),
+            static function (CourseReceipt $other) use ($receipt, $chain): bool {
+                $otherChain = self::chainOf($other);
+
+                // "Auchan" et "Auchan Drive" designent la meme enseigne selon qui a lu le ticket.
+                return $other !== $receipt && ($chain === '' || $otherChain === '' || str_contains($chain, $otherChain) || str_contains($otherChain, $chain));
+            },
+        ));
+    }
+
+    /**
+     * Tickets a relire qui peuvent avoir ete regles avec celui-ci en une seule operation: meme enseigne,
+     * un jour d'ecart au plus (deux commandes retirees ensemble, datees du jour de la commande).
+     *
+     * @return CourseReceipt[]
+     */
+    public function findSharingPartners(User $user, CourseReceipt $receipt, ?\DateTimeInterface $date = null): array
+    {
+        $date ??= $receipt->getPurchaseDate();
+        $chain = self::chainOf($receipt);
+        if ($date === null || $chain === '') {
+            return [];
+        }
+        $day = \DateTimeImmutable::createFromInterface($date);
+        $builder = $this->createQueryBuilder('r')
+            ->andWhere('r.user = :user')
+            ->andWhere('r.archivedAt IS NULL')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.purchaseDate BETWEEN :from AND :to')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_PENDING_REVIEW)
+            ->setParameter('from', $day->modify('-1 day')->format('Y-m-d'))
+            ->setParameter('to', $day->modify('+1 day')->format('Y-m-d'))
+            ->orderBy('r.id', 'ASC');
+
+        return array_values(array_filter(
+            $builder->getQuery()->getResult(),
+            static function (CourseReceipt $other) use ($receipt, $chain): bool {
+                $otherChain = self::chainOf($other);
+
+                return $other !== $receipt && $otherChain !== '' && (str_contains($chain, $otherChain) || str_contains($otherChain, $chain));
+            },
+        ));
+    }
+
+    /** Enseigne d'un ticket, sans accent ni majuscule ni espace ("Auchan Drive" et "AUCHANDRIVE" se valent). */
+    private static function chainOf(CourseReceipt $receipt): string
+    {
+        $chain = (string) ($receipt->getStore()?->getChain() ?? $receipt->getStoreChainGuess());
+
+        return preg_replace('/[^a-z0-9]/', '', strtolower(iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $chain) ?: $chain)) ?? '';
     }
 
     /** @return CourseReceipt[] */

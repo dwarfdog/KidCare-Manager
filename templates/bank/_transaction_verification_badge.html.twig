@@ -1,24 +1,38 @@
-{# Badge cliquable: bascule le statut Verifiee/Non verifiee apres confirmation. #}
-<form method="post" action="{{ path('app_bank_transaction_verification', {publicId: transaction.publicId}) }}" class="inline-flex"
-      data-controller="confirm"
-      data-action="submit->confirm#submit"
-      data-confirm-title-value="{{ transaction.verified ? 'Marquer cette operation comme non verifiee ?' : 'Verifier cette operation ?' }}"
-      data-confirm-confirm-text-value="{{ transaction.verified ? 'Retirer la verification' : 'Verifier' }}">
-    <input type="hidden" name="_token" value="{{ csrf_token('bank_transaction_verify_' ~ transaction.publicId) }}">
-    <input type="hidden" name="verified" value="{{ transaction.verified ? '0' : '1' }}">
-    {% if return_context|default(null) == 'account' %}
-        <input type="hidden" name="return_context" value="account">
-        {% for name, value in return_params|default([]) %}
-            <input type="hidden" name="return[{{ name }}]" value="{{ value }}">
-        {% endfor %}
-    {% endif %}
-    {% if transaction.verified %}
-        <button type="submit" class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 hover:bg-emerald-100" aria-label="Verifiee" data-tippy-content="Verifiee le {{ transaction.verifiedAt|date('d/m/Y H:i') }} — cliquer pour retirer la verification">
-            <i class="fa-regular fa-square-check text-xs"></i>
+{# Etat de verification d'une operation realisee.
+   - Non verifiee: un clic la verifie sans fenetre ni rechargement; un message propose d'annuler pendant quelques secondes.
+   - Verifiee: retirer la verification demande une confirmation, car cela rouvre l'operation a la modification.
+   return_context: 'account' (défaut), 'dashboard', 'transactions' ou 'edit'; return_params: filtres à conserver. #}
+{% set verify_url = path('app_bank_transaction_verification', {publicId: transaction.publicId}) %}
+{% set verify_token = csrf_token('bank_transaction_verify_' ~ transaction.publicId) %}
+{% if transaction.verified %}
+    <form method="post" action="{{ verify_url }}" class="inline-flex"
+          data-controller="confirm"
+          data-action="submit->confirm#submit"
+          data-confirm-title-value="Retirer la vérification de cette opération ?"
+          data-confirm-text-value="Son compte, sa date et son montant pourront de nouveau être modifiés."
+          data-confirm-confirm-text-value="Retirer la vérification">
+        <input type="hidden" name="_token" value="{{ verify_token }}">
+        <input type="hidden" name="verified" value="0">
+        {% if return_context|default(null) %}
+            <input type="hidden" name="return_context" value="{{ return_context }}">
+            {% for name, value in return_params|default({}) %}<input type="hidden" name="return[{{ name }}]" value="{{ value }}">{% endfor %}
+        {% endif %}
+        <button type="submit" class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20 hover:bg-emerald-100" aria-label="Vérifiée" data-tippy-content="Vérifiée le {{ transaction.verifiedAt|date('d/m/Y à H:i') }}. Cliquer pour retirer la vérification.">
+            <i class="fa-solid fa-lock text-[10px]"></i>
         </button>
-    {% else %}
-        <button type="submit" class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-100" aria-label="Non verifiee" data-tippy-content="Non verifiee — cliquer pour verifier cette operation">
+    </form>
+{% else %}
+    <form method="post" action="{{ verify_url }}" class="inline-flex"
+          data-controller="bank-verify"
+          data-action="submit->bank-verify#verify">
+        <input type="hidden" name="_token" value="{{ verify_token }}">
+        <input type="hidden" name="verified" value="1">
+        {% if return_context|default(null) %}
+            <input type="hidden" name="return_context" value="{{ return_context }}">
+            {% for name, value in return_params|default({}) %}<input type="hidden" name="return[{{ name }}]" value="{{ value }}">{% endfor %}
+        {% endif %}
+        <button type="submit" data-bank-verify-target="button" class="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20 hover:bg-amber-100" aria-label="Non vérifiée : cliquer pour vérifier" data-tippy-content="À vérifier. Un clic la marque vérifiée.">
             <i class="fa-regular fa-square text-xs"></i>
         </button>
-    {% endif %}
-</form>
+    </form>
+{% endif %}

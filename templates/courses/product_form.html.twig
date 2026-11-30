@@ -4,16 +4,53 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="mx-auto max-w-xl">
+<div class="mx-auto max-w-xl space-y-5">
     <div class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
         <h1 class="mb-6 text-lg font-semibold">{{ title }}</h1>
         {{ form_start(form) }}
             {{ form_widget(form) }}
             <div class="mt-4 flex flex-wrap gap-3">
-                <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700">Enregistrer</button>
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800">Enregistrer</button>
                 <a href="{{ path('app_courses_products') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</a>
             </div>
         {{ form_end(form) }}
     </div>
+
+    {% if product is defined and product and others is defined and others|length %}
+        <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm shadow-sm">
+            <h2 class="text-base font-semibold">Fusionner avec un autre produit</h2>
+            <p class="mt-1 text-slate-500">Quand le même article existe deux fois (un libellé par enseigne), fusionnez-les pour comparer ses prix entre magasins. Les achats, les libellés de ticket et les offres de ce produit passent au produit gardé ; celui-ci est archivé. Rien ne change dans la Banque.</p>
+            <form method="post" action="{{ path('app_courses_product_merge', {publicId: product.publicId}) }}" class="mt-4 flex flex-wrap items-end gap-3" data-controller="confirm" data-confirm-title-value="Fusionner ces deux produits ?" data-confirm-text-value="Ce produit sera archivé et ses achats repris par le produit choisi. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner" data-action="confirm#submit">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_product_merge_' ~ product.publicId) }}">
+                <label class="text-xs text-slate-500">Produit à garder
+                    <select name="target" required class="mt-1 block w-72 rounded-md border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">Choisir</option>
+                        {% for other in others %}
+                            <option value="{{ other.publicId }}">{{ productManager.name(other) }}{% if other.category %} — {{ other.category.name }}{% endif %}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <button class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-code-merge"></i> Fusionner dans ce produit</button>
+            </form>
+        </div>
+    {% endif %}
+
+    {% if product is defined and product %}
+        <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm shadow-sm">
+            <h2 class="text-base font-semibold">Compléter depuis Open Food Facts</h2>
+            <p class="mt-1 text-slate-500">Base ouverte tenue par des contributeurs. Rien n'est envoyé sans un clic ici ; ce qui part alors : le code-barres, ou les mots de la recherche.</p>
+            <div class="mt-4 flex flex-wrap gap-3">
+                <a href="{{ path('app_courses_product_barcode', {publicId: product.publicId}) }}" class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-barcode"></i> Retrouver le code-barres par le nom</a>
+                {% if product.barcode %}
+                    <form method="post" action="{{ path('app_courses_product_enrich', {publicId: product.publicId}) }}">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_product_external_' ~ product.publicId) }}">
+                        <button class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-language"></i> Lire le nom allemand et la contenance</button>
+                    </form>
+                {% endif %}
+            </div>
+            {% if not product.barcode %}<p class="mt-2 text-xs text-slate-500">Le nom allemand, la contenance et les prix publics se lisent à partir du code-barres : renseignez-le d'abord.</p>{% endif %}
+            {% if product.offCheckedAt %}<p class="mt-2 text-xs text-slate-500">Dernière lecture d'Open Food Facts : le {{ product.offCheckedAt|date('d/m/Y') }}.</p>{% endif %}
+        </div>
+    {% endif %}
 </div>
 {% endblock %}

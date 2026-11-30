@@ -11,11 +11,8 @@ final class BankAccountManager
 {
     public const TYPES = [
         BankAccount::TYPE_CURRENT => 'Compte courant',
-        BankAccount::TYPE_SAVINGS => 'Livret / epargne',
-        BankAccount::TYPE_DEFERRED_CARD => 'Carte differee',
-        BankAccount::TYPE_CREDIT => 'Credit',
-        BankAccount::TYPE_LOAN => 'Pret',
-        BankAccount::TYPE_CASH => 'Especes',
+        BankAccount::TYPE_SAVINGS => 'Livret / épargne',
+        BankAccount::TYPE_LOAN => 'Prêt',
     ];
 
     public function __construct(
@@ -23,56 +20,62 @@ final class BankAccountManager
         private readonly BankTransactionRepository $transactionRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly BankLoanStatementBook $statementBook,
     ) {
     }
 
+    /**
+     * Cree ou modifie un compte. Pour un pret, l'echeancier doit ensuite etre resynchronise
+     * (BankLoanScheduleGenerator::synchronizeLoan) une fois le compte enregistre.
+     */
     public function save(User $user, BankAccount $account, array $data): BankAccount
     {
         $isNew = $account->getId() === null;
+        $type = (string) ($data['type'] ?? BankAccount::TYPE_CURRENT);
+        if (!isset(self::TYPES[$type])) {
+            throw new \InvalidArgumentException('Type de compte inconnu.');
+        }
+
         $account
             ->setUser($user)
-            ->setEncryptedName($this->encryption->encrypt((string) ($data['name'] ?? '')) ?? '')
-            ->setEncryptedIban($this->encryption->encrypt($this->nullableString($data['iban'] ?? null)))
-            ->setType((string) ($data['type'] ?? BankAccount::TYPE_CURRENT))
-            ->setInitialBalance((float) ($data['initialBalance'] ?? 0))
-            ->setInitialBalanceDate($data['initialBalanceDate'] instanceof \DateTimeInterface ? $data['initialBalanceDate'] : new \DateTime('today'))
-            ->setLoanInitialCapital($data['loanInitialCapital'] ?? null)
-            ->setLoanRemainingCapital($data['loanRemainingCapital'] ?? null)
-            ->setLoanAnnualRate($data['loanAnnualRate'] ?? null)
-            ->setLoanEndDate($data['loanEndDate'] instanceof \DateTimeInterface ? $data['loanEndDate'] : null)
-            ->setLoanMonthlyPayment($data['loanMonthlyPayment'] ?? null)
-            ->setLoanPaymentDay($data['loanPaymentDay'] ?? null)
-            ->setLoanDebitAccount($data['loanDebitAccount'] ?? null)
-            ->setLoanCategory($data['loanCategory'] ?? null);
+            ->setEncryptedName($this->encryption->encrypt(trim((string) ($data['name'] ?? ''))) ?? '')
+            ->setType($type)
+            ->setOwnerMember($data['ownerMember'] ?? null);
 
-        if (!$account->isLoan()) {
+        if ($account->isLoan()) {
+            $this->applyLoanData($account, $data, $isNew);
+        } else {
             $account
+                ->setEncryptedIban($this->encryption->encrypt($this->nullableString($data['iban'] ?? null)))
+                ->setInitialBalance((float) ($data['initialBalance'] ?? 0))
+                ->setInitialBalanceDate($data['initialBalanceDate'] instanceof \DateTimeInterface ? $data['initialBalanceDate'] : new \DateTime('today'))
+                ->setDefaultMember($data['defaultMember'] ?? null)
+                ->setLowBalanceThreshold(isset($data['lowBalanceThreshold']) && $data['lowBalanceThreshold'] !== '' ? (float) $data['lowBalanceThreshold'] : null)
+                ->setLoanInsuranceMonthly(null)
                 ->setLoanInitialCapital(null)
-                ->setLoanRemainingCapital(null)
+                ->setLoanReferenceCapital(null)
+                ->setLoanReferenceDate(null)
                 ->setLoanAnnualRate(null)
                 ->setLoanEndDate(null)
                 ->setLoanMonthlyPayment(null)
                 ->setLoanPaymentDay(null)
                 ->setLoanDebitAccount(null)
                 ->setLoanCategory(null);
+        }
 
-            // Le compte n'est plus un pret: les echeances deja planifiees n'ont plus lieu d'etre.
-            if (!$isNew) {
-                foreach ($this->transactionRepository->findPlannedForLoan($account, new \DateTimeImmutable('+30 years')) as $echeance) {
-                    $echeance->archive();
+        // La categorie des echeances s'applique a toutes les echeances existantes du pret
+        // (prevues et realisees), pour des statistiques coherentes.
+        if (!$isNew && $account->isLoan()) {
+            foreach ($this->transactionRepository->findAllForLoan($account) as $installment) {
+                if ($installment->getCategory() !== $account->getLoanCategory()) {
+                    $installment->setCategory($account->getLoanCategory());
                 }
             }
         }
 
-        // La categorie des echeances s'applique retroactivement a toutes les echeances
-        // existantes du pret (prevues et realisees), pour des statistiques coherentes.
-        if (!$isNew && $account->isLoan()) {
-            foreach ($this->transactionRepository->findAllForLoan($account) as $echeance) {
-                $echeance->setCategory($account->getLoanCategory());
-            }
-        }
-
         $this->entityManager->persist($account);
+        // Le constat de capital d'un pret entre dans son historique (courbe reelle, estimation du taux).
+        $this->statementBook->recordReference($user, $account);
         $this->auditLogger->record($user, $isNew ? 'bank.account.create' : 'bank.account.update', 'bank_account', $account->getPublicId(), [
             'type' => $account->getType(),
         ]);
@@ -80,17 +83,10 @@ final class BankAccountManager
         return $account;
     }
 
+    /** Archive un compte qui n'est pas un pret. Les prets passent par BankLoanManager::close(). */
     public function archive(User $user, BankAccount $account): void
     {
         $account->archive();
-
-        // Un pret archive ne doit plus generer/peser: on retire ses echeances prevues (portees par le compte a debiter).
-        if ($account->isLoan()) {
-            foreach ($this->transactionRepository->findPlannedForLoan($account, new \DateTimeImmutable('+30 years')) as $echeance) {
-                $echeance->archive();
-            }
-        }
-
         $this->auditLogger->record($user, 'bank.account.archive', 'bank_account', $account->getPublicId());
     }
 
@@ -99,8 +95,16 @@ final class BankAccountManager
         return self::TYPES[$account->getType()] ?? $account->getType();
     }
 
+    /**
+     * Solde du jour d'un compte: solde initial plus operations realisees jusqu'a aujourd'hui.
+     * Un pret ne porte aucune operation: son etat se lit dans BankLoanCalculator.
+     */
     public function balance(BankAccount $account): float
     {
+        if ($account->isLoan()) {
+            return 0.0;
+        }
+
         return round($account->getInitialBalance() + $this->transactionRepository->sumRealForAccount($account), 2);
     }
 
@@ -111,6 +115,16 @@ final class BankAccountManager
         }
 
         return round($this->balance($account) + $this->plannedNetUntil($account, $referenceDate), 2);
+    }
+
+    /**
+     * Ce qui est encore prevu sur le compte de demain a la date donnee, sorties et entrees separees.
+     *
+     * @return array{out: float, in: float} montants positifs
+     */
+    public function plannedFlowsUntil(BankAccount $account, \DateTimeInterface $referenceDate): array
+    {
+        return $this->transactionRepository->sumPlannedFlowsForAccountUntil($account, new \DateTimeImmutable('tomorrow'), $referenceDate);
     }
 
     public function plannedNetUntil(BankAccount $account, \DateTimeInterface $referenceDate): float
@@ -135,6 +149,52 @@ final class BankAccountManager
     public function displayIban(BankAccount $account): string
     {
         return $this->encryption->decrypt($account->getEncryptedIban());
+    }
+
+    /** @param array<string, mixed> $data */
+    private function applyLoanData(BankAccount $account, array $data, bool $isNew): void
+    {
+        $previousCapital = $account->getLoanReferenceCapital();
+        $previousDate = $account->getLoanReferenceDate();
+
+        $initialCapital = $data['loanInitialCapital'] ?? null;
+        $referenceCapital = $data['loanReferenceCapital'] ?? null;
+        if (($referenceCapital === null || $referenceCapital === '') && $isNew) {
+            // Pret tout juste contracte: le capital restant est le montant emprunte.
+            $referenceCapital = $initialCapital;
+        }
+        $referenceDate = ($data['loanReferenceDate'] ?? null) instanceof \DateTimeInterface
+            ? \DateTimeImmutable::createFromInterface($data['loanReferenceDate'])->setTime(0, 0)
+            : null;
+
+        $account
+            ->setEncryptedIban(null)
+            ->setInitialBalance(0)
+            ->setLoanInitialCapital($initialCapital)
+            ->setLoanReferenceCapital($referenceCapital)
+            ->setLoanAnnualRate($data['loanAnnualRate'] ?? null)
+            ->setLoanEndDate(($data['loanEndDate'] ?? null) instanceof \DateTimeInterface ? $data['loanEndDate'] : null)
+            ->setLoanMonthlyPayment($data['loanMonthlyPayment'] ?? null)
+            ->setLoanPaymentDay($data['loanPaymentDay'] ?? null)
+            ->setLoanDebitAccount($data['loanDebitAccount'] ?? null)
+            ->setLoanCategory($data['loanCategory'] ?? null)
+            ->setLoanInsuranceMonthly(isset($data['loanInsuranceMonthly']) && $data['loanInsuranceMonthly'] !== '' ? (float) $data['loanInsuranceMonthly'] : null)
+            ->setDefaultMember(null)
+            ->setLowBalanceThreshold(null);
+
+        $capitalChanged = $previousCapital === null
+            || $account->getLoanReferenceCapital() === null
+            || abs($previousCapital - $account->getLoanReferenceCapital()) > 0.005;
+        $dateChanged = $referenceDate !== null && ($previousDate === null || $referenceDate->format('Y-m-d') !== $previousDate->format('Y-m-d'));
+
+        if ($account->getLoanReferenceCapital() === null) {
+            $account->setLoanReferenceDate(null);
+        } elseif ($dateChanged) {
+            $account->setLoanReferenceDate($referenceDate);
+        } elseif ($capitalChanged || $previousDate === null) {
+            // Un nouveau montant sans nouvelle date est un constat fait aujourd'hui.
+            $account->setLoanReferenceDate(new \DateTimeImmutable('today'));
+        }
     }
 
     private function nullableString(mixed $value): ?string

@@ -29,11 +29,11 @@ final class CourseImportProfileType extends AbstractType
                 'help' => 'Laisser vide pour une detection automatique (; , ou tabulation).',
             ])
             ->add('mappingLabel', TextType::class, [
-                'label' => 'Colonne : libelle du produit',
-                'constraints' => [new NotBlank(['message' => 'La colonne libelle est obligatoire.'])],
+                'label' => 'Colonne : libellé du produit',
+                'constraints' => [new NotBlank(['message' => 'La colonne libellé est obligatoire.'])],
             ])
             ->add('mappingQuantity', TextType::class, [
-                'label' => 'Colonne : quantite',
+                'label' => 'Colonne : quantité',
                 'required' => false,
             ])
             ->add('mappingUnit', TextType::class, [

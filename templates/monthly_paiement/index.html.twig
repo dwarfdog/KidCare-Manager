@@ -1,0 +1,92 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Paiements{% endblock %}
+
+{% block body %}
+{{ include('care/_tabs.html.twig') }}
+
+<div class="space-y-5">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+            <h1 class="text-2xl font-semibold">Paiements</h1>
+            <p class="text-sm text-slate-500">Un paiement par nounou et par mois, calculé à partir des gardes réalisées. Le plus récent en premier.</p>
+        </div>
+        <form method="get" class="flex flex-wrap items-end gap-2 text-sm">
+            {% if nannyChoices|length > 1 %}
+                <label class="font-medium text-slate-700">Nounou
+                    <select name="nanny" onchange="this.form.submit()" class="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5">
+                        <option value="">Toutes</option>
+                        {% for key, name in nannyChoices %}
+                            <option value="{{ key }}" {{ key == nannyKey ? 'selected' : '' }}>{{ name }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            {% endif %}
+            <label class="font-medium text-slate-700">État
+                <select name="status" onchange="this.form.submit()" class="mt-1 block rounded-md border border-slate-300 bg-white px-2 py-1.5">
+                    <option value="">Tous</option>
+                    <option value="pending" {{ status == 'pending' ? 'selected' : '' }}>En attente</option>
+                    <option value="paid" {{ status == 'paid' ? 'selected' : '' }}>Payés</option>
+                </select>
+            </label>
+            <noscript><button class="rounded-md border border-slate-300 px-3 py-1.5 font-medium">Afficher</button></noscript>
+        </form>
+    </div>
+
+    <div class="rounded-lg border p-4 {{ pending.count > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white' }}">
+        {% if pending.count > 0 %}
+            <p class="text-sm font-semibold text-amber-800"><i class="fa-solid fa-hourglass-half mr-1"></i>{{ pending.count }} mois terminé{{ pending.count > 1 ? 's' : '' }} à solder : <span class="tabular-nums">{{ pending.amount|number_format(2, ',', ' ') }} {{ currency }}</span> restent à verser</p>
+            <p class="mt-1 text-xs text-slate-600">Le mois en cours n'est pas compté : il n'est dû qu'une fois terminé.</p>
+        {% else %}
+            <p class="text-sm text-slate-600"><i class="fa-regular fa-circle-check mr-1 text-emerald-600"></i>Tous les mois terminés sont soldés.</p>
+        {% endif %}
+        {% if waiting|abs >= 0.005 %}
+            <p class="mt-2 text-sm text-slate-700"><i class="fa-solid fa-right-left mr-1 text-slate-500"></i>Reliquat en attente : <span class="font-semibold tabular-nums">{{ waiting > 0 ? '+' : '−' }}{{ waiting|abs|number_format(2, ',', ' ') }} {{ currency }}</span>. Il sera {{ waiting > 0 ? 'ajouté au' : 'déduit du' }} prochain mois, dès qu'une garde y sera réalisée.</p>
+        {% endif %}
+    </div>
+
+    {% for year in years %}
+        <section class="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-5 py-3">
+                <h2 class="text-lg font-semibold">{{ year.year }}</h2>
+                <p class="text-sm text-slate-600"><span class="tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</span> · {{ year.meals }} repas · gardes <span class="font-semibold tabular-nums text-slate-900">{{ year.amount|number_format(2, ',', ' ') }} {{ currency }}</span> · versé <span class="tabular-nums">{{ year.paid|number_format(2, ',', ' ') }} {{ currency }}</span></p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr>
+                            <th class="px-5 py-2">Mois</th>
+                            <th class="px-3 py-2">Nounou</th>
+                            <th class="px-3 py-2 text-right">Heures</th>
+                            <th class="px-3 py-2 text-right">Repas</th>
+                            <th class="px-3 py-2 text-right">Dû</th>
+                            <th class="px-3 py-2 text-right">Versé</th>
+                            <th class="px-3 py-2">État</th>
+                            <th class="px-5 py-2" aria-label="Ouvrir le paiement"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in year.rows %}
+                            {% set payment = row.payment %}
+                            <tr class="hover:bg-slate-50">
+                                <td class="whitespace-nowrap px-5 py-3 font-medium capitalize"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="hover:text-teal-700">{{ payment.month|month_label }}</a>{% if row.in_progress %} <span class="text-xs font-normal normal-case text-slate-500">(en cours)</span>{% endif %}</td>
+                                <td class="px-3 py-3">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} <span class="text-xs text-slate-500">(détachée)</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalMeals }}</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.paidAmount|number_format(2, ',', ' ') }} {{ currency }}</td>
+                                <td class="whitespace-nowrap px-3 py-3">{% include '_payment_status_badge.html.twig' with {payment: payment} only %}{% if payment.paidAt %} <span class="text-xs text-slate-500">le {{ payment.paidAt|date('d/m/Y') }}</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-5 py-3 text-right"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="font-medium text-teal-700 hover:text-teal-900">{{ payment.isPaid ? 'Détail' : 'Verser' }} →</a></td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% else %}
+        <div class="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            {% if status or nannyKey %}Aucun paiement pour ces filtres.{% else %}Aucun paiement pour l'instant : il s'en crée un dès qu'une garde est réalisée dans un mois.{% endif %}
+        </div>
+    {% endfor %}
+</div>
+{% endblock %}

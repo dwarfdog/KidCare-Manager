@@ -1,1 +1,85 @@
-{% extends 'base.html.twig' %}{% import 'components/_icon_action.html.twig' as icons %}{% block title %}Patrimoine net{% endblock %}{% block body %}{% include 'bank/_tabs.html.twig' %}<div class="space-y-5"><div><h1 class="text-2xl font-semibold">Patrimoine net</h1><p class="text-sm text-slate-500">Comptes et prêts bancaires complétés par vos actifs et dettes manuels.</p></div><div class="grid grid-cols-2 gap-3 lg:grid-cols-5">{% for label,value in {'Comptes':snapshot.accountAssets,'Actifs manuels':snapshot.manualAssets,'Prêts/découverts':-snapshot.bankDebts,'Dettes manuelles':-snapshot.manualDebts,'Patrimoine net':snapshot.net} %}<div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-xs text-slate-500">{{label}}</p><p class="mt-1 text-lg font-semibold {{value<0?'text-rose-700':'text-slate-900'}}">{{value|number_format(2,',',' ')}} €</p></div>{% endfor %}</div><form method="post" class="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-5"><input type="hidden" name="_token" value="{{csrf_token('bank_asset_save')}}"><label class="text-sm font-medium">Nom<input name="name" required class="mt-1 w-full rounded border border-slate-300 px-3 py-2"></label><label class="text-sm font-medium">Type<select name="type" class="mt-1 w-full rounded border border-slate-300 px-3 py-2"><option value="asset">Actif</option><option value="debt">Dette</option></select></label><label class="text-sm font-medium">Valeur<input type="number" step="0.01" min="0" name="value" required class="mt-1 w-full rounded border border-slate-300 px-3 py-2"></label><label class="text-sm font-medium">Date<input type="date" name="date" value="{{'now'|date('Y-m-d')}}" class="mt-1 w-full rounded border border-slate-300 px-3 py-2"></label><button class="self-end rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Ajouter</button></form><section class="rounded-lg border border-slate-200 bg-white"><div class="divide-y divide-slate-100">{% for a in assets %}<div class="flex items-center justify-between px-5 py-3"><div><p class="font-medium">{{a.name}}</p><p class="text-sm text-slate-500">{{a.type=='debt'?'Dette':'Actif'}} · {{a.currentValue|number_format(2,',',' ')}} €</p></div><form method="post" action="{{path('app_bank_asset_archive',{publicId:a.publicId})}}"><input type="hidden" name="_token" value="{{csrf_token('bank_asset_archive_'~a.publicId)}}">{{ icons.button('box-archive', 'Archiver ' ~ a.name, 'danger') }}</form></div>{% else %}<p class="p-5 text-sm text-slate-500">Aucun élément manuel.</p>{% endfor %}</div></section><section class="rounded-lg border border-slate-200 bg-white p-5"><h2 class="font-semibold">Évolution des valeurs manuelles</h2>{% if history.values|length > 0 %}<div class="mt-4 h-72" data-controller="bank-chart" data-bank-chart-type-value="line" data-bank-chart-labels-value="{{history.labels|json_encode|e('html_attr')}}" data-bank-chart-values-value="{{history.values|json_encode|e('html_attr')}}"><canvas data-bank-chart-target="canvas"></canvas></div>{% else %}<p class="mt-4 text-sm text-slate-500">Ajoute un element manuel pour voir son evolution ici.</p>{% endif %}</section></div>{% endblock %}
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Patrimoine{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+<div class="space-y-5">
+    <div>
+        <h1 class="text-xl font-semibold">Patrimoine net</h1>
+        <p class="text-sm text-slate-500">Ce que tu possèdes moins ce que tu dois : comptes et biens, moins prêts et dettes.</p>
+    </div>
+
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {{ ui.stat('Comptes', ui.eur(snapshot.accountAssets), 'soldes positifs') }}
+        {{ ui.stat('Biens saisis', ui.eur(snapshot.manualAssets), 'dernière estimation') }}
+        {{ ui.stat('Prêts et découverts', ui.eur(-snapshot.bankDebts), 'dont ' ~ ui.eur(snapshot.loanDebts) ~ ' de prêts en cours', 'text-rose-700') }}
+        {{ ui.stat('Autres dettes', ui.eur(-snapshot.manualDebts), 'saisies ici', snapshot.manualDebts > 0 ? 'text-rose-700' : '') }}
+        <div class="col-span-2 rounded-lg border-2 border-teal-200 bg-teal-50/60 p-4 lg:col-span-1">
+            <p class="text-sm font-medium text-teal-800">Patrimoine net</p>
+            <p class="mt-2 text-2xl font-semibold tabular-nums {{ snapshot.net < 0 ? 'text-rose-700' : 'text-teal-900' }}">{{ ui.eur(snapshot.net) }}</p>
+        </div>
+    </div>
+
+    {% if history.labels|length > 1 %}
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-lg font-semibold">Évolution</h2>
+            <p class="text-xs text-slate-500">Patrimoine net en fin de mois. Un bien garde sa dernière estimation tant qu'aucune nouvelle n'est saisie ; le capital passé des prêts est reconstitué à partir des échéances réalisées, sans les intérêts.</p>
+            <div class="mt-3 h-64" data-controller="bank-graph" data-bank-graph-config-value="{{ {type: 'line', area: true, labels: history.labels|map(label => label|slice(5, 2) ~ '/' ~ label|slice(2, 2)), datasets: [{label: 'Patrimoine net', data: history.values, color: '#257de0'}]}|json_encode|e('html_attr') }}">
+                <canvas data-bank-graph-target="canvas" role="img" aria-label="Évolution du patrimoine net en fin de mois"></canvas>
+            </div>
+        </section>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <section class="rounded-lg border border-slate-200 bg-white lg:col-span-2">
+            <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-lg font-semibold">Biens et dettes saisis</h2><p class="text-xs text-slate-500">Ce qui n'est pas un compte : logement, véhicule, placement, prêt familial…</p></div>
+            <div class="divide-y divide-slate-100">
+                {% for asset in assets %}
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm" x-data="{ editing: false }">
+                        <div>
+                            <p class="font-medium">{{ asset.name }}</p>
+                            <p class="text-xs text-slate-500">{{ asset.type == 'debt' ? 'Dette' : 'Bien' }}</p>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-semibold tabular-nums {{ asset.type == 'debt' ? 'text-rose-700' : '' }}">{{ ui.eur(asset.signedValue) }}</span>
+                            <button type="button" @click="editing = !editing" class="rounded-md border border-slate-300 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Nouvelle estimation</button>
+                            <form method="post" action="{{ path('app_bank_asset_archive', {publicId: asset.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Archiver « {{ asset.name }} » ?" data-confirm-text-value="L'élément sort du patrimoine. L'archivage est sans retour." data-confirm-confirm-text-value="Archiver">
+                                <input type="hidden" name="_token" value="{{ csrf_token('bank_asset_archive_' ~ asset.publicId) }}">
+                                {{ icons.button('box-archive', 'Archiver ' ~ asset.name, 'danger') }}
+                            </form>
+                        </div>
+                        <form method="post" x-show="editing" x-cloak class="flex w-full flex-wrap items-end gap-2 rounded-md bg-slate-50 p-3">
+                            <input type="hidden" name="_token" value="{{ csrf_token('bank_asset_save') }}">
+                            <input type="hidden" name="asset" value="{{ asset.publicId }}">
+                            <input type="hidden" name="name" value="{{ asset.name }}">
+                            <input type="hidden" name="type" value="{{ asset.type }}">
+                            <label class="text-xs font-medium text-slate-600">Valeur (€)<input type="number" step="0.01" min="0" name="value" required value="{{ asset.currentValue }}" class="mt-1 block w-36 rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                            <label class="text-xs font-medium text-slate-600">Estimée le<input type="date" name="date" required max="{{ 'now'|date('Y-m-d') }}" value="{{ 'now'|date('Y-m-d') }}" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                            <button class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+                        </form>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-8 text-center text-sm text-slate-500">Rien de saisi pour l'instant.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="self-start rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="mb-4 text-base font-semibold">Ajouter un bien ou une dette</h2>
+            <form method="post" class="space-y-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_asset_save') }}">
+                <label class="block text-sm font-medium text-slate-700">Nom<input name="name" required maxlength="120" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="block text-sm font-medium text-slate-700">Nature
+                    <select name="type" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="asset">Bien (ce que je possède)</option><option value="debt">Dette (ce que je dois)</option></select>
+                </label>
+                <label class="block text-sm font-medium text-slate-700">Valeur (€)<input type="number" step="0.01" min="0" name="value" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="block text-sm font-medium text-slate-700">Estimée le<input type="date" name="date" required max="{{ 'now'|date('Y-m-d') }}" value="{{ 'now'|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+            </form>
+        </section>
+    </div>
+</div>
+{% endblock %}

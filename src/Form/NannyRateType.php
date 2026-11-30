@@ -24,7 +24,7 @@ class NannyRateType extends AbstractType
                 'currency' => $this->settings->currency(),
                 'constraints' => [
                     new NotBlank(['message' => 'Veuillez entrer un taux horaire']),
-                    new PositiveOrZero(['message' => 'Le taux horaire doit etre positif ou nul']),
+                    new PositiveOrZero(['message' => 'Le taux horaire doit être positif ou nul']),
                 ],
             ])
             ->add('mealRate', MoneyType::class, [
@@ -32,7 +32,7 @@ class NannyRateType extends AbstractType
                 'currency' => $this->settings->currency(),
                 'constraints' => [
                     new NotBlank(['message' => 'Veuillez entrer un prix de repas']),
-                    new PositiveOrZero(['message' => 'Le prix repas doit etre positif ou nul']),
+                    new PositiveOrZero(['message' => 'Le prix repas doit être positif ou nul']),
                 ],
             ])
             ->add('effectiveFrom', DateType::class, [

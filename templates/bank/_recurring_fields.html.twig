@@ -1,0 +1,39 @@
+{{ form_start(form, {attr: {'x-data': "{ type: '" ~ form.type.vars.value ~ "', frequency: '" ~ form.frequency.vars.value ~ "' }", 'data-controller': 'bank-category-filter'}}) }}
+    {{ form_errors(form) }}
+    <div class="grid gap-x-5 sm:grid-cols-2">
+        <div class="mb-4">
+            {{ form_label(form.type) }}
+            {{ form_errors(form.type) }}
+            {{ form_widget(form.type, {attr: {'x-model': 'type', 'data-bank-category-filter-target': 'type', 'data-action': 'change->bank-category-filter#refresh'}}) }}
+        </div>
+        <div>{{ form_row(form.amount) }}</div>
+        <div class="sm:col-span-2">{{ form_row(form.label) }}</div>
+        <div>{{ form_row(form.account) }}</div>
+        <div class="mb-4">
+            {{ form_label(form.category) }}
+            {{ form_errors(form.category) }}
+            {{ form_widget(form.category, {attr: {'data-bank-category-filter-target': 'category'}}) }}
+        </div>
+        <div class="mb-4">
+            {{ form_label(form.frequency) }}
+            {{ form_errors(form.frequency) }}
+            {{ form_widget(form.frequency, {attr: {'x-model': 'frequency'}}) }}
+        </div>
+        <div>{{ form_row(form.startDate) }}</div>
+        <div>{{ form_row(form.endDate) }}</div>
+        <div x-show="type === 'expense'" x-cloak>{{ form_row(form.transferAccount) }}</div>
+        <div>{{ form_row(form.member) }}</div>
+    </div>
+    {% if form.catchUp is defined %}
+        <div class="rounded-md border border-slate-200 bg-slate-50 px-4 py-3">{{ form_row(form.catchUp) }}</div>
+    {% endif %}
+    <div x-show="type === 'income'" x-cloak class="mt-4 rounded-md border border-teal-200 bg-teal-50/60 px-4 py-3">
+        <p class="mb-2 text-sm font-semibold text-teal-900">Réglages propres aux revenus</p>
+        {{ form_row(form.isSalaryReference) }}
+        {{ form_row(form.periodAttachment) }}
+    </div>
+    <div class="mt-5 flex flex-wrap gap-3">
+        <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
+        <a href="{{ path('app_bank_recurring') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Annuler</a>
+    </div>
+{{ form_end(form) }}

@@ -1,0 +1,16 @@
+/*
+ * Impression des pages du module Bank (bilan mensuel, fiche d'un pret...): seul le contenu reste,
+ * sans navigation, sans boutons et sans formulaires de filtre.
+ */
+@media print {
+    @page { margin: 14mm; }
+    body { background: #ffffff !important; color: #000000; }
+    body > header, body > footer, #flash-messages, .bank-tabs, .bank-toast, .no-print,
+    [data-controller~="confirm"], button, a.rounded-md, form.no-print { display: none !important; }
+    main { max-width: none !important; padding: 0 !important; }
+    section, details, table, .rounded-lg { break-inside: avoid; box-shadow: none !important; }
+    details:not([open]) > *:not(summary) { display: revert; }
+    canvas { max-width: 100% !important; height: auto !important; }
+    a { color: inherit !important; text-decoration: none !important; }
+    .overflow-x-auto, .overflow-y-auto { overflow: visible !important; max-height: none !important; }
+}

@@ -16,6 +16,15 @@ class CourseReceiptLine
     public const CONFIDENCE_MEDIUM = 'medium';
     public const CONFIDENCE_HIGH = 'high';
 
+    /** Un produit achete. */
+    public const KIND_PRODUCT = 'product';
+    /** Une consigne (payee, ou rendue quand le montant est negatif): hors prix du produit. */
+    public const KIND_DEPOSIT = 'deposit';
+    /** Une remise ou un ecart qui ne se rattache a aucun produit: reparti sur les categories du ticket. */
+    public const KIND_ADJUSTMENT = 'adjustment';
+
+    public const KINDS = [self::KIND_PRODUCT, self::KIND_DEPOSIT, self::KIND_ADJUSTMENT];
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -57,6 +66,17 @@ class CourseReceiptLine
 
     #[ORM\Column(length: 12)]
     private string $confidence = self::CONFIDENCE_LOW;
+
+    #[ORM\Column(length: 12, options: ['default' => self::KIND_PRODUCT])]
+    private string $kind = self::KIND_PRODUCT;
+
+    /** Remise immediate lue pour cette ligne; le montant paye est lineTotal - discountAmount. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 12, scale: 2, options: ['default' => '0.00'])]
+    private string $discountAmount = '0.00';
+
+    /** Code-barres lu sur le ticket (factures de drive, certaines enseignes). */
+    #[ORM\Column(length: 14, nullable: true)]
+    private ?string $barcode = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
@@ -202,5 +222,53 @@ class CourseReceiptLine
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function getKind(): string
+    {
+        return $this->kind;
+    }
+
+    public function setKind(string $kind): static
+    {
+        $this->kind = in_array($kind, self::KINDS, true) ? $kind : self::KIND_PRODUCT;
+
+        return $this;
+    }
+
+    public function isProduct(): bool
+    {
+        return $this->kind === self::KIND_PRODUCT;
+    }
+
+    public function getDiscountAmount(): float
+    {
+        return (float) $this->discountAmount;
+    }
+
+    public function setDiscountAmount(float|string $discountAmount): static
+    {
+        $this->discountAmount = number_format(max(0.0, (float) $discountAmount), 2, '.', '');
+
+        return $this;
+    }
+
+    /** Montant reellement paye pour cette ligne (remise deduite). */
+    public function getPaidAmount(): float
+    {
+        return round($this->getLineTotal() - $this->getDiscountAmount(), 2);
+    }
+
+    public function getBarcode(): ?string
+    {
+        return $this->barcode;
+    }
+
+    public function setBarcode(?string $barcode): static
+    {
+        $barcode = $barcode !== null ? preg_replace('/\D/', '', $barcode) : null;
+        $this->barcode = $barcode !== null && $barcode !== '' ? substr($barcode, 0, 14) : null;
+
+        return $this;
     }
 }

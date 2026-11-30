@@ -7,6 +7,7 @@ export default class extends Controller {
     static values = {
         type: { type: String, default: 'doughnut' },
         unit: { type: String, default: 'eur' },
+        caption: { type: String, default: 'dépenses ce mois' },
         labels: Array,
         values: Array,
         colors: Array,
@@ -29,14 +30,36 @@ export default class extends Controller {
 
     renderLine(Chart) {
         const format = this.formatter();
+        // Courbe et reperes changent de palier sur fond sombre, pour rester lisibles.
+        const ink = (dark) => (dark
+            ? { line: '#2dd4bf', grid: '#263450', tick: '#8e9db3', tooltip: '#020617' }
+            : { line: '#0f766e', grid: '#e2e8f0', tick: '#64748b', tooltip: '#0f172a' });
+        const paint = (dark) => {
+            const colors = ink(dark);
+            const dataset = this.chart.data.datasets[0];
+            dataset.borderColor = colors.line;
+            dataset.backgroundColor = colors.line;
+            this.chart.options.plugins.tooltip.backgroundColor = colors.tooltip;
+            this.chart.options.scales.x.ticks.color = colors.tick;
+            this.chart.options.scales.y.ticks.color = colors.tick;
+            this.chart.options.scales.y.grid.color = colors.grid;
+            this.chart.options.scales.x.border.color = colors.grid;
+        };
+        this.onThemeChange = (event) => {
+            if (this.chart) {
+                paint(event.detail.dark);
+                this.chart.update();
+            }
+        };
+        window.addEventListener('theme:change', this.onThemeChange);
         this.chart = new Chart(this.canvasTarget, {
             type: 'line',
             data: {
                 labels: this.labelsValue,
                 datasets: [{
                     data: this.valuesValue,
-                    borderColor: '#0f766e',
-                    backgroundColor: '#0f766e',
+                    borderWidth: 2,
+                    pointRadius: 4,
                     tension: 0.25,
                 }],
             },
@@ -47,9 +70,14 @@ export default class extends Controller {
                     legend: { display: false },
                     tooltip: { callbacks: { label: (context) => format(context.parsed.y) } },
                 },
-                scales: { y: { ticks: { callback: (value) => format(value) } } },
+                scales: {
+                    x: { grid: { display: false }, ticks: {}, border: {} },
+                    y: { grid: {}, ticks: { callback: (value) => format(value) }, border: { display: false } },
+                },
             },
         });
+        paint(document.documentElement.dataset.theme === 'dark');
+        this.chart.update();
     }
 
     formatter() {
@@ -69,6 +97,7 @@ export default class extends Controller {
             ? this.colorsValue
             : ['#0f766e', '#2563eb', '#ea580c', '#9333ea', '#dc2626', '#64748b', '#16a34a', '#db2777'];
 
+        const caption = this.captionValue;
         const centerTotal = {
             id: 'centerTotal',
             afterDraw(chart) {
@@ -79,11 +108,12 @@ export default class extends Controller {
                 ctx.textAlign = 'center';
                 ctx.textBaseline = 'middle';
                 ctx.font = '600 16px ui-sans-serif, system-ui, sans-serif';
-                ctx.fillStyle = '#0f172a';
+                const dark = document.documentElement.dataset.theme === 'dark';
+                ctx.fillStyle = dark ? '#f1f5f9' : '#0f172a';
                 ctx.fillText(euro.format(total), x, y - 9);
                 ctx.font = '400 11px ui-sans-serif, system-ui, sans-serif';
-                ctx.fillStyle = '#64748b';
-                ctx.fillText('depenses ce mois', x, y + 10);
+                ctx.fillStyle = dark ? '#8e9db3' : '#64748b';
+                ctx.fillText(caption, x, y + 10);
                 ctx.restore();
             },
         };
@@ -95,7 +125,7 @@ export default class extends Controller {
                 datasets: [{
                     data: this.valuesValue,
                     backgroundColor: colors,
-                    borderColor: '#ffffff',
+                    borderColor: document.documentElement.dataset.theme === 'dark' ? '#131c2e' : '#ffffff',
                     borderWidth: 2,
                     hoverOffset: 8,
                 }],
@@ -119,9 +149,20 @@ export default class extends Controller {
             },
             plugins: [centerTotal],
         });
+        // Le contour des parts reprend la couleur de la carte: il suit le changement de theme.
+        this.onThemeChange = (event) => {
+            if (this.chart) {
+                this.chart.data.datasets[0].borderColor = event.detail.dark ? '#131c2e' : '#ffffff';
+                this.chart.update();
+            }
+        };
+        window.addEventListener('theme:change', this.onThemeChange);
     }
 
     disconnect() {
+        if (this.onThemeChange) {
+            window.removeEventListener('theme:change', this.onThemeChange);
+        }
         if (this.chart) {
             this.chart.destroy();
         }

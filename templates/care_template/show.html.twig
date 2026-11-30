@@ -3,44 +3,65 @@
 {% block title %}{{ template.name }}{% endblock %}
 
 {% block body %}
+{{ include('care/_tabs.html.twig') }}
+
 <div class="space-y-4">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <h1 class="text-2xl font-semibold">{{ template.name }}</h1>
-            <p class="text-sm text-slate-500">{{ template.nanny.fullName }}</p>
+            <p class="text-sm text-slate-500"><a href="{{ path('app_care_template_index', {tab: 'semaines'}) }}" class="font-medium text-teal-700 hover:text-teal-900"><i class="fa-solid fa-arrow-left mr-1 text-xs"></i>Semaines types</a></p>
+            <h1 class="mt-1 text-2xl font-semibold">{{ template.name }}</h1>
+            <p class="text-sm text-slate-500">Semaine type · {{ template.nanny.fullName }}</p>
         </div>
         <div class="flex flex-wrap gap-2">
-            <a href="{{ path('app_care_template_edit', {'publicId': template.publicId}) }}" class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white"><i class="fa-solid fa-pen"></i> Modifier</a>
+            <a href="{{ path('app_care_template_edit', {'publicId': template.publicId}) }}" class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-pen mr-1.5"></i>Modifier</a>
             <form method="post" action="{{ path('app_care_template_duplicate', {'publicId': template.publicId}) }}">
                 <input type="hidden" name="_token" value="{{ csrf_token('duplicate_template_' ~ template.publicId) }}">
-                <button class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium"><i class="fa-solid fa-copy"></i> Dupliquer</button>
+                <button class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-copy mr-1.5"></i>Dupliquer</button>
             </form>
-            <a href="{{ path('app_care_template_index') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium"><i class="fa-solid fa-arrow-left"></i> Retour</a>
         </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {% for dayKey, dayLabel in days %}
-            {% set dayConfig = template.weekSchedule[dayKey] %}
-            <section class="rounded-lg border border-slate-200 bg-white p-5">
-                <div class="flex items-center justify-between">
-                    <h2 class="font-semibold">{{ dayLabel }}</h2>
-                    <span class="rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset {{ dayConfig.isActive ? 'bg-teal-50 text-teal-700 ring-teal-600/20' : 'bg-slate-50 text-slate-600 ring-slate-500/20' }}">{{ dayConfig.isActive ? 'Actif' : 'Inactif' }}</span>
-                </div>
-                <div class="mt-4 space-y-2">
-                    {% if dayConfig.isActive and dayConfig.slots|length > 0 %}
-                        {% for slot in dayConfig.slots %}
-                            <div class="flex items-center justify-between gap-3 rounded-md border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
-                                <span class="font-medium tabular-nums">{{ slot.startTime }} - {{ slot.endTime }}</span>
-                                <span class="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">{{ slot.mealsCount }} repas</span>
+    <dl class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <dt class="text-xs font-medium text-slate-500">Jours avec garde</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ figures.active_days }} <span class="text-sm font-normal text-slate-500">sur 7</span></dd>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <dt class="text-xs font-medium text-slate-500">Heures par semaine</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ figures.hours|number_format(2, ',', ' ') }} h <span class="text-sm font-normal text-slate-500">en {{ figures.slots }} créneau{{ figures.slots > 1 ? 'x' : '' }}</span></dd>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <dt class="text-xs font-medium text-slate-500">Repas par semaine</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ figures.meals }}</dd>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <dt class="text-xs font-medium text-slate-500">Coût par semaine, au tarif en vigueur aujourd'hui</dt>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{% if figures.cost is not null %}{{ figures.cost|number_format(2, ',', ' ') }} {{ currency }}{% else %}<span class="text-sm font-medium text-amber-700">Aucun tarif en vigueur</span>{% endif %}</dd>
+        </div>
+    </dl>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-4" aria-label="Semaine type">
+        <div class="grid grid-cols-1 gap-2 lg:grid-cols-7">
+            {% for dayKey, dayLabel in days %}
+                {% set info = figures.days[dayKey] %}
+                <div class="flex min-h-[3.5rem] flex-col rounded-lg border border-slate-200 p-2 lg:min-h-[10rem] {{ info.slots|length == 0 ? 'bg-slate-50' : '' }}">
+                    <div class="flex items-baseline justify-between gap-2">
+                        <h2 class="text-sm font-semibold {{ info.slots|length == 0 ? 'text-slate-500' : '' }}">{{ dayLabel }}</h2>
+                        {% if info.slots|length > 0 %}<span class="text-xs tabular-nums text-slate-500">{{ info.hours|number_format(2, ',', ' ') }} h</span>{% endif %}
+                    </div>
+                    <div class="mt-2 flex flex-wrap content-start gap-1.5 lg:flex-col lg:flex-nowrap">
+                        {% for slot in info.slots %}
+                            <div class="rounded-md border border-teal-300 bg-teal-50 px-2 py-1.5 text-sm font-semibold tabular-nums text-teal-900">
+                                {{ slot.start }} - {{ slot.end }}
+                                {% if slot.meals > 0 %}<span class="block text-xs font-normal">{{ slot.meals }} repas</span>{% endif %}
                             </div>
+                        {% else %}
+                            <p class="text-xs text-slate-500">Pas de garde</p>
                         {% endfor %}
-                    {% else %}
-                        <p class="text-sm text-slate-500">Aucun creneau.</p>
-                    {% endif %}
+                    </div>
                 </div>
-            </section>
-        {% endfor %}
-    </div>
+            {% endfor %}
+        </div>
+    </section>
 </div>
 {% endblock %}

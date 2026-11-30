@@ -10,15 +10,23 @@ use App\Repository\BankTransactionRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Genere les echeances mensuelles des prets (type compte "Pret") en tant que depenses
- * planifiees sur le compte courant a debiter. Le decompte du capital se fait a la
- * realisation de l'echeance (cf. BankTransactionManager::realizeDuePlanned).
+ * Tient a jour les echeances des prets: depenses portees par le compte debite, rattachees au pret.
+ *
+ * - Les echeances des trois prochains mois existent comme operations prevues.
+ * - Une echeance prevue jamais retouchee suit le pret (mensualite, jour, compte, categorie);
+ *   une echeance retouchee a la main est conservee telle quelle.
+ * - Une echeance est identifiee par son mois: la deplacer ou l'archiver ne la fait pas recreer.
+ * - Un pret solde, incomplet ou cloture n'a plus d'echeance prevue.
  */
 final class BankLoanScheduleGenerator
 {
+    public const HORIZON = '+3 months';
+
     public function __construct(
         private readonly BankAccountRepository $accountRepository,
         private readonly BankTransactionRepository $transactionRepository,
+        private readonly BankLoanCalculator $calculator,
+        private readonly BankTransactionManager $transactionManager,
         private readonly BankEncryptionService $encryption,
         private readonly BankAccountManager $accountManager,
         private readonly EntityManagerInterface $entityManager,
@@ -26,87 +34,220 @@ final class BankLoanScheduleGenerator
     ) {
     }
 
-    public function generateForUser(User $user, ?\DateTimeInterface $to = null): int
+    /** @return array{created: int, updated: int, removed: int} */
+    public function synchronizeForUser(User $user): array
     {
-        $today = new \DateTimeImmutable('today');
-        $to = $to !== null ? \DateTimeImmutable::createFromInterface($to) : $today->modify('+3 months');
-        $created = 0;
+        $installments = $this->transactionRepository->findInstallmentsByLoan($user);
+        $occurrences = $this->transactionRepository->occurrenceDatesByLoan($user);
+        $summary = ['created' => 0, 'updated' => 0, 'removed' => 0];
 
         foreach ($this->accountRepository->findActiveForUser($user) as $loan) {
-            if (!$loan->isLoan() || !$this->isSchedulable($loan)) {
+            if (!$loan->isLoan()) {
                 continue;
             }
-            $created += $this->generateForLoan($user, $loan, $today, $to);
+            $result = $this->synchronizeLoan($user, $loan, $installments[$loan->getId()] ?? [], $occurrences[$loan->getId()] ?? []);
+            foreach ($result as $key => $value) {
+                $summary[$key] += $value;
+            }
         }
 
-        return $created;
+        return $summary;
     }
 
-    private function isSchedulable(BankAccount $loan): bool
+    /**
+     * @param list<BankTransaction>|null $installments    echeances non archivees, de la plus ancienne a la plus recente
+     * @param list<string>|null          $occurrenceDates dates d'occurrence connues, archives comprises
+     *
+     * @return array{created: int, updated: int, removed: int}
+     */
+    public function synchronizeLoan(User $user, BankAccount $loan, ?array $installments = null, ?array $occurrenceDates = null): array
     {
-        return $loan->getLoanMonthlyPayment() !== null && $loan->getLoanMonthlyPayment() > 0
-            && $loan->getLoanPaymentDay() !== null
-            && $loan->getLoanDebitAccount() !== null
-            && ($loan->getLoanRemainingCapital() ?? 0.0) > 0.0;
+        $summary = ['created' => 0, 'updated' => 0, 'removed' => 0];
+        if ($loan->getId() === null) {
+            return $summary;
+        }
+
+        $today = new \DateTimeImmutable('today');
+        $installments ??= array_values($this->transactionRepository->findInstallmentsForLoan($loan));
+        $occurrenceDates ??= $this->transactionRepository->occurrenceDatesForLoan($loan);
+        $label = $this->installmentLabel($loan);
+
+        // Une echeance prevue dont la date est atteinte est une echeance payee: elle doit compter
+        // dans le capital restant avant tout calcul.
+        if (!$loan->isArchived()) {
+            foreach ($installments as $installment) {
+                if ($installment->getStatus() === BankTransaction::STATUS_PLANNED && \DateTimeImmutable::createFromInterface($installment->getDate())->setTime(0, 0) <= $today) {
+                    $installment->setStatus(BankTransaction::STATUS_REAL);
+                }
+            }
+        }
+
+        $row = $this->calculator->describe($loan, $installments, $occurrenceDates, $today);
+        if ($loan->isArchived() || !$loan->isLoan() || $row['status'] !== BankLoanCalculator::STATUS_ACTIVE) {
+            foreach ($row['planned'] as $planned) {
+                $this->transactionManager->discardPlanned($planned);
+                ++$summary['removed'];
+            }
+
+            return $summary;
+        }
+
+        // 1. Rattrapage: echeances tombees depuis la derniere connue (application non ouverte entre-temps).
+        $missed = $this->missedDates($loan, $occurrenceDates, $today);
+        if ($missed !== []) {
+            foreach ($missed as $date) {
+                $installments[] = $this->createInstallment($user, $loan, $date, (float) $loan->getLoanMonthlyPayment(), BankTransaction::STATUS_REAL, $label);
+                $occurrenceDates[] = $date->format('Y-m-d');
+                ++$summary['created'];
+            }
+            $row = $this->calculator->describe($loan, $installments, $occurrenceDates, $today);
+            if ($row['status'] !== BankLoanCalculator::STATUS_ACTIVE) {
+                foreach ($row['planned'] as $planned) {
+                    $this->transactionManager->discardPlanned($planned);
+                    ++$summary['removed'];
+                }
+
+                return $summary;
+            }
+        }
+
+        // 2. Echeances prevues jusqu'a l'horizon.
+        $horizon = $today->modify(self::HORIZON);
+        $kept = [];
+        foreach ($row['schedule'] as $item) {
+            $transaction = $item['transaction'];
+            if ($transaction === null) {
+                if ($item['date'] > $horizon) {
+                    break;
+                }
+                $this->createInstallment($user, $loan, $item['date'], $item['payment'], BankTransaction::STATUS_PLANNED, $label);
+                ++$summary['created'];
+                continue;
+            }
+
+            $kept[spl_object_id($transaction)] = true;
+            if (!$transaction->isManuallyEdited() && $this->alignInstallment($transaction, $loan, $item, $label)) {
+                ++$summary['updated'];
+            }
+        }
+
+        // 3. Previsions sans objet: au-dela du remboursement ou de la date de fin.
+        foreach ($row['planned'] as $planned) {
+            if (!isset($kept[spl_object_id($planned)])) {
+                $this->transactionManager->discardPlanned($planned);
+                ++$summary['removed'];
+            }
+        }
+
+        return $summary;
     }
 
-    private function generateForLoan(User $user, BankAccount $loan, \DateTimeImmutable $today, \DateTimeImmutable $to): int
+    public function installmentLabel(BankAccount $loan): string
     {
-        $monthly = (float) $loan->getLoanMonthlyPayment();
-        $debit = $loan->getLoanDebitAccount();
         $name = $this->accountManager->displayName($loan);
-        $label = 'Echeance pret' . ($name !== '' ? ' ' . $name : '');
 
-        // Capital restant a planifier = capital restant - echeances deja planifiees (non encore realisees).
-        $alreadyPlanned = 0.0;
-        foreach ($this->transactionRepository->findPlannedForLoan($loan, $to) as $planned) {
-            $alreadyPlanned += $planned->getAbsoluteAmount();
-        }
-        $projected = max(0.0, ($loan->getLoanRemainingCapital() ?? 0.0) - $alreadyPlanned);
-
-        $cursor = $this->occurrenceInMonth($today, $loan->getLoanPaymentDay());
-        if ($cursor < $today) {
-            $cursor = $this->occurrenceInMonth($cursor->modify('first day of next month'), $loan->getLoanPaymentDay());
-        }
-
-        $created = 0;
-        while ($cursor <= $to) {
-            if ($projected <= 0.005) {
-                break;
-            }
-            if ($this->transactionRepository->findOneByLoanAndDate($loan, $cursor) === null) {
-                $amount = min($monthly, $projected);
-                $transaction = (new BankTransaction())
-                    ->setUser($user)
-                    ->setAccount($debit)
-                    ->setDate($cursor)
-                    ->setEncryptedLabel($this->encryption->encrypt($label) ?? '')
-                    ->setSignedAmount($amount, BankTransaction::TYPE_EXPENSE)
-                    ->setStatus(BankTransaction::STATUS_PLANNED)
-                    ->setSource(BankTransaction::SOURCE_LOAN)
-                    ->setLoanAccount($loan)
-                    ->setCategory($loan->getLoanCategory());
-                $this->entityManager->persist($transaction);
-                $this->auditLogger->record($user, 'bank.loan.generate_echeance', 'bank_transaction', $transaction->getPublicId(), [
-                    'loan' => $loan->getPublicId(),
-                    'date' => $cursor->format('Y-m-d'),
-                    'amount' => round($amount, 2),
-                ]);
-                $projected -= $amount;
-                ++$created;
-            }
-
-            $cursor = $this->occurrenceInMonth($cursor->modify('first day of next month'), $loan->getLoanPaymentDay());
-        }
-
-        return $created;
+        return 'Échéance prêt' . ($name !== '' ? ' ' . $name : '');
     }
 
-    private function occurrenceInMonth(\DateTimeImmutable $monthAnchor, int $day): \DateTimeImmutable
+    /**
+     * Dates d'echeance passees qui n'ont jamais ete generees.
+     *
+     * @param list<string> $occurrenceDates
+     *
+     * @return list<\DateTimeImmutable>
+     */
+    private function missedDates(BankAccount $loan, array $occurrenceDates, \DateTimeImmutable $today): array
     {
-        $lastDay = (int) $monthAnchor->format('t');
-        $effectiveDay = min($day, $lastDay);
+        $occupied = [];
+        $lastPast = null;
+        foreach ($occurrenceDates as $dateString) {
+            $occupied[substr($dateString, 0, 7)] = true;
+            $date = new \DateTimeImmutable($dateString);
+            if ($date <= $today && ($lastPast === null || $date > $lastPast)) {
+                $lastPast = $date;
+            }
+        }
 
-        return $monthAnchor->setDate((int) $monthAnchor->format('Y'), (int) $monthAnchor->format('n'), $effectiveDay)->setTime(0, 0);
+        $floor = $loan->getLoanReferenceDate();
+        if ($lastPast !== null && ($floor === null || $lastPast > $floor)) {
+            $floor = $lastPast;
+        }
+        if ($floor === null) {
+            return [];
+        }
+        $endDate = $loan->getLoanEndDate() !== null ? \DateTimeImmutable::createFromInterface($loan->getLoanEndDate())->setTime(0, 0) : null;
+
+        $missed = [];
+        $month = $floor->modify('first day of this month');
+        for ($guard = 0; $guard < 240 && $month <= $today; ++$guard, $month = $month->modify('+1 month')) {
+            $date = BankLoanCalculator::paymentDate($month, (int) $loan->getLoanPaymentDay());
+            if ($date <= $floor || $date > $today || isset($occupied[$month->format('Y-m')]) || ($endDate !== null && $date > $endDate)) {
+                continue;
+            }
+            $missed[] = $date;
+        }
+
+        return $missed;
+    }
+
+    private function createInstallment(User $user, BankAccount $loan, \DateTimeImmutable $date, float $amount, string $status, string $label): BankTransaction
+    {
+        $transaction = (new BankTransaction())
+            ->setUser($user)
+            ->setAccount($loan->getLoanDebitAccount())
+            ->setDate($date)
+            ->setOccurrenceDate($date)
+            ->setEncryptedLabel($this->encryption->encrypt($label) ?? '')
+            ->setSignedAmount($amount, BankTransaction::TYPE_EXPENSE)
+            ->setStatus($status)
+            ->setSource(BankTransaction::SOURCE_LOAN)
+            ->setLoanAccount($loan)
+            ->setCategory($loan->getLoanCategory())
+            ->setMember($loan->getOwnerMember() ?? $loan->getLoanDebitAccount()?->getDefaultMember());
+
+        $this->entityManager->persist($transaction);
+        $this->auditLogger->record($user, 'bank.loan.generate_installment', 'bank_transaction', $transaction->getPublicId(), [
+            'loan' => $loan->getPublicId(),
+            'date' => $date->format('Y-m-d'),
+            'amount' => round($amount, 2),
+        ]);
+
+        return $transaction;
+    }
+
+    /**
+     * Aligne une echeance prevue non retouchee sur le pret.
+     *
+     * @param array{date: \DateTimeImmutable, occurrence: \DateTimeImmutable, payment: float} $item
+     */
+    private function alignInstallment(BankTransaction $transaction, BankAccount $loan, array $item, string $label): bool
+    {
+        $changed = false;
+        if ($transaction->getDate()->format('Y-m-d') !== $item['date']->format('Y-m-d')) {
+            $transaction->setDate($item['date']);
+            $changed = true;
+        }
+        if ($transaction->getOccurrenceDate()?->format('Y-m-d') !== $item['occurrence']->format('Y-m-d')) {
+            $transaction->setOccurrenceDate($item['occurrence']);
+            $changed = true;
+        }
+        if (abs($transaction->getAbsoluteAmount() - $item['payment']) > 0.005) {
+            $transaction->setSignedAmount($item['payment'], BankTransaction::TYPE_EXPENSE);
+            $changed = true;
+        }
+        if ($transaction->getAccount() !== $loan->getLoanDebitAccount()) {
+            $transaction->setAccount($loan->getLoanDebitAccount());
+            $changed = true;
+        }
+        if ($transaction->getCategory() !== $loan->getLoanCategory()) {
+            $transaction->setCategory($loan->getLoanCategory());
+            $changed = true;
+        }
+        if ($this->encryption->decrypt($transaction->getEncryptedLabel()) !== $label) {
+            $transaction->setEncryptedLabel($this->encryption->encrypt($label) ?? '');
+            $changed = true;
+        }
+
+        return $changed;
     }
 }

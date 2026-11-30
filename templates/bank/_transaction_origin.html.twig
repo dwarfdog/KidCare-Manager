@@ -1,0 +1,9 @@
+{# Origine d'une opération générée, et signalement d'une occurrence déplacée ou retouchée. #}
+{% if transaction.recurringRule %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600" data-tippy-content="Occurrence d'une récurrence{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}"><i class="fa-solid fa-rotate text-[10px]"></i> Récurrence</span>
+{% elseif transaction.loanAccount %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-tippy-content="Échéance de prêt{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}"><i class="fa-solid fa-hand-holding-dollar text-[10px]"></i> Prêt</span>
+{% endif %}
+{% if transaction.moved %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" data-tippy-content="Déplacée : échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}"><i class="fa-solid fa-arrows-left-right text-[10px]"></i> Déplacée</span>
+{% endif %}

@@ -1,157 +1,253 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Relecture du ticket{% endblock %}
+{% block title %}{{ editing ? 'Correction du ticket' : 'Relecture du ticket' }}{% endblock %}
+
+{# Nom d'un champ: name="groupe[N][champ]" pour une ligne reelle, data-name="champ" dans le modele a cloner. #}
+{% macro field(group, index, name) %}{% if index is not null %}name="{{ group }}[{{ index }}][{{ name }}]"{% else %}data-name="{{ name }}"{% endif %}{% endmacro %}
+
+{# Une ligne du ticket. index = null pour le modele clone par "Ajouter une ligne". #}
+{% macro line(index, row, products, productManager, categories) %}
+    {% set named = index is not null %}
+    {% set kind = row ? (row.kind ?? 'product') : 'product' %}
+    {% set input = 'mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm' %}
+    <fieldset class="relative grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-slate-200 bg-white p-3 pr-10 lg:grid-cols-12" data-review-row>
+        <legend class="sr-only" data-review-legend>Ligne {{ named ? index + 1 : '' }}</legend>
+        <input type="hidden" {{ _self.field('lines', index, 'barcode') }} value="{{ row ? (row.barcode ?? '') : '' }}">
+        <button type="button" data-action="course-receipt-review#remove" aria-label="Retirer la ligne" data-tippy-content="Retirer la ligne" class="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-xmark"></i></button>
+        <div class="lg:col-span-2">
+            <label class="text-xs text-slate-500">Nature</label>
+            <select {{ _self.field('lines', index, 'kind') }} data-review-kind data-action="course-receipt-review#kind" class="{{ input }}">
+                <option value="product" {{ kind == 'product' ? 'selected' }}>Produit</option>
+                <option value="deposit" {{ kind == 'deposit' ? 'selected' }}>Consigne</option>
+                <option value="adjustment" {{ kind == 'adjustment' ? 'selected' }}>Remise ou ajustement</option>
+            </select>
+        </div>
+        <div class="col-span-2 lg:col-span-4">
+            <label class="text-xs text-slate-500">Libellé sur le ticket</label>
+            {% if row and row.confidence in ['low', 'medium'] %}<span class="ml-1 text-[10px] font-semibold uppercase text-amber-700" data-tippy-content="La lecture de cette ligne est incertaine : comparez-la au ticket.">à vérifier</span>{% endif %}
+            <input {{ _self.field('lines', index, 'rawLabel') }} value="{{ row ? row.rawLabel : '' }}" required placeholder="Libellé du produit" class="{{ input }}">
+        </div>
+        <div class="col-span-2 lg:col-span-6" data-kind-only="product">
+            <label class="text-xs text-slate-500">Produit</label>
+            <div class="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <select {{ _self.field('lines', index, 'product') }} class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                    <option value="">+ Nouveau produit</option>
+                    {% for product in products %}
+                        <option value="{{ product.publicId }}" {{ row and row.product and row.product.publicId == product.publicId ? 'selected' }}>{{ productManager.name(product) }}</option>
+                    {% endfor %}
+                </select>
+                <input {{ _self.field('lines', index, 'newProductName') }} value="{{ row ? row.newProductName : '' }}" placeholder="Nom du nouveau produit" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+            </div>
+        </div>
+        <div class="col-span-2 lg:col-span-3">
+            <label class="text-xs text-slate-500">Catégorie <span data-kind-only="adjustment" class="text-slate-400">(facultative)</span></label>
+            <select {{ _self.field('lines', index, 'category') }} data-review-category class="{{ input }}">
+                <option value="">Choisir</option>
+                {% for category in categories %}
+                    <option value="{{ category.publicId }}" {{ row and row.category and row.category.publicId == category.publicId ? 'selected' }}>{{ category.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="lg:col-span-1" data-kind-not="adjustment">
+            <label class="text-xs text-slate-500">Quantité</label>
+            <input type="number" step="0.001" min="0.001" {{ _self.field('lines', index, 'quantity') }} value="{{ row ? row.quantity : 1 }}" class="{{ input }}">
+        </div>
+        <div class="lg:col-span-2" data-kind-only="product">
+            <label class="text-xs text-slate-500">Unité</label>
+            <select {{ _self.field('lines', index, 'unit') }} class="{{ input }}">
+                {% for value in ['piece', 'kg', 'g', 'l', 'ml'] %}
+                    <option value="{{ value }}" {{ row and row.unit == value ? 'selected' }}>{{ value|course_unit }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="lg:col-span-2" data-kind-only="product">
+            <label class="text-xs text-slate-500" data-tippy-content="Prix normal pour une unité, avant remise">Prix normal à l'unité (€)</label>
+            <input type="number" step="0.0001" min="0" {{ _self.field('lines', index, 'unitPrice') }} value="{{ row and row.unitPrice is not null and row.unitPrice != '' ? row.unitPrice : '' }}" class="{{ input }}">
+        </div>
+        <div class="lg:col-span-2">
+            <label class="text-xs text-slate-500" data-review-amount-label>Montant avant remise (€)</label>
+            <input type="number" step="0.01" {{ _self.field('lines', index, 'lineTotal') }} value="{{ row ? row.lineTotal : '' }}" required data-review-amount class="{{ input }}">
+        </div>
+        <div class="lg:col-span-1" data-kind-only="product">
+            <label class="text-xs text-slate-500">Remise (€)</label>
+            <input type="number" step="0.01" min="0" {{ _self.field('lines', index, 'discount') }} value="{{ row and row.discount is defined and row.discount != '' and row.discount != 0 ? row.discount : '' }}" placeholder="0,00" data-review-discount class="{{ input }}">
+        </div>
+        <div class="lg:col-span-1">
+            <p class="text-xs text-slate-500">Payé</p>
+            <p class="mt-1 py-1.5 text-sm font-semibold tabular-nums" data-review-paid>—</p>
+        </div>
+    </fieldset>
+{% endmacro %}
+
+{# Une partie du paiement. index = null pour le modele clone par "Ajouter un paiement". #}
+{% macro payment(index, row, paymentKinds, accountChoices) %}
+    {% set input = 'mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm' %}
+    <fieldset class="grid grid-cols-2 gap-3 rounded-md border border-slate-200 p-3 lg:grid-cols-12" data-payment-row data-selected-operation="{{ row ? row.operation : '' }}">
+        <legend class="sr-only">Partie du paiement</legend>
+        <div class="lg:col-span-3">
+            <label class="text-xs text-slate-500">Moyen de paiement</label>
+            <select {{ _self.field('payments', index, 'kind') }} class="{{ input }}">
+                {% for value, label in paymentKinds %}
+                    <option value="{{ value }}" {{ row and row.kind == value ? 'selected' }}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="lg:col-span-2">
+            <label class="text-xs text-slate-500">Montant (€)</label>
+            <input type="number" step="0.01" min="0.01" {{ _self.field('payments', index, 'amount') }} value="{{ row ? row.amount : '' }}" data-payment-amount data-action="input->course-receipt-review#paymentChanged" class="{{ input }}">
+        </div>
+        <div class="col-span-2 lg:col-span-3">
+            <label class="text-xs text-slate-500">Payé depuis</label>
+            <select {{ _self.field('payments', index, 'account') }} data-payment-account data-action="course-receipt-review#paymentChanged" required class="{{ input }}">
+                <option value="">Choisir</option>
+                {% for label, account in accountChoices %}
+                    <option value="{{ account.publicId }}" {{ row and row.account == account.publicId ? 'selected' }}>{{ label }}</option>
+                {% endfor %}
+                <option value="outside" {{ row and row.account == 'outside' ? 'selected' }}>Hors Banque (bon d'achat, cagnotte, espèces)</option>
+            </select>
+        </div>
+        <div class="col-span-2 lg:col-span-4" data-payment-operation-block>
+            <label class="text-xs text-slate-500">Opération dans la Banque</label>
+            <select {{ _self.field('payments', index, 'operation') }} data-payment-operation data-action="course-receipt-review#operationChanged" class="{{ input }}">
+                <option value="{{ row ? row.operation : '' }}" selected>{{ row and row.operation == 'new' ? 'Créer une nouvelle opération' : 'Choisir' }}</option>
+            </select>
+            <p class="mt-1 text-xs text-slate-500" data-payment-hint></p>
+        </div>
+        <div class="col-span-2 flex justify-end lg:col-span-12">
+            <button type="button" data-action="course-receipt-review#removePayment" class="inline-flex items-center gap-2 rounded-md px-2 py-1 text-xs text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-xmark"></i> Retirer ce paiement</button>
+        </div>
+    </fieldset>
+{% endmacro %}
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="mx-auto max-w-5xl space-y-5">
+<div class="mx-auto max-w-6xl space-y-5">
     <div>
-        <a href="{{ path('app_courses_receipts') }}" class="text-sm text-teal-700">← Tickets</a>
-        <h1 class="mt-1 text-2xl font-semibold">Relecture du ticket</h1>
-        <p class="text-sm text-slate-500">Verifiez chaque ligne detectee automatiquement (produit, categorie, quantite, prix) avant de valider. Rien n'est enregistre dans Bank Manager tant que vous n'avez pas confirme.</p>
+        <a href="{{ editing ? path('app_courses_receipt_show', {publicId: receipt.publicId}) : path('app_courses_receipts') }}" class="text-sm text-teal-700">← {{ editing ? 'Retour au ticket' : 'Tickets' }}</a>
+        <h1 class="mt-1 text-2xl font-semibold">{{ editing ? 'Correction du ticket' : 'Relecture du ticket' }}</h1>
+        {% if editing %}
+            <p class="text-sm text-slate-500">Ce ticket est déjà confirmé. En l'enregistrant, ses opérations dans la Banque sont mises à jour : une opération créée par le ticket suit ses montants, une opération rattachée garde les siens.</p>
+        {% else %}
+            <p class="text-sm text-slate-500">Comparez chaque ligne au ticket (produit, catégorie, quantité, prix, remise), puis confirmez. Rien n'est écrit dans la Banque avant la confirmation.</p>
+        {% endif %}
         {% if receipt.status == 'failed' %}
-            <p class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">L'analyse automatique a echoue ({{ receipt.processingErrors|join(' ') }}). Completez le ticket manuellement ci-dessous.</p>
+            <p class="mt-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">La lecture automatique a échoué ({{ receipt.processingErrors|join(' ') }}). Saisissez les lignes à la main ci-dessous.</p>
+        {% elseif lineRows|length == 0 and receipt.sourceFormat != 'manual' %}
+            <p class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">Aucune ligne de produit n'a été reconnue dans ce fichier. Saisissez les lignes à la main ci-dessous.</p>
+        {% endif %}
+        {% if readingLabel and not editing %}
+            <p class="mt-2 inline-flex items-center gap-2 rounded-full bg-violet-50 px-3 py-1 text-xs font-semibold text-violet-800"><i class="fa-solid fa-wand-magic-sparkles"></i> Lignes lues par {{ readingLabel }}, à vérifier comme les autres</p>
+        {% endif %}
+        {% if receipt.encryptedOcrRawText and not editing %}
+            <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                <a href="{{ path('app_courses_receipt_format', {publicId: receipt.publicId}) }}" class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-sliders"></i> Régler la lecture de cette enseigne</a>
+                {% if aiConfigured %}
+                    <form method="post" action="{{ path('app_courses_receipt_ai_read', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Relire ce ticket avec Claude ?" data-confirm-text-value="L'image du ticket, lignes personnelles masquées, et le texte lu partent chez Anthropic. Les lignes affichées seront remplacées par sa lecture ; vos corrections non enregistrées sur cette page seront perdues. La lecture peut prendre une minute." data-confirm-confirm-text-value="Relire avec Claude" data-action="confirm#submit">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_ai_' ~ receipt.publicId) }}">
+                        <button class="inline-flex items-center gap-2 rounded-md border border-violet-300 px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-50"><i class="fa-solid fa-wand-magic-sparkles"></i> Relire avec Claude</button>
+                    </form>
+                {% endif %}
+                <span class="text-xs text-slate-500">si les lignes de ce ticket sont mal lues</span>
+            </div>
+        {% endif %}
+        {% for note in receipt.readingNotes %}
+            <p class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{{ note }}</p>
+        {% endfor %}
+        {% if duplicates|length %}
+            <div class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Doublon possible : un autre ticket de la même enseigne a le même total à trois jours près, ou porte déjà l'opération de ce montant —
+                {% for other in duplicates %}
+                    <a href="{{ path(other.isConfirmed ? 'app_courses_receipt_show' : 'app_courses_receipt_review', {publicId: other.publicId}) }}" class="font-semibold underline">{{ other.store ? storeManager.name(other.store) : 'ticket' }} du {{ other.purchaseDate|date('d/m/Y') }}, {{ other.totalAmount|number_format(2, ',', ' ') }} € ({{ other.isConfirmed ? 'confirmé' : 'à relire' }})</a>{{ not loop.last ? ', ' : '.' }}
+                {% endfor %}
+                Si c'est le même achat (ticket papier et facture numérique, par exemple), n'en confirmez qu'un et archivez l'autre.
+            </div>
         {% endif %}
     </div>
 
-    <form method="post" class="space-y-4" data-controller="course-receipt-review">
+    <form method="post" class="space-y-4" data-controller="course-receipt-review"
+          data-course-receipt-review-candidates-url-value="{{ path('app_courses_receipt_bank_candidates', {publicId: receipt.publicId}) }}">
         <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_confirm_' ~ receipt.publicId) }}">
 
-        <div class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3">
-            <div>
-                <label class="text-xs text-slate-500" for="review-account">Compte qui a paye</label>
-                <select id="review-account" name="account" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    <option value="">Choisir un compte</option>
-                    {% for label, account in accountChoices %}
-                        <option value="{{ account.publicId }}" {{ selectedAccountPublicId == account.publicId ? 'selected' }}>{{ label }}</option>
-                    {% endfor %}
-                </select>
-            </div>
+        <div class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
             <div>
                 <label class="text-xs text-slate-500" for="review-purchase-date">Date d'achat</label>
-                <input id="review-purchase-date" type="date" name="purchaseDate" value="{{ selectedPurchaseDate }}" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                <input id="review-purchase-date" type="date" name="purchaseDate" value="{{ selectedPurchaseDate }}" required data-course-receipt-review-target="date" data-action="change->course-receipt-review#dateChanged" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                {% if selectedPurchaseDate == '' %}<p class="mt-1 text-xs text-amber-700">La date n'a pas été lue sur le ticket : indiquez-la.</p>{% endif %}
             </div>
             <div>
                 <label class="text-xs text-slate-500" for="review-store">Magasin</label>
                 <select id="review-store" name="store" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    <option value="">+ Nouveau magasin (saisir ci-dessous)</option>
+                    <option value="">+ Nouveau magasin (nom ci-dessous)</option>
                     {% for store in stores %}
                         <option value="{{ store.publicId }}" {{ selectedStorePublicId == store.publicId ? 'selected' }}>{{ storeManager.name(store) }}{{ store.chain ? ' (' ~ store.chain ~ ')' : '' }}</option>
                     {% endfor %}
                 </select>
-                <input type="text" name="newStoreName" value="{{ selectedNewStoreName }}" placeholder="Nom du nouveau magasin" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                <input type="text" name="newStoreName" value="{{ selectedNewStoreName }}" placeholder="Nom du nouveau magasin" aria-label="Nom du nouveau magasin" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
             </div>
         </div>
 
-        <div data-course-receipt-review-target="rows" class="space-y-3">
+        <div data-course-receipt-review-target="rows" data-action="input->course-receipt-review#recompute" class="space-y-3">
             {% set initial = lineRows|length ? lineRows : [null] %}
             {% for row in initial %}
-                <fieldset class="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4 lg:grid-cols-8" data-review-row>
-                    <legend class="sr-only" data-review-legend>Ligne {{ loop.index }}</legend>
-                    <div class="col-span-2 lg:col-span-2">
-                        <label class="text-xs text-slate-500">Libelle</label>
-                        {% if row and row.confidence in ['low', 'medium'] %}<span class="ml-1 text-[10px] font-semibold uppercase text-amber-600" data-tippy-content="Detection incertaine, a verifier">a verifier</span>{% endif %}
-                        <input name="lines[{{ loop.index0 }}][rawLabel]" value="{{ row ? row.rawLabel : '' }}" required placeholder="Libelle du produit" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    </div>
-                    <div class="col-span-2 lg:col-span-2">
-                        <label class="text-xs text-slate-500">Produit</label>
-                        <select name="lines[{{ loop.index0 }}][product]" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            <option value="">+ Nouveau produit</option>
-                            {% for product in products %}
-                                <option value="{{ product.publicId }}" {{ row and row.product and row.product.publicId == product.publicId ? 'selected' }}>{{ productManager.name(product) }}</option>
-                            {% endfor %}
-                        </select>
-                        <input name="lines[{{ loop.index0 }}][newProductName]" value="{{ row ? row.newProductName : '' }}" placeholder="Nom du nouveau produit" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="text-xs text-slate-500">Categorie</label>
-                        <select name="lines[{{ loop.index0 }}][category]" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            <option value="">Categorie</option>
-                            {% for category in categories %}
-                                <option value="{{ category.publicId }}" {{ row and row.category and row.category.publicId == category.publicId ? 'selected' }}>{{ category.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs text-slate-500">Quantite</label>
-                        <input type="number" step="0.001" min="0.001" name="lines[{{ loop.index0 }}][quantity]" value="{{ row ? row.quantity : 1 }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    </div>
-                    <div>
-                        <label class="text-xs text-slate-500">Unite</label>
-                        <select name="lines[{{ loop.index0 }}][unit]" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                            {% for value, unitLabel in {piece: 'piece', kg: 'kg', g: 'g', l: 'l', ml: 'ml'} %}
-                                <option value="{{ value }}" {{ row and row.unit == value ? 'selected' }}>{{ unitLabel }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="text-xs text-slate-500">Prix unitaire</label>
-                        <input type="number" step="0.0001" min="0" name="lines[{{ loop.index0 }}][unitPrice]" value="{{ row and row.unitPrice is not null ? row.unitPrice : '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    </div>
-                    <div class="flex items-end gap-2">
-                        <div class="flex-1">
-                            <label class="text-xs text-slate-500">Montant</label>
-                            <input type="number" step="0.01" min="0.01" name="lines[{{ loop.index0 }}][lineTotal]" value="{{ row ? row.lineTotal : '' }}" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                        </div>
-                        <button type="button" data-action="course-receipt-review#remove" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50 hover:text-rose-800" aria-label="Retirer la ligne {{ loop.index }}" data-tippy-content="Retirer la ligne {{ loop.index }}"><i class="fa-solid fa-xmark"></i></button>
-                    </div>
-                </fieldset>
+                {{ _self.line(loop.index0, row, products, productManager, categories) }}
             {% endfor %}
         </div>
 
         <template data-course-receipt-review-target="template">
-            <fieldset class="grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4 lg:grid-cols-8" data-review-row>
-                <legend class="sr-only" data-review-legend>Ligne</legend>
-                <div class="col-span-2 lg:col-span-2">
-                    <label class="text-xs text-slate-500">Libelle</label>
-                    <input data-name="rawLabel" required placeholder="Libelle du produit" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div class="col-span-2 lg:col-span-2">
-                    <label class="text-xs text-slate-500">Produit</label>
-                    <select data-name="product" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                        <option value="">+ Nouveau produit</option>
-                        {% for product in products %}<option value="{{ product.publicId }}">{{ productManager.name(product) }}</option>{% endfor %}
-                    </select>
-                    <input data-name="newProductName" placeholder="Nom du nouveau produit" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label class="text-xs text-slate-500">Categorie</label>
-                    <select data-name="category" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                        <option value="">Categorie</option>
-                        {% for category in categories %}<option value="{{ category.publicId }}">{{ category.name }}</option>{% endfor %}
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs text-slate-500">Quantite</label>
-                    <input data-name="quantity" type="number" step="0.001" min="0.001" value="1" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div>
-                    <label class="text-xs text-slate-500">Unite</label>
-                    <select data-name="unit" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                        <option value="piece">piece</option>
-                        <option value="kg">kg</option>
-                        <option value="g">g</option>
-                        <option value="l">l</option>
-                        <option value="ml">ml</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="text-xs text-slate-500">Prix unitaire</label>
-                    <input data-name="unitPrice" type="number" step="0.0001" min="0" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                </div>
-                <div class="flex items-end gap-2">
-                    <div class="flex-1">
-                        <label class="text-xs text-slate-500">Montant</label>
-                        <input data-name="lineTotal" type="number" step="0.01" min="0.01" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    </div>
-                    <button type="button" data-action="course-receipt-review#remove" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-rose-600 hover:bg-rose-50 hover:text-rose-800" aria-label="Retirer la ligne" data-tippy-content="Retirer la ligne"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-            </fieldset>
+            {{ _self.line(null, null, products, productManager, categories) }}
         </template>
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
             <button type="button" data-action="course-receipt-review#add" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium"><i class="fa-solid fa-plus"></i> Ajouter une ligne</button>
-            <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700">Confirmer et reporter dans Bank Manager</button>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+            <h2 class="text-base font-semibold">Total du ticket</h2>
+            <dl class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                    <dt class="text-xs text-slate-500"><label for="review-total">Total à payer du ticket (€)</label></dt>
+                    <dd>
+                        <input id="review-total" type="number" step="0.01" min="0" name="totalToPay" value="{{ totalToPay }}" required data-course-receipt-review-target="total" data-action="input->course-receipt-review#recompute" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold tabular-nums">
+                        <p class="mt-1 text-xs text-slate-500">{{ detectedTotal is not null ? 'Lu sur le ticket : ' ~ detectedTotal|number_format(2, ',', ' ') ~ ' €' : 'Non lu sur le ticket : saisissez-le.' }}</p>
+                    </dd>
+                </div>
+                <div>
+                    <dt class="text-xs text-slate-500">Somme payée des lignes (remises déduites)</dt>
+                    <dd class="mt-1 py-2 font-semibold tabular-nums" data-course-receipt-review-target="sum">—</dd>
+                </div>
+                <div>
+                    <dt class="text-xs text-slate-500">Écart (total à payer moins somme des lignes)</dt>
+                    <dd class="mt-1 py-2 font-semibold tabular-nums" data-course-receipt-review-target="gap">—</dd>
+                </div>
+            </dl>
+            <div class="mt-3 hidden rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800" data-course-receipt-review-target="gapNote">
+                <p>La somme des lignes n'est pas égale au total à payer : une ligne manque, un montant est mal lu, ou une remise n'est pas saisie. Le ticket ne peut pas être confirmé avec un écart.</p>
+                <p class="mt-1">Si l'écart est normal (arrondi, remise sur tout le ticket), ajoutez-le en ligne d'ajustement :
+                    <button type="button" data-action="course-receipt-review#addAdjustment" class="ml-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100" data-course-receipt-review-target="adjustButton">Ajouter une ligne d'ajustement</button>
+                </p>
+            </div>
+        </div>
+
+        <div class="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+            <h2 class="text-base font-semibold">Paiement</h2>
+            <p class="text-xs text-slate-500">Une partie par moyen de paiement. Seules les parties payées depuis un compte écrivent dans la Banque ; un bon d'achat, une cagnotte ou des espèces restent « hors Banque ».</p>
+            <div class="mt-3 space-y-3" data-course-receipt-review-target="payments">
+                {% for row in paymentRows %}
+                    {{ _self.payment(loop.index0, row, paymentKinds, accountChoices) }}
+                {% endfor %}
+            </div>
+            <template data-course-receipt-review-target="paymentTemplate">
+                {{ _self.payment(null, null, paymentKinds, accountChoices) }}
+            </template>
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <button type="button" data-action="course-receipt-review#addPayment" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium"><i class="fa-solid fa-plus"></i> Ajouter un paiement</button>
+                <p class="tabular-nums">Somme des paiements : <span class="font-semibold" data-course-receipt-review-target="paymentSum">—</span> · reste à répartir : <span class="font-semibold" data-course-receipt-review-target="paymentGap">—</span></p>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-slate-600" data-course-receipt-review-target="summary"></p>
+            <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800">{{ editing ? 'Enregistrer la correction' : 'Confirmer le ticket' }}</button>
         </div>
     </form>
 </div>

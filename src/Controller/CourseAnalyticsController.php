@@ -34,6 +34,8 @@ final class CourseAnalyticsController extends AbstractController
     {
         $user = $this->getUser();
         $products = $productRepository->findActiveForUser($user);
+        // Par ordre alphabetique: la liste compte vite des centaines de produits.
+        usort($products, static fn (CourseProduct $a, CourseProduct $b): int => strcasecmp($productManager->name($a), $productManager->name($b)));
         $selected = $this->selectedProduct($request, $products);
 
         return [
@@ -42,6 +44,12 @@ final class CourseAnalyticsController extends AbstractController
             'selectedProduct' => $selected,
             'evolution' => $selected !== null ? $analytics->evolution($user, $selected) : null,
             'comparison' => $selected !== null ? $analytics->latestPricesByStore($user, $selected) : [],
+            'germanName' => $selected !== null ? $productManager->germanName($selected) : null,
+            'publicPrices' => $selected !== null ? $analytics->publicPrices($user, $selected) : [],
+            'chainLabels' => $selected !== null ? $analytics->labelsByChain($user, $selected) : [],
+            // Sans produit choisi: la vue d'ensemble.
+            'changes' => $selected === null ? $analytics->priceChanges($user) : [],
+            'basket' => $selected === null ? $analytics->basketByStore($user) : ['stores' => [], 'products' => []],
         ];
     }
 

@@ -29,8 +29,8 @@ final class CourseProductMatcherTest extends TestCase
     public function testSameRawLabelResolvesToDifferentProductsInDifferentStores(): void
     {
         $user = new User();
-        $storeA = new CourseStore();
-        $storeB = new CourseStore();
+        $storeA = $this->savedStore(1);
+        $storeB = $this->savedStore(2);
         $productA = new CourseProduct();
         $productB = new CourseProduct();
 
@@ -69,7 +69,7 @@ final class CourseProductMatcherTest extends TestCase
     public function testLearnCreatesAStoreScopedAliasAndUpdatesItOnConflict(): void
     {
         $user = new User();
-        $store = new CourseStore();
+        $store = $this->savedStore(1);
         $firstProduct = new CourseProduct();
         $secondProduct = new CourseProduct();
 
@@ -84,5 +84,46 @@ final class CourseProductMatcherTest extends TestCase
         $matcher->learn($user, 'Gelatine Vahine', $secondProduct, $store);
 
         self::assertSame($secondProduct, $existing->getProduct());
+    }
+    /**
+     * Le meme libelle deux fois sur un ticket, dans un magasin qui vient d'etre cree: un seul alias est
+     * prepare (sinon l'enregistrement echoue sur la contrainte d'unicite), et aucune requete ne part
+     * sur un magasin qui n'est pas encore en base.
+     */
+    public function testLearningTheSameLabelTwiceInANewStorePreparesASingleAlias(): void
+    {
+        $user = new User();
+        $store = new CourseStore();
+        $product = new CourseProduct();
+
+        $aliases = $this->createMock(CourseProductAliasRepository::class);
+        $aliases->expects(self::never())->method('findOneForUserStoreAndLabel');
+        $persisted = [];
+        $entityManager = $this->createMock(EntityManagerInterface::class);
+        $entityManager->method('persist')->willReturnCallback(static function (object $entity) use (&$persisted): void {
+            $persisted[] = $entity;
+        });
+        $entityManager->method('contains')->willReturnCallback(static function (object $entity) use (&$persisted): bool {
+            return in_array($entity, $persisted, true);
+        });
+
+        $matcher = new CourseProductMatcher($aliases, $this->createMock(CourseProductRepository::class), $this->encryption, $entityManager);
+        $matcher->learn($user, 'Oeufs sol x12', $product, $store);
+        $matcher->learn($user, 'OEUFS SOL X12', $product, $store);
+
+        self::assertCount(1, $persisted);
+        // L'alias prepare sert tout de suite, et la correspondance sûre n'accepte pas une simple ressemblance.
+        self::assertSame($product, $matcher->matchExact($user, 'Oeufs sol x12', [], $store));
+        $similar = new CourseProduct();
+        self::assertNull($matcher->matchExact($user, 'Oeufs sol x6 bio', [['product' => $similar, 'normalizedName' => 'oeufs']], $store));
+        self::assertSame($similar, $matcher->match($user, 'Oeufs sol x6 bio', [['product' => $similar, 'normalizedName' => 'oeufs']], $store));
+    }
+
+    private function savedStore(int $id): CourseStore
+    {
+        $store = new CourseStore();
+        (new \ReflectionProperty(CourseStore::class, 'id'))->setValue($store, $id);
+
+        return $store;
     }
 }

@@ -9,9 +9,9 @@
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div>
             <h1 class="text-lg font-semibold">Profils d'import CSV/XLSX</h1>
-            <p class="text-sm text-slate-500">Reutilises lors de l'import d'un export structure (ex : courses en ligne) pour mapper les colonnes automatiquement.</p>
+            <p class="text-sm text-slate-500">Réutilisés lors de l'import d'un export structuré (ex : courses en ligne) pour mapper les colonnes automatiquement.</p>
         </div>
-        <a href="{{ path('app_courses_import_profile_new') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><i class="fa-solid fa-plus"></i> Nouveau profil</a>
+        <a href="{{ path('app_courses_import_profile_new') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Nouveau profil</a>
     </div>
     <div class="divide-y divide-slate-100">
         {% for profile in profiles %}

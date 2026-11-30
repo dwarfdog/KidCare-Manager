@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\KidCareContext;
 use App\Entity\Nanny;
 use App\Entity\NannyDocument;
 use App\Repository\NannyDocumentRepository;
@@ -20,9 +21,10 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class NannyDocumentController extends AbstractController
 {
     #[Route('/{publicId}/documents', name: 'documents', methods: ['GET', 'POST'])]
-    public function documents(string $publicId, Request $request, NannyRepository $nannies, NannyDocumentRepository $documents, NannyDocumentManager $manager, EntityManagerInterface $entityManager): Response
+    public function documents(string $publicId, Request $request, NannyRepository $nannies, NannyDocumentRepository $documents, NannyDocumentManager $manager, EntityManagerInterface $entityManager, KidCareContext $context): Response
     {
         $nanny = $this->nanny($publicId, $nannies);
+        $context->remember($nanny);
         if ($request->isMethod('POST')) {
             if (!$this->isCsrfTokenValid('nanny_document_add_'.$publicId, (string) $request->request->get('_token'))) { throw $this->createAccessDeniedException(); }
             try {

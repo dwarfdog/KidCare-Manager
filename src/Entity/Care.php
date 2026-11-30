@@ -90,6 +90,11 @@ class Care
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $notes = null;
 
+    /** Enfant garde (personne du foyer marquee "enfant garde"); null si non precise. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankHouseholdMember $member = null;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
 
@@ -419,5 +424,17 @@ class Care
     public function isArchived(): bool
     {
         return $this->archivedAt !== null;
+    }
+
+    public function getMember(): ?BankHouseholdMember
+    {
+        return $this->member;
+    }
+
+    public function setMember(?BankHouseholdMember $member): static
+    {
+        $this->member = $member;
+
+        return $this;
     }
 }

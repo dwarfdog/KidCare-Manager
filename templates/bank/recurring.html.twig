@@ -1,81 +1,134 @@
 {% extends 'base.html.twig' %}
-{% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Operations recurrentes{% endblock %}
+{% block title %}Récurrences{% endblock %}
 
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
-{% set freq_labels = {'weekly': 'Hebdo', 'monthly': 'Mensuel', 'yearly': 'Annuel', 'custom_days': 'Personnalise'} %}
-<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
-    <div class="space-y-4 lg:col-span-2">
-        {# Filtres #}
-        <form method="get" class="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4">
-            <div>
-                <label for="recurring-filter-account" class="mb-1 block text-xs font-medium text-slate-500">Compte</label>
-                <select id="recurring-filter-account" name="account" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                    <option value="">Tous</option>
-                    {% for account in accounts %}
-                        <option value="{{ account.publicId }}" {{ filters.account == account.publicId ? 'selected' }}>{{ accountManager.displayName(account) }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="recurring-filter-category" class="mb-1 block text-xs font-medium text-slate-500">Categorie</label>
-                <select id="recurring-filter-category" name="category" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                    <option value="">Toutes</option>
-                    {% for category in categories %}
-                        <option value="{{ category.publicId }}" {{ filters.category == category.publicId ? 'selected' }}>{{ category.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label for="recurring-filter-direction" class="mb-1 block text-xs font-medium text-slate-500">Sens</label>
-                <select id="recurring-filter-direction" name="direction" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                    <option value="">Tous</option>
-                    <option value="income" {{ filters.direction == 'income' ? 'selected' }}>Revenus</option>
-                    <option value="expense" {{ filters.direction == 'expense' ? 'selected' }}>Depenses</option>
-                </select>
-            </div>
-            <button class="rounded-md bg-slate-800 px-3 py-1.5 text-sm font-semibold text-white hover:bg-slate-700">Filtrer</button>
-            <a href="{{ path('app_bank_recurring') }}" class="px-2 py-1.5 text-sm font-medium text-slate-500 hover:text-slate-800">Reinitialiser</a>
-        </form>
-
-        <div class="rounded-lg border border-slate-200 bg-white">
-            <div class="border-b border-slate-200 px-5 py-4"><h1 class="text-lg font-semibold">Operations recurrentes</h1></div>
-            <div class="divide-y divide-slate-100">
-                {% for rule in rules %}
-                    <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
-                        <div class="min-w-0">
-                            <p class="flex items-center gap-2 font-medium">
-                                {{ encryption.decrypt(rule.encryptedLabel) }}
-                                {% if rule.salaryReference %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20" data-tippy-content="Repere de salaire: sa prochaine occurrence marque le debut de la periode suivante"><i class="fa-solid fa-star"></i> Salaire</span>{% endif %}
-                                {% if rule.income and rule.nextPeriodAttached %}<span class="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/20" data-tippy-content="Revenu reserve au budget de la periode suivante: exclu du previsionnel courant"><i class="fa-solid fa-forward"></i> Periode suivante</span>{% endif %}
-                            </p>
-                            <p class="text-xs text-slate-500">{{ freq_labels[rule.frequency]|default(rule.frequency) }} · {{ accountManager.displayName(rule.account) }} · depuis {{ rule.startDate|date('d/m/Y') }}{% if rule.endDate %} → {{ rule.endDate|date('d/m/Y') }}{% endif %}</p>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <span class="font-semibold tabular-nums {{ rule.amount < 0 ? 'text-rose-700' : 'text-emerald-700' }}">{{ rule.amount|number_format(2, ',', ' ') }} €</span>
-                            {{ icons.link('pen', 'Modifier ' ~ encryption.decrypt(rule.encryptedLabel), path('app_bank_recurring_edit', {publicId: rule.publicId})) }}
-                            <form method="post" action="{{ path('app_bank_recurring_deactivate', {publicId: rule.publicId}) }}"
-                                  data-controller="confirm" data-confirm-title-value="Archiver cette recurrence ?" data-confirm-text-value="Les echeances prevues seront retirees du budget. La recurrence restera consultable dans les Archives, sans possibilite de restauration." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
-                                <input type="hidden" name="_token" value="{{ csrf_token('bank_recurring_deactivate_' ~ rule.publicId) }}">
-                                {{ icons.button('box-archive', 'Archiver ' ~ encryption.decrypt(rule.encryptedLabel), 'danger') }}
-                            </form>
-                        </div>
-                    </div>
-                {% else %}
-                    <p class="px-5 py-8 text-center text-sm text-slate-500">Aucune recurrence active pour ces criteres.</p>
-                {% endfor %}
-            </div>
+{% set totals = charges.totals %}
+<div class="space-y-5" x-data="{ adding: {{ showForm ? 'true' : 'false' }} }">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-semibold">Récurrences, charges fixes et abonnements</h1>
+            <p class="text-sm text-slate-500">{{ charges.rows|length }} récurrence{{ charges.rows|length > 1 ? 's' : '' }} active{{ charges.rows|length > 1 ? 's' : '' }}, par ordre alphabétique</p>
         </div>
+        <button type="button" @click="adding = !adding" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Récurrence</button>
     </div>
 
-    <div class="rounded-lg border border-slate-200 bg-white p-5">
-        <h2 class="mb-4 text-base font-semibold">Nouvelle recurrence</h2>
-        {{ form_start(form) }}
-            {{ form_widget(form) }}
-            <button class="mt-2 w-full rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700">Enregistrer</button>
-        {{ form_end(form) }}
+    <section x-show="adding" x-cloak class="rounded-lg border border-teal-200 bg-white p-5">
+        <h2 class="mb-4 text-lg font-semibold">Nouvelle récurrence</h2>
+        {{ include('bank/_recurring_fields.html.twig', {form: form}) }}
+    </section>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {{ ui.stat('Revenus récurrents', ui.eur(totals.income_monthly), 'par mois · ' ~ ui.eur(totals.income_yearly) ~ ' par an', 'text-emerald-700') }}
+        {{ ui.stat('Charges récurrentes', ui.eur(totals.expense_monthly), 'par mois · ' ~ ui.eur(totals.expense_yearly) ~ ' par an', 'text-rose-700', 'Les mensualités de prêt ne sont pas des récurrences : elles sont comptées sur la page Prêts.') }}
+        {{ ui.stat('Solde récurrent', ui.eur(totals.net_monthly, true), 'par mois, avant prêts et dépenses variables', totals.net_monthly < 0 ? 'text-rose-700' : '') }}
+        {{ ui.stat('Part des revenus', totals.expense_share|number_format(1, ',', ' ') ~ ' %', 'des revenus récurrents partent en charges récurrentes') }}
     </div>
+
+    {% if charges.drift_count > 0 %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-arrow-trend-up"></i> {{ charges.drift_count }} récurrence{{ charges.drift_count > 1 ? 's ont' : ' a' }} un dernier montant réel différent du montant prévu (colonne « Dernier passage »). Mets la récurrence à jour si le tarif a changé.</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <form method="get" class="flex flex-wrap items-end gap-2 border-b border-slate-200 px-5 py-3">
+                <label class="text-xs font-medium text-slate-600">Sens
+                    <select name="direction" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Tous</option>
+                        <option value="expense" {{ filters.direction == 'expense' ? 'selected' }}>Dépenses</option>
+                        <option value="income" {{ filters.direction == 'income' ? 'selected' }}>Revenus</option>
+                    </select>
+                </label>
+                <label class="text-xs font-medium text-slate-600">Compte
+                    <select name="account" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Tous</option>
+                        {% for name, account in accounts %}<option value="{{ account.publicId }}" {{ filters.account == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label class="text-xs font-medium text-slate-600">Catégorie
+                    <select name="category" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Toutes</option>
+                        {{ ui.category_options(categoryGroups, filters.category) }}
+                    </select>
+                </label>
+                {% if filters.direction or filters.account or filters.category %}<a href="{{ path('app_bank_recurring') }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700">Effacer</a>{% endif %}
+            </form>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-5 py-2">Récurrence</th><th class="px-3 py-2">Rythme</th><th class="px-3 py-2">Compte</th><th class="px-3 py-2 text-right">Montant</th><th class="px-3 py-2">Prochaine</th><th class="px-3 py-2">Dernier passage</th><th class="px-5 py-2"></th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in charges.rows %}
+                            <tr class="hover:bg-slate-50">
+                                <td class="max-w-[18rem] px-5 py-1.5">
+                                    <span class="flex items-center gap-2">
+                                        {% if row.category %}<span data-tippy-content="{{ row.category.name }}">{{ include('bank/_category_icon.html.twig', {icon: row.category.icon, color: row.category.color, size: 'h-4 w-4'}) }}</span>{% else %}<span class="inline-block h-4 w-4 rounded-full border border-dashed border-slate-300" data-tippy-content="Sans catégorie"></span>{% endif %}
+                                        <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="truncate font-medium text-slate-900 hover:text-teal-700">{{ row.label }}</a>
+                                        {% if row.rule.salaryReference %}<span class="shrink-0 rounded-full bg-teal-50 px-1.5 py-0.5 text-[11px] font-medium text-teal-800" data-tippy-content="Repère de salaire : borne du reste à vivre">salaire</span>{% endif %}
+                                        {% if row.rule.transferAccount %}<span class="shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-800" data-tippy-content="Virement interne : ce n'est pas une dépense"><i class="fa-solid fa-right-left text-[9px]"></i> virement</span>{% endif %}
+                                        {% if row.rule.member %}<span class="h-2 w-2 shrink-0 rounded-full" style="background: {{ row.rule.member.color }}" data-tippy-content="Pour {{ row.rule.member.name }}"></span>{% endif %}
+                                    </span>
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.frequency_label }}{% if row.rule.endDate %}<span class="block text-[11px] text-slate-500">jusqu'au {{ row.rule.endDate|date('d/m/Y') }}</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.account_name }}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums {{ ui.tone(row.amount) }}" data-tippy-content="{{ ui.eur(row.monthly) }} par mois · {{ ui.eur(row.yearly) }} par an{% if row.income_share is not null %} · {{ row.income_share|number_format(1, ',', ' ') }} % des revenus{% endif %}">
+                                    {{ ui.eur(row.amount) }}
+                                    {% if row.rule.frequency == 'yearly' %}<span class="block text-[11px] font-normal text-slate-500">soit {{ ui.eur(row.monthly|abs) }} à mettre de côté par mois</span>{% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-700">{{ row.next_date ? row.next_date|date('d/m/Y') : '—' }}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-700">
+                                    {% if row.last_real %}{{ row.last_real.date|date('d/m') }} · <span class="tabular-nums">{{ ui.eur(row.last_real.amount) }}</span>
+                                        {% if row.drift is not null %}<span class="ml-1 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium {{ row.drift > 0 ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800' }}" data-tippy-content="Écart avec le montant de la récurrence"><i class="fa-solid fa-arrow-trend-{{ row.drift > 0 ? 'up' : 'down' }} text-[10px]"></i> {{ ui.eur(row.drift, true) }}</span>{% endif %}
+                                    {% else %}<span class="text-slate-500">jamais</span>{% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-5 py-1.5 text-right">
+                                    <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs"></i></a>
+                                    {{ ui.confirm_button(
+                                        path('app_bank_recurring_deactivate', {publicId: row.rule.publicId}),
+                                        csrf_token('bank_recurring_deactivate_' ~ row.rule.publicId),
+                                        '',
+                                        'Désactiver « ' ~ row.label ~ ' » ?',
+                                        'Ses opérations prévues sont retirées ; celles déjà réalisées sont conservées. La récurrence rejoint les Archives, sans retour possible.',
+                                        'Désactiver',
+                                        'inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50',
+                                        'power-off'
+                                    ) }}
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">Aucune récurrence pour cette sélection.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <aside class="self-start rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">Charges par catégorie</h2>
+            <p class="mb-3 text-xs text-slate-500">Montant mensuel des dépenses récurrentes affichées.</p>
+            <ul class="space-y-2.5">
+                {% for category in charges.by_category %}
+                    <li>
+                        <div class="flex items-baseline justify-between gap-2 text-sm"><span class="truncate">{{ category.label }}</span><span class="shrink-0 tabular-nums text-slate-700">{{ ui.eur(category.monthly) }}</span></div>
+                        <div class="mt-1 h-1.5 rounded-full bg-slate-100"><div class="h-1.5 rounded-full" style="width: {{ category.share }}%; background-color: {{ category.color }}"></div></div>
+                    </li>
+                {% else %}
+                    <li class="text-sm text-slate-500">Aucune dépense récurrente.</li>
+                {% endfor %}
+            </ul>
+        </aside>
+    </div>
+
+    <details class="rounded-lg border border-teal-200 bg-teal-50/60 px-5 py-3 text-sm text-teal-900">
+        <summary class="cursor-pointer font-semibold">Comment ça marche ?</summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li>Chaque récurrence crée ses opérations trois mois à l'avance. À sa date, une opération prévue passe en réelle toute seule et reste « à vérifier ».</li>
+            <li>Tu peux changer la date ou le montant d'une occurrence : seule cette opération change, rien n'est recréé. Archiver une occurrence revient à la sauter.</li>
+            <li>Modifier la récurrence ne touche ni au passé ni aux prévisions que tu as retouchées à la main.</li>
+        </ul>
+    </details>
 </div>
 {% endblock %}

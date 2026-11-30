@@ -1,0 +1,53 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Taux, assurance et fin des prêts{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+<div class="space-y-4">
+    <div>
+        <p class="text-sm"><a href="{{ path('app_bank_loans') }}" class="font-medium text-teal-700 hover:text-teal-900">← Prêts</a></p>
+        <h1 class="mt-1 text-xl font-semibold">Taux, assurance et date de fin</h1>
+        <p class="text-sm text-slate-500">Ces trois valeurs se lisent sur l'offre de prêt ou le tableau d'amortissement. Sans taux, l'application considère que toute la mensualité rembourse le capital : la fin calculée est alors trop proche. Une case vide efface la valeur.</p>
+    </div>
+
+    {% if rows %}
+        <form method="post" class="rounded-lg border border-slate-200 bg-white">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_loan_terms') }}">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-5 py-3">Prêt</th><th class="px-3 py-3 text-right">Capital restant</th><th class="px-3 py-3 text-right">Mensualité</th><th class="px-3 py-3">Taux annuel (%)</th><th class="px-3 py-3">Dont assurance (€/mois)</th><th class="px-3 py-3">Date de fin</th><th class="px-5 py-3">Fin calculée aujourd'hui</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in rows %}
+                            {% set id = row.account.publicId %}
+                            <tr>
+                                <td class="px-5 py-2 font-medium text-slate-900"><a href="{{ path('app_bank_loan_show', {publicId: id}) }}" class="hover:text-teal-700">{{ row.name }}</a></td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.remaining is not null ? ui.eur(row.remaining) : '—' }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.monthly ? ui.eur(row.monthly) : '—' }}</td>
+                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][rate]" value="{{ row.rate is not null ? row.rate|number_format(3, ',', '')|trim('0', 'right')|trim(',', 'right') : '' }}" aria-label="Taux de {{ row.name }}" placeholder="ex. 1,85" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
+                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][insurance]" value="{{ row.insurance is not null ? row.insurance|number_format(2, ',', '') : '' }}" aria-label="Assurance de {{ row.name }}" placeholder="ex. 12,40" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
+                                <td class="px-3 py-2"><input type="date" name="loans[{{ id }}][end_date]" value="{{ row.end_date_entered and row.end_date ? row.end_date|date('Y-m-d') : '' }}" aria-label="Date de fin de {{ row.name }}" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm"></td>
+                                <td class="whitespace-nowrap px-5 py-2 text-slate-600">
+                                    {% if row.never_ends %}<span class="text-rose-700">ne se rembourse pas</span>
+                                    {% elseif row.end_date_entered %}{{ row.computed_end_date ? row.computed_end_date|date('m/Y') : '—' }}
+                                    {% else %}{{ row.end_date ? row.end_date|date('m/Y') : '—' }}{% endif %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 px-5 py-3">
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-floppy-disk"></i> Enregistrer et recalculer les échéanciers</button>
+                <p class="text-xs text-slate-500">Avec deux capitaux constatés sur un même prêt, sa fiche propose un taux estimé.</p>
+            </div>
+        </form>
+    {% else %}
+        <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">Aucun prêt en cours.</p>
+    {% endif %}
+</div>
+{% endblock %}

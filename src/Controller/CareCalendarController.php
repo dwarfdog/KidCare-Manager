@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\KidCareContext;
 use App\Entity\CalendarSubscription;
 use App\Entity\Nanny;
 use App\Repository\CalendarSubscriptionRepository;
@@ -18,9 +19,9 @@ final class CareCalendarController extends AbstractController
 {
     #[Route('/care/calendar/{publicId}', name: 'app_care_calendar_manage', methods: ['GET'])]
     #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
-    public function manage(string $publicId, NannyRepository $nannies, CalendarSubscriptionRepository $subscriptions, EntityManagerInterface $entityManager): Response
+    public function manage(string $publicId, NannyRepository $nannies, CalendarSubscriptionRepository $subscriptions, EntityManagerInterface $entityManager, KidCareContext $context): Response
     {
-        $nanny = $this->nanny($publicId, $nannies); $subscription = $subscriptions->findFor($this->getUser(), $nanny);
+        $nanny = $this->nanny($publicId, $nannies); $context->remember($nanny); $subscription = $subscriptions->findFor($this->getUser(), $nanny);
         if (!$subscription) { $subscription = (new CalendarSubscription())->setUser($this->getUser())->setNanny($nanny); $entityManager->persist($subscription); $entityManager->flush(); }
         return $this->render('care/calendar.html.twig', ['nanny' => $nanny, 'subscription' => $subscription]);
     }

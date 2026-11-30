@@ -1,0 +1,40 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Code-barres de {{ productName }}{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+<div class="mx-auto max-w-3xl space-y-5">
+    <div>
+        <a href="{{ path('app_courses_product_edit', {publicId: product.publicId}) }}" class="text-sm text-teal-700">← Fiche du produit</a>
+        <h1 class="mt-1 text-2xl font-semibold">Retrouver le code-barres de « {{ productName }} »</h1>
+        <p class="text-sm text-slate-500">Recherche dans Open Food Facts, base ouverte tenue par des contributeurs. Ce qui est envoyé : les mots saisis ci-dessous, rien d'autre. Vérifiez la marque et la contenance avant de choisir : le plus sûr reste de recopier les chiffres sous le code-barres de l'emballage.</p>
+    </div>
+    <form method="get" class="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+        <label class="grow text-xs text-slate-500">Mots à chercher
+            <input name="q" value="{{ terms ?: productName }}" required minlength="3" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+        </label>
+        <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-magnifying-glass"></i> Chercher</button>
+    </form>
+    {% if candidates is not null %}
+        <div class="rounded-lg border border-slate-200 bg-white">
+            <div class="divide-y divide-slate-100 text-sm">
+                {% for candidate in candidates %}
+                    <form method="post" class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_product_external_' ~ product.publicId) }}">
+                        <input type="hidden" name="barcode" value="{{ candidate.barcode }}">
+                        <div>
+                            <span class="font-medium">{{ candidate.name }}</span>
+                            <span class="ml-2 text-slate-500">{{ candidate.brand ?? 'marque inconnue' }}{{ candidate.quantity ? ' · ' ~ candidate.quantity : '' }}</span>
+                            <span class="ml-2 text-xs tabular-nums text-slate-400">{{ candidate.barcode }}</span>
+                        </div>
+                        <button class="rounded-md border border-slate-300 px-3 py-1 text-xs font-semibold hover:bg-slate-50">C'est ce produit</button>
+                    </form>
+                {% else %}
+                    <p class="px-5 py-8 text-center text-slate-500">Aucun produit trouvé pour ces mots. Essayez la marque seule, ou recopiez le code-barres de l'emballage sur la fiche du produit.</p>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

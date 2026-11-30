@@ -67,7 +67,53 @@ final class CourseStructuredRowReader
      */
     public function mapRowsToLines(array $rows, CourseImportProfile $profile): array
     {
-        $mapping = $profile->getMapping();
+        return $this->mapRows($rows, $profile->getMapping());
+    }
+
+    /**
+     * Colonnes reconnues a leur en-tete quand aucun profil d'import n'est choisi ("Produit", "Quantite",
+     * "Prix unitaire", "Total"...). Il faut au moins le libelle et le montant, sinon null.
+     *
+     * @param string[] $headers
+     *
+     * @return array<string, string>|null
+     */
+    public function guessMapping(array $headers): ?array
+    {
+        $wanted = [
+            'unitPrice' => ['prix unitaire', 'prix unit', 'pu ttc', 'pu'],
+            'quantity' => ['quantite', 'qte', 'qty'],
+            'unit' => ['unite'],
+            'label' => ['libelle', 'designation', 'produit', 'article', 'description', 'nom'],
+            'total' => ['total', 'montant', 'prix'],
+        ];
+        $mapping = [];
+        foreach ($wanted as $field => $words) {
+            foreach ($headers as $header) {
+                if (in_array($header, $mapping, true)) {
+                    continue;
+                }
+                $plain = strtr(mb_strtolower(trim((string) $header)), ['é' => 'e', 'è' => 'e', 'ê' => 'e', 'à' => 'a', 'â' => 'a', 'î' => 'i', 'ô' => 'o', 'û' => 'u', 'ù' => 'u', 'ç' => 'c', '.' => ' ', '_' => ' ']);
+                foreach ($words as $word) {
+                    if (CourseProductMatcher::containsWords($plain, $word)) {
+                        $mapping[$field] = $header;
+                        continue 3;
+                    }
+                }
+            }
+        }
+
+        return isset($mapping['label'], $mapping['total']) ? $mapping : null;
+    }
+
+    /**
+     * @param array<int,array<string,string>> $rows
+     * @param array<string, string>           $mapping
+     *
+     * @return CourseParsedLine[]
+     */
+    public function mapRows(array $rows, array $mapping): array
+    {
         $lines = [];
         foreach ($rows as $row) {
             $label = trim((string) ($row[$mapping['label'] ?? ''] ?? ''));

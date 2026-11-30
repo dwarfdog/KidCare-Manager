@@ -16,30 +16,31 @@ final class CourseReceiptUploadType extends AbstractType
         $builder
             ->add('file', FileType::class, [
                 'label' => 'Ticket ou facture',
-                'help' => 'Photo (JPEG/PNG/WEBP), PDF, TXT, DOCX, CSV ou XLSX - 20 Mo maximum.',
+                'help' => 'Photo (JPEG, PNG, WEBP, HEIC), PDF, TXT, DOCX, CSV ou XLSX. 20 Mo au plus.',
                 'constraints' => [new File([
                     'maxSize' => '20M',
                     'mimeTypes' => [
                         'application/pdf',
                         'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/tiff',
+                        'image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence',
                         'text/plain', 'text/csv',
                         'application/vnd.ms-excel',
                         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
                     ],
-                    'mimeTypesMessage' => 'Format non supporte. Formats acceptes : photo, PDF, TXT, DOCX, CSV, XLSX.',
+                    'mimeTypesMessage' => 'Format non pris en charge. Formats acceptés : photo (JPEG, PNG, WEBP, HEIC), PDF, TXT, DOCX, CSV, XLSX.',
                 ])],
             ])
             ->add('account', ChoiceType::class, [
-                'label' => 'Compte qui a paye',
-                'placeholder' => 'A choisir lors de la relecture',
+                'label' => 'Compte qui a payé',
+                'placeholder' => 'À choisir à la relecture',
                 'required' => false,
                 'choices' => $options['account_choices'],
             ])
             ->add('importProfile', ChoiceType::class, [
                 'label' => 'Profil d\'import (CSV/XLSX)',
-                'help' => 'Uniquement utilise si le fichier est un CSV/XLSX a colonnes fixes connues.',
-                'placeholder' => 'Aucun (analyse en texte libre)',
+                'help' => 'Seulement pour un CSV ou un XLSX dont les colonnes ne sont pas reconnues toutes seules.',
+                'placeholder' => 'Aucun (colonnes reconnues à leur en-tête)',
                 'required' => false,
                 'choices' => $options['profile_choices'],
             ]);

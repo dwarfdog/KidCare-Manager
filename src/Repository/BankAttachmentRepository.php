@@ -44,4 +44,21 @@ class BankAttachmentRepository extends ServiceEntityRepository
     {
         return $this->createQueryBuilder('a')->andWhere('a.user=:user')->andWhere('a.archivedAt IS NOT NULL')->setParameter('user', $user)->orderBy('a.archivedAt', 'DESC')->getQuery()->getResult();
     }
+
+    /** @return array<int, int> identifiant d'operation => nombre de pieces jointes actives */
+    public function countsByTransaction(User $user): array
+    {
+        $rows = $this->createQueryBuilder('a')
+            ->select('IDENTITY(a.transaction) AS transaction_id', 'COUNT(a.id) AS total')
+            ->andWhere('a.user = :user')->andWhere('a.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->groupBy('a.transaction')
+            ->getQuery()->getArrayResult();
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(int) $row['transaction_id']] = (int) $row['total'];
+        }
+
+        return $counts;
+    }
 }

@@ -33,6 +33,24 @@ class CourseStore
     #[ORM\Column(length: 2048, nullable: true)]
     private ?string $encryptedAddress = null;
 
+    /** Pays du magasin (FR, DE...): sert a comparer les prix de part et d'autre de la frontiere. */
+    #[ORM\Column(length: 2, options: ['default' => 'FR'])]
+    private string $country = 'FR';
+
+    /** Identifiant OpenStreetMap du magasin ("node/123456"), quand il vient de la recherche des magasins du secteur. */
+    #[ORM\Column(length: 40, nullable: true)]
+    private ?string $osmRef = null;
+
+    #[ORM\Column(type: Types::DECIMAL, precision: 9, scale: 6, nullable: true)]
+    private ?string $latitude = null;
+
+    #[ORM\Column(type: Types::DECIMAL, precision: 9, scale: 6, nullable: true)]
+    private ?string $longitude = null;
+
+    /** Magasin d'habitude: seuls ceux-la entrent dans les calculs de la liste de courses. */
+    #[ORM\Column(options: ['default' => true])]
+    private bool $usual = true;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
 
@@ -124,5 +142,61 @@ class CourseStore
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    public function getCountry(): string
+    {
+        return $this->country;
+    }
+
+    public function setCountry(?string $country): static
+    {
+        $country = strtoupper(trim((string) $country));
+        $this->country = preg_match('/^[A-Z]{2}$/', $country) === 1 ? $country : 'FR';
+
+        return $this;
+    }
+
+    public function getOsmRef(): ?string
+    {
+        return $this->osmRef;
+    }
+
+    public function setOsmRef(?string $osmRef): static
+    {
+        $this->osmRef = $osmRef !== null && preg_match('/^(node|way|relation)\/\d+$/', $osmRef) === 1 ? $osmRef : null;
+
+        return $this;
+    }
+
+    public function getLatitude(): ?float
+    {
+        return $this->latitude !== null ? (float) $this->latitude : null;
+    }
+
+    public function getLongitude(): ?float
+    {
+        return $this->longitude !== null ? (float) $this->longitude : null;
+    }
+
+    public function setPosition(?float $latitude, ?float $longitude): static
+    {
+        $valid = $latitude !== null && $longitude !== null && abs($latitude) <= 90 && abs($longitude) <= 180;
+        $this->latitude = $valid ? number_format($latitude, 6, '.', '') : null;
+        $this->longitude = $valid ? number_format($longitude, 6, '.', '') : null;
+
+        return $this;
+    }
+
+    public function isUsual(): bool
+    {
+        return $this->usual;
+    }
+
+    public function setUsual(bool $usual): static
+    {
+        $this->usual = $usual;
+
+        return $this;
     }
 }

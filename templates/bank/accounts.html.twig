@@ -1,55 +1,69 @@
 {% extends 'base.html.twig' %}
-{% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
 
-{% block title %}Comptes bancaires{% endblock %}
+{% block title %}Comptes{% endblock %}
 
 {% block body %}
 {% include 'bank/_tabs.html.twig' %}
-<div class="rounded-lg border border-slate-200 bg-white">
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
-        <h1 class="text-lg font-semibold">Comptes bancaires</h1>
-        <a href="{{ path('app_bank_account_new') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-700"><i class="fa-solid fa-plus"></i> Nouveau compte</a>
+{% set total = rows|reduce((carry, row) => carry + row.balance, 0) %}
+<div class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+            <h1 class="text-xl font-semibold">Comptes</h1>
+            <p class="text-sm text-slate-500">{{ rows|length }} compte{{ rows|length > 1 ? 's' : '' }} · total {{ ui.eur(total) }}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ path('app_bank_account_new') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Compte</a>
+            <a href="{{ path('app_bank_transfer_new') }}" class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-right-left"></i> Virement interne</a>
+        </div>
     </div>
-    <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-slate-200">
-            <thead class="bg-slate-50">
-                <tr>
-                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Type</th>
-                    <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Compte</th>
-                    <th class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Solde</th>
-                    <th class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-                {% for account in accounts %}
-                    <tr class="hover:bg-slate-50">
-                        <td class="px-5 py-3 text-sm">{{ include('bank/_account_type_badge.html.twig', {type: account.type, label: accountManager.typeLabel(account)}) }}</td>
-                        <td class="px-5 py-3 text-sm font-medium">
-                            <a href="{{ path('app_bank_account_show', {publicId: account.publicId}) }}" class="hover:text-teal-700">{{ accountManager.displayName(account) }}</a>
-                            {% if accountManager.displayIban(account) %}<span class="block text-xs font-normal text-slate-400">{{ accountManager.displayIban(account) }}</span>{% endif %}
-                        </td>
-                        <td class="whitespace-nowrap px-5 py-3 text-right text-sm font-semibold tabular-nums {{ accountManager.balance(account) < 0 ? 'text-rose-700' : '' }}">{{ accountManager.balance(account)|number_format(2, ',', ' ') }} €</td>
-                        <td class="px-5 py-3 text-right text-sm">
-                            <span class="inline-flex items-center gap-1">
-                                {{ icons.link('eye', 'Consulter ' ~ accountManager.displayName(account), path('app_bank_account_show', {publicId: account.publicId}), 'primary') }}
-                                {{ icons.link('pen', 'Modifier ' ~ accountManager.displayName(account), path('app_bank_account_edit', {publicId: account.publicId})) }}
-                                <form method="post" action="{{ path('app_bank_account_archive', {publicId: account.publicId}) }}" class="inline-flex"
-                                      data-controller="confirm"
-                                      data-confirm-title-value="Archiver ce compte ?"
-                                      data-confirm-text-value="Il restera consultable dans les Archives, sans possibilite de restauration."
-                                      data-confirm-confirm-text-value="Archiver"
-                                      data-action="confirm#submit">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('bank_account_archive_' ~ account.publicId) }}">
-                                    {{ icons.button('box-archive', 'Archiver ' ~ accountManager.displayName(account), 'danger') }}
-                                </form>
-                            </span>
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="4" class="px-5 py-8 text-center text-sm text-slate-500">Aucun compte bancaire.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="divide-y divide-slate-100">
+            {% for row in rows %}
+                <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                    <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="flex min-w-0 items-center gap-3 hover:text-teal-700">
+                        {{ include('bank/_account_type_badge.html.twig', {type: row.account.type, label: row.type_label}) }}
+                        <span class="min-w-0">
+                            <span class="block truncate font-medium">{{ row.name }}</span>
+                            <span class="block text-xs text-slate-500">{{ row.type_label }}</span>
+                        </span>
+                    </a>
+                    <div class="flex items-center gap-4">
+                        <span class="text-lg font-semibold tabular-nums {{ row.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.balance) }}</span>
+                        <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">Opérations</a>
+                        <a href="{{ path('app_bank_account_edit', {publicId: row.account.publicId}) }}" class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.name }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs"></i></a>
+                        {{ ui.confirm_button(
+                            path('app_bank_account_archive', {publicId: row.account.publicId}),
+                            csrf_token('bank_account_archive_' ~ row.account.publicId),
+                            '',
+                            'Archiver « ' ~ row.name ~ ' » ?',
+                            'Le compte et ses opérations restent consultables dans les Archives, sans retour possible. Ses récurrences sont désactivées.',
+                            'Archiver',
+                            'inline-flex h-8 w-8 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50',
+                            'box-archive'
+                        ) }}
+                    </div>
+                </div>
+            {% else %}
+                <p class="px-5 py-10 text-center text-sm text-slate-500">Aucun compte. Commence par créer ton compte courant.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-5 py-4">
+        <div>
+            <h2 class="font-semibold text-amber-900"><i class="fa-solid fa-hand-holding-dollar"></i> Prêts</h2>
+            <p class="text-sm text-amber-900">
+                {{ loans.totals.count }} en cours · capital restant dû {{ ui.eur(loans.totals.remaining) }} · {{ ui.eur(loans.totals.monthly) }} par mois
+                {% if loans.incomplete|length > 0 %} · {{ loans.incomplete|length }} incomplet{{ loans.incomplete|length > 1 ? 's' : '' }}{% endif %}
+                {% if loans.finished|length > 0 %} · {{ loans.finished|length }} terminé{{ loans.finished|length > 1 ? 's' : '' }}{% endif %}
+            </p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ path('app_bank_loans') }}" class="rounded-md bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800">Voir les prêts</a>
+            <a href="{{ path('app_bank_account_new', {type: 'loan'}) }}" class="rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"><i class="fa-solid fa-plus"></i> Prêt</a>
+        </div>
+    </section>
 </div>
 {% endblock %}

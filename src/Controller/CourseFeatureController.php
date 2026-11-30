@@ -50,12 +50,12 @@ class CourseFeatureController extends AbstractController
             $category->setUser($this->getUser());
             $entityManager->persist($category);
             $entityManager->flush();
-            $this->addFlash('success', 'La categorie a ete creee.');
+            $this->addFlash('success', 'La catégorie a été créée.');
 
             return $this->redirectToRoute('app_courses_categories');
         }
 
-        return $this->render('courses/category_form.html.twig', ['title' => 'Nouvelle categorie', 'form' => $form]);
+        return $this->render('courses/category_form.html.twig', ['title' => 'Nouvelle catégorie', 'form' => $form]);
     }
 
     #[Route('/categories/{publicId}/edit', name: 'category_edit', methods: ['GET', 'POST'])]
@@ -69,12 +69,12 @@ class CourseFeatureController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $entityManager->flush();
-            $this->addFlash('success', 'La categorie a ete modifiee.');
+            $this->addFlash('success', 'La catégorie a été modifiée.');
 
             return $this->redirectToRoute('app_courses_categories');
         }
 
-        return $this->render('courses/category_form.html.twig', ['title' => 'Modifier la categorie', 'form' => $form]);
+        return $this->render('courses/category_form.html.twig', ['title' => 'Modifier la catégorie', 'form' => $form]);
     }
 
     #[Route('/categories/{publicId}/archive', name: 'category_archive', methods: ['POST'])]
@@ -86,7 +86,7 @@ class CourseFeatureController extends AbstractController
 
         $this->categoryOr404($publicId, $categoryRepository)->archive();
         $entityManager->flush();
-        $this->addFlash('warning', 'La categorie a ete archivee.');
+        $this->addFlash('warning', 'La catégorie a été archivée.');
 
         return $this->redirectToRoute('app_courses_categories');
     }
@@ -123,7 +123,7 @@ class CourseFeatureController extends AbstractController
 
             $entityManager->persist($profile);
             $entityManager->flush();
-            $this->addFlash('success', 'Le profil d\'import a ete cree.');
+            $this->addFlash('success', 'Le profil d\'import a été créé.');
 
             return $this->redirectToRoute('app_courses_import_profiles');
         }
@@ -145,7 +145,7 @@ class CourseFeatureController extends AbstractController
 
         $entityManager->remove($profile);
         $entityManager->flush();
-        $this->addFlash('warning', 'Le profil d\'import a ete supprime.');
+        $this->addFlash('warning', 'Le profil d\'import a été supprimé.');
 
         return $this->redirectToRoute('app_courses_import_profiles');
     }
@@ -160,7 +160,7 @@ class CourseFeatureController extends AbstractController
         }
 
         $filename = $attachmentManager->originalName($attachment);
-        $response = new Response($attachment->getContent());
+        $response = new Response($attachmentManager->content($attachment));
         $response->headers->set('Content-Type', $attachment->getMimeType());
         $response->headers->set('Content-Length', (string) $attachment->getSizeBytes());
         $response->headers->set('Content-Disposition', $response->headers->makeDisposition(

@@ -3,11 +3,17 @@
 namespace App\Controller;
 
 use App\Entity\BankAccount;
+use App\Service\Course\CourseReceiptAutoConfirmer;
+use App\Repository\CourseReceiptPaymentRepository;
+use App\Entity\BankTransaction;
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
+use App\Entity\CourseReceiptLine;
+use App\Entity\CourseReceiptPayment;
 use App\Entity\CourseShoppingList;
 use App\Entity\CourseShoppingListItem;
 use App\Entity\CourseStore;
+use App\Model\CourseParsedPayment;
 use App\Form\CourseProductType;
 use App\Form\CourseReceiptUploadType;
 use App\Form\CourseShoppingListItemType;
@@ -24,7 +30,13 @@ use App\Repository\CourseShoppingListRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankEncryptionService;
+use App\Service\BankNaturalSorter;
+use App\Service\Course\Ai\CourseAiException;
+use App\Service\Course\Ai\CourseAiReader;
+use App\Service\Course\CourseBackgroundReader;
+use App\Service\Course\CourseBankBridge;
 use App\Service\Course\CourseProductManager;
+use App\Service\Course\CourseProductPriceAnalyticsService;
 use App\Service\Course\CourseReceiptImportService;
 use App\Service\Course\CourseReceiptReviewService;
 use App\Service\Course\CourseShoppingListOptimizer;
@@ -33,6 +45,7 @@ use App\Service\Course\CourseStoreManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
+use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
@@ -42,6 +55,13 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 class CourseController extends AbstractController
 {
+    public function __construct(
+        private readonly BankNaturalSorter $sorter,
+        private readonly CourseProductManager $productNames,
+        private readonly CourseStoreManager $storeNames,
+    ) {
+    }
+
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(CourseStatisticsService $statistics): Response
     {
@@ -57,6 +77,7 @@ class CourseController extends AbstractController
         BankAccountRepository $accountRepository,
         BankAccountManager $accountManager,
         CourseImportProfileRepository $profileRepository,
+        CourseBackgroundReader $backgroundReader,
         EntityManagerInterface $entityManager,
     ): Response {
         $form = $this->createForm(CourseReceiptUploadType::class, [], [
@@ -67,13 +88,47 @@ class CourseController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $data = $form->getData();
-            $receipt = $importService->import($this->getUser(), $data['file'], $data['account'] ?? null, $data['importProfile'] ?? null);
+            try {
+                // Une image ou un PDF scanne est seulement enregistre ici: sa lecture se fait a part.
+                $receipt = $importService->import($this->getUser(), $data['file'], $data['account'] ?? null, $data['importProfile'] ?? null, true);
+            } catch (\RuntimeException|\InvalidArgumentException $exception) {
+                $this->addFlash('error', $exception->getMessage());
+
+                return $this->render('courses/upload.html.twig', ['form' => $form]);
+            }
             $entityManager->flush();
 
+            if ($receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+                if ($backgroundReader->launch($receipt)) {
+                    $this->addFlash('info', 'Ticket reçu : sa lecture est en cours. Il apparaîtra dans « À relire » dès qu\'elle sera finie.');
+
+                    return $this->redirectToRoute('app_courses_receipts');
+                }
+                // Le lancement a part n'est pas possible sur cette machine: le ticket est lu tout de suite.
+                $importService->readPending($receipt);
+                $entityManager->flush();
+            }
+
+            $siblings = $importService->siblings();
+            if ($siblings !== []) {
+                // Une bande de plusieurs tickets: chacun a le sien dans la liste.
+                $confirmed = count(array_filter([$receipt, ...$siblings], static fn (CourseReceipt $one): bool => $one->isConfirmed()));
+                $this->addFlash('info', sprintf('Ce fichier portait %d tickets, chacun avec son paiement : %d ticket(s) créé(s)%s.', count($siblings) + 1, count($siblings) + 1, $confirmed > 0 ? sprintf(', dont %d confirmé(s) sans relecture', $confirmed) : ''));
+
+                return $this->redirectToRoute('app_courses_receipts');
+            }
+            if ($receipt->isConfirmed()) {
+                $this->addFlash('success', 'Ticket lu et confirmé sans relecture : ses lignes tombent juste avec le total' . ($receipt->getBankedAmount() > 0 ? ' et son opération a été retrouvée dans la Banque.' : '.') . ' « Corriger » permet de tout revoir.');
+
+                return $this->redirectToRoute('app_courses_receipt_show', ['publicId' => $receipt->getPublicId()]);
+            }
+
             if ($receipt->getStatus() === CourseReceipt::STATUS_FAILED) {
-                $this->addFlash('error', "L'analyse automatique a echoue : " . implode(' ', $receipt->getProcessingErrors()) . ' Vous pouvez completer le ticket manuellement depuis la relecture.');
+                $this->addFlash('error', "La lecture automatique a échoué : " . implode(' ', $receipt->getProcessingErrors()) . ' Vous pouvez saisir les lignes à la main ci-dessous.');
+            } elseif ($receipt->getLines()->count() === 0) {
+                $this->addFlash('warning', 'Le fichier a été lu, mais aucune ligne de produit n\'a été reconnue. Saisissez les lignes à la main ci-dessous.');
             } else {
-                $this->addFlash('success', 'Ticket analyse. Verifiez et completez les lignes detectees.');
+                $this->addFlash('success', 'Ticket lu. Comparez les lignes au ticket avant de confirmer.');
             }
 
             return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $receipt->getPublicId()]);
@@ -92,7 +147,58 @@ class CourseController extends AbstractController
         ]);
     }
 
+    /**
+     * Retente la confirmation sans relecture de tous les tickets a relire: utile apres avoir ajoute des
+     * operations dans la Banque, archive un doublon, ou recu le second ticket d'une operation partagee.
+     */
+    #[Route('/receipts/recheck', name: 'receipts_recheck', methods: ['POST'])]
+    public function receiptsRecheck(Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptAutoConfirmer $autoConfirmer, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_receipts_recheck', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $confirmed = 0;
+        $pending = 0;
+        foreach (array_reverse($receiptRepository->findPendingReviewForUser($this->getUser())) as $receipt) {
+            if (!$receipt->isPendingReview()) {
+                continue;
+            }
+            $autoConfirmer->attemptAndNote($this->getUser(), $receipt);
+            $entityManager->flush();
+        }
+        foreach ($receiptRepository->findPendingReviewForUser($this->getUser()) as $receipt) {
+            ++$pending;
+        }
+        $confirmed = count(array_filter($receiptRepository->findConfirmedForUser($this->getUser(), 500), static fn (CourseReceipt $receipt): bool => $receipt->getAutoConfirmedAt() !== null && $receipt->getAutoConfirmedAt() >= new \DateTime('-1 minute')));
+        $this->addFlash($confirmed > 0 ? 'success' : 'info', sprintf('%d ticket(s) confirmé(s) sans relecture ; %d restent à relire, avec la raison sous chacun.', $confirmed, $pending));
+
+        return $this->redirectToRoute('app_courses_receipts');
+    }
+
+    #[Route('/receipts/new', name: 'receipt_new', methods: ['POST'])]
+    public function receiptNew(Request $request, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_receipt_new', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+
+        // Saisie a la main: un ticket vide, sans fichier, qui passe par le meme ecran de relecture.
+        $receipt = (new CourseReceipt())
+            ->setUser($this->getUser())
+            ->setSourceFormat(CourseReceipt::SOURCE_MANUAL)
+            ->setStatus(CourseReceipt::STATUS_PENDING_REVIEW);
+        $entityManager->persist($receipt);
+        $entityManager->flush();
+
+        return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $receipt->getPublicId()]);
+    }
+
+    /**
+     * Relecture d'un ticket importe ou saisi, et correction d'un ticket deja confirme: meme ecran.
+     * A la correction, les operations de la Banque suivent (voir CourseReceiptReviewService::confirm()).
+     */
     #[Route('/receipts/{publicId}/review', name: 'receipt_review', methods: ['GET', 'POST'])]
+    #[Route('/receipts/{publicId}/edit', name: 'receipt_edit', methods: ['GET', 'POST'])]
     public function receiptReview(
         string $publicId,
         Request $request,
@@ -106,86 +212,249 @@ class CourseController extends AbstractController
         CourseProductManager $productManager,
         CourseCategoryRepository $categoryRepository,
         BankEncryptionService $encryption,
+        CourseAiReader $aiReader,
+        CourseBankBridge $bankBridge,
         EntityManagerInterface $entityManager,
     ): Response {
+        $editing = $request->attributes->get('_route') === 'app_courses_receipt_edit';
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
-        if ($receipt->isConfirmed()) {
-            return $this->redirectToRoute('app_courses_receipt_show', ['publicId' => $receipt->getPublicId()]);
-        }
+        if ($receipt->isArchived()) {
+            $this->addFlash('warning', 'Ce ticket est archivé : il n\'est plus modifiable.');
 
-        if ($request->isMethod('POST')) {
+            return $this->redirectToRoute('app_courses_receipts');
+        }
+        if ($receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+            $this->addFlash('info', 'La lecture de ce ticket est encore en cours.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
+        if ($editing !== $receipt->isConfirmed()) {
+            return $this->redirectToRoute($receipt->isConfirmed() ? 'app_courses_receipt_show' : 'app_courses_receipt_review', ['publicId' => $receipt->getPublicId()]);
+        }
+        $submitted = $request->isMethod('POST');
+
+
+        if ($submitted) {
             if (!$this->isCsrfTokenValid('courses_receipt_confirm_' . $publicId, (string) $request->request->get('_token'))) {
                 throw $this->createAccessDeniedException('Token CSRF invalide.');
             }
 
-            $account = $this->accountFromRequest($request, 'account', $accountRepository);
-            if ($account === null) {
-                $this->addFlash('error', 'Choisissez le compte qui a paye ce ticket.');
+            // Une date absente ou illisible n'est jamais remplacee en silence par la date du jour.
+            $purchaseDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->request->get('purchaseDate'));
+            $totalRaw = trim(str_replace(',', '.', (string) $request->request->get('totalToPay', '')));
+            if ($purchaseDate === false) {
+                $this->addFlash('error', 'Indiquez la date d\'achat du ticket.');
             } else {
                 try {
-                    $purchaseDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->request->get('purchaseDate')) ?: new \DateTimeImmutable('today');
                     $reviewService->confirm(
                         $this->getUser(),
                         $receipt,
-                        $account,
                         (string) $request->request->get('store'),
                         (string) $request->request->get('newStoreName'),
                         $purchaseDate,
                         (array) $request->request->all('lines'),
+                        (array) $request->request->all('payments'),
+                        is_numeric($totalRaw) ? (float) $totalRaw : null,
                     );
                     $entityManager->flush();
-                    $this->addFlash('success', 'Ticket confirme et reporte dans Bank Manager.');
+                    $banked = $receipt->getBankedAmount();
+                    $this->addFlash('success', $banked > 0
+                        ? sprintf('Ticket %s : %s € écrits dans la Banque.', $editing ? 'corrigé' : 'confirmé', number_format($banked, 2, ',', ' '))
+                        : sprintf('Ticket %s. Rien n\'est écrit dans la Banque : tout le paiement est hors Banque.', $editing ? 'corrigé' : 'confirmé'));
+                    foreach ($reviewService->notices() as $notice) {
+                        $this->addFlash('info', $notice);
+                    }
 
                     return $this->redirectToRoute('app_courses_receipt_show', ['publicId' => $receipt->getPublicId()]);
                 } catch (\InvalidArgumentException|\DomainException $exception) {
+                    // Rien n'est enregistre: les saisies sont reaffichees telles quelles.
+                    $entityManager->clear();
+                    $receipt = $this->receiptOr404($publicId, $receiptRepository);
                     $this->addFlash('error', $exception->getMessage());
                 }
             }
         }
 
-        if ($request->isMethod('POST')) {
-            // La validation a echoue plus haut : on reaffiche exactement ce que l'utilisateur a saisi
-            // (et non les donnees originales en base), pour ne jamais perdre ses corrections en cours.
+        if ($submitted) {
+            // La validation a echoue plus haut: on reaffiche exactement ce que l'utilisateur a saisi
+            // (et non les donnees de la base), pour ne jamais perdre ses corrections en cours.
             $lineRows = $this->lineRowsFromSubmission((array) $request->request->all('lines'), $productRepository, $categoryRepository);
-            $selectedAccountPublicId = (string) $request->request->get('account', '');
+            $paymentRows = $this->paymentRowsFromSubmission((array) $request->request->all('payments'));
             $selectedPurchaseDate = (string) $request->request->get('purchaseDate', '');
             $selectedStorePublicId = (string) $request->request->get('store', '');
             $selectedNewStoreName = (string) $request->request->get('newStoreName', '');
+            $totalToPay = (string) $request->request->get('totalToPay', '');
         } else {
             $lineRows = [];
             foreach ($receipt->getLines() as $line) {
                 $lineRows[] = [
                     'rawLabel' => $encryption->decrypt($line->getEncryptedRawLabel()),
+                    'kind' => $line->getKind(),
                     'product' => $line->getProduct(),
-                    'newProductName' => '',
+                    // Sans produit reconnu, le libelle du ticket est propose comme nom du nouveau produit.
+                    'newProductName' => $line->getProduct() === null && $line->isProduct() ? $encryption->decrypt($line->getEncryptedRawLabel()) : '',
                     'category' => $line->getCategory(),
                     'quantity' => $line->getQuantity(),
                     'unit' => $line->getUnit(),
                     'unitPrice' => $line->getUnitPrice(),
                     'lineTotal' => $line->getLineTotal(),
-                    'confidence' => $line->getConfidence(),
+                    'discount' => $line->getDiscountAmount(),
+                    'barcode' => $line->getBarcode(),
+                    'confidence' => $editing ? null : $line->getConfidence(),
                 ];
             }
-            $selectedAccountPublicId = $receipt->getAccount()?->getPublicId() ?? '';
+            $paymentRows = $this->paymentRowsFromReceipt($receipt, $accountRepository);
             $selectedPurchaseDate = $receipt->getPurchaseDate() ? $receipt->getPurchaseDate()->format('Y-m-d') : '';
             $selectedStorePublicId = $receipt->getStore()?->getPublicId() ?? '';
             $selectedNewStoreName = $receipt->getStore() === null ? $encryption->decrypt($receipt->getEncryptedStoreNameGuess()) : '';
+            $total = $editing ? $receipt->getTotalAmount() : $receipt->getDetectedTotal();
+            $totalToPay = $total !== null ? number_format($total, 2, '.', '') : '';
         }
 
         return $this->render('courses/review.html.twig', [
             'receipt' => $receipt,
+            'editing' => $editing,
             'lineRows' => $lineRows,
-            'selectedAccountPublicId' => $selectedAccountPublicId,
+            'paymentRows' => $paymentRows,
+            'paymentKinds' => CourseReceiptPayment::KIND_LABELS,
+            'totalToPay' => $totalToPay,
             'selectedPurchaseDate' => $selectedPurchaseDate,
             'selectedStorePublicId' => $selectedStorePublicId,
             'selectedNewStoreName' => $selectedNewStoreName,
             'accountChoices' => $this->accountChoices($accountRepository, $accountManager),
-            'stores' => $storeRepository->findActiveForUser($this->getUser()),
+            'detectedTotal' => $receipt->getDetectedTotal(),
+            'aiConfigured' => $aiReader->isConfigured(),
+            'readingLabel' => $aiReader->modelLabel((string) $receipt->getReadingFormat()),
+            'duplicates' => $editing ? [] : $this->possibleDuplicates($receipt, $receiptRepository, $bankBridge),
+            'stores' => $this->sortedStores($storeRepository),
             'storeManager' => $storeManager,
-            'products' => $productRepository->findActiveForUser($this->getUser()),
+            'products' => $this->sortedProducts($productRepository),
             'productManager' => $productManager,
             'categories' => $categoryRepository->findActiveForUser($this->getUser()),
         ]);
+    }
+
+    /**
+     * Operations de la Banque qui peuvent porter une partie du paiement d'un ticket: meme montant, sur
+     * tous les comptes (ou sur le compte demande). Appele par l'ecran de relecture a chaque changement de
+     * montant ou de date. Sans operation du montant exact, renvoie aussi les operations d'un montant
+     * proche: le total lu sur le ticket est alors peut-etre faux.
+     */
+    #[Route('/receipts/{publicId}/bank-candidates', name: 'receipt_bank_candidates', methods: ['GET'])]
+    public function receiptBankCandidates(
+        string $publicId,
+        Request $request,
+        CourseReceiptRepository $receiptRepository,
+        BankAccountRepository $accountRepository,
+        BankAccountManager $accountManager,
+        CourseBankBridge $bankBridge,
+        BankEncryptionService $encryption,
+        CourseReceiptPaymentRepository $paymentRepository,
+        CourseStoreManager $storeManager,
+    ): JsonResponse {
+        $receipt = $this->receiptOr404($publicId, $receiptRepository);
+        $accountValue = (string) $request->query->get('account', '');
+        $account = $accountValue !== '' ? $accountRepository->findOneForUserByPublicId($this->getUser(), $accountValue) : null;
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->query->get('date'));
+        $amount = (float) str_replace(',', '.', (string) $request->query->get('amount'));
+        if (($account !== null && $account->isLoan()) || $date === false || $amount < 0.005) {
+            return $this->json(['candidates' => [], 'near' => [], 'taken' => []]);
+        }
+        $name = static fn (CourseReceipt $other): string => sprintf(
+            'ticket de %s € du %s%s',
+            number_format($other->getTotalAmount(), 2, ',', ' '),
+            $other->getPurchaseDate()?->format('d/m/Y') ?? '?',
+            $other->getStore() !== null ? ' (' . $storeManager->name($other->getStore()) . ')' : '',
+        );
+
+        $describe = static function (BankTransaction $transaction) use ($bankBridge, $accountManager): array {
+            $account = $transaction->getAccount();
+
+            return [
+                'id' => $transaction->getPublicId(),
+                'date' => $transaction->getDate()->format('d/m/Y'),
+                'label' => $bankBridge->label($transaction),
+                'amount' => number_format($transaction->getAbsoluteAmount(), 2, ',', ' '),
+                'account' => $account?->getPublicId(),
+                'accountName' => $account !== null ? $accountManager->displayName($account) : '',
+                'verified' => $transaction->isVerified(),
+                'planned' => !$transaction->isReal(),
+            ];
+        };
+
+        $candidates = [];
+        foreach ($bankBridge->candidates($this->getUser(), $account, $amount, $date, $receipt) as $candidate) {
+            // Operation deja portee en partie par d'autres tickets: ce paiement en prend le reste.
+            $with = $candidate['shared'] ? array_map(static fn ($payment): string => $name($payment->getReceipt()), $paymentRepository->findForTransaction($this->getUser(), $candidate['transaction'], $receipt)) : [];
+            $candidates[] = $describe($candidate['transaction']) + ['proposed' => $candidate['proposed'], 'current' => $candidate['current'], 'sharedWith' => $with, 'waiting' => false];
+        }
+        $proposed = static fn (array $list): array => array_filter($list, static fn (array $candidate): bool => $candidate['proposed'] || $candidate['current']);
+        $taken = [];
+        if ($proposed($candidates) === []) {
+            // L'operation de ce montant existe mais un autre ticket la porte deja: doublon probable.
+            foreach ($bankBridge->takenBy($this->getUser(), $amount, $date, $receipt) as $entry) {
+                foreach ($entry['receipts'] as $other) {
+                    $taken[] = ['operation' => $describe($entry['transaction']), 'receipt' => $name($other), 'url' => $this->generateUrl('app_courses_receipt_show', ['publicId' => $other->getPublicId()])];
+                }
+            }
+            // Seconde possibilite: une operation qui regle en une fois ce ticket et d'autres tickets a relire.
+            foreach ($bankBridge->sharedCandidates($this->getUser(), $amount, $date, $receipt, $bankBridge->sharingPartners($this->getUser(), $receipt, $date)) as $option) {
+                if ($account !== null && $option['transaction']->getAccount() !== $account) {
+                    continue;
+                }
+                $candidates[] = $describe($option['transaction']) + ['proposed' => true, 'current' => false, 'sharedWith' => array_map($name, $option['partners']), 'waiting' => true];
+            }
+        }
+        $near = [];
+        if ($proposed($candidates) === [] && $taken === []) {
+            $store = $receipt->getStore() !== null ? $encryption->decrypt($receipt->getStore()->getEncryptedName()) : $encryption->decrypt($receipt->getEncryptedStoreNameGuess());
+            $words = array_filter([(string) $receipt->getStoreChainGuess(), (string) $receipt->getStore()?->getChain(), (string) strtok($store, ' ')]);
+            foreach ($bankBridge->nearMisses($this->getUser(), $amount, $date, $receipt, $words) as $miss) {
+                $near[] = $describe($miss['transaction']) + ['named' => $miss['named']];
+            }
+        }
+
+        return $this->json(['candidates' => $candidates, 'near' => $near, 'taken' => $taken]);
+    }
+
+    /** Lit tout de suite un ticket reste en attente de lecture (lecture a part non lancee ou interrompue). */
+    #[Route('/receipts/{publicId}/read-now', name: 'receipt_read_now', methods: ['POST'])]
+    public function receiptReadNow(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptImportService $importService, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_receipt_read_' . $publicId, (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $receipt = $this->receiptOr404($publicId, $receiptRepository);
+        @set_time_limit(300);
+        $importService->readPending($receipt);
+        $entityManager->flush();
+
+        return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $publicId]);
+    }
+
+    /**
+     * Relecture par Claude, a la demande: les lignes affichees sont remplacees par sa lecture. Ce qui
+     * part: l'image du ticket, lignes personnelles blanchies, et le texte lu sans ces lignes.
+     */
+    #[Route('/receipts/{publicId}/ai-read', name: 'receipt_ai_read', methods: ['POST'])]
+    public function receiptAiRead(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptImportService $importService, CourseAiReader $aiReader, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_receipt_ai_' . $publicId, (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $receipt = $this->receiptOr404($publicId, $receiptRepository);
+        @set_time_limit(360);
+        try {
+            $importService->rereadWithAiFromAttachment($this->getUser(), $receipt);
+            $entityManager->flush();
+            $this->addFlash('success', sprintf('Ticket relu par %s : comparez les lignes au ticket avant de confirmer.', $aiReader->modelLabel((string) $receipt->getReadingFormat()) ?? 'Claude'));
+        } catch (CourseAiException $exception) {
+            // L'appel est compte meme s'il a echoue.
+            $entityManager->flush();
+            $this->addFlash('error', $exception->getMessage());
+        }
+
+        return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $publicId]);
     }
 
     #[Route('/receipts/{publicId}', name: 'receipt_show', methods: ['GET'])]
@@ -198,6 +467,7 @@ class CourseController extends AbstractController
         CourseProductManager $productManager,
         BankAccountManager $accountManager,
         BankEncryptionService $encryption,
+        CourseBankBridge $bankBridge,
     ): Response {
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
 
@@ -205,6 +475,7 @@ class CourseController extends AbstractController
         foreach ($receipt->getLines() as $line) {
             $lineRows[] = [
                 'publicId' => $line->getPublicId(),
+                'kind' => $line->getKind(),
                 'rawLabel' => $encryption->decrypt($line->getEncryptedRawLabel()),
                 'product' => $line->getProduct(),
                 'productName' => $line->getProduct() !== null ? $productManager->name($line->getProduct()) : null,
@@ -213,17 +484,32 @@ class CourseController extends AbstractController
                 'unit' => $line->getUnit(),
                 'unitPrice' => $line->getUnitPrice(),
                 'lineTotal' => $line->getLineTotal(),
+                'discount' => $line->getDiscountAmount(),
+                'paid' => $line->getPaidAmount(),
+            ];
+        }
+
+        $paymentRows = [];
+        foreach ($receipt->getPayments() as $payment) {
+            $transaction = $payment->getBankTransaction();
+            $paymentRows[] = [
+                'kindLabel' => $payment->getKindLabel(),
+                'amount' => $payment->getAmount(),
+                'accountName' => $payment->getAccount() !== null ? $accountManager->displayName($payment->getAccount()) : null,
+                'transaction' => $transaction,
+                'transactionLabel' => $transaction !== null ? $bankBridge->label($transaction) : null,
+                'attachedExisting' => $payment->isAttachedExisting(),
             ];
         }
 
         return $this->render('courses/receipt_show.html.twig', [
             'receipt' => $receipt,
             'lineRows' => $lineRows,
+            'paymentRows' => $paymentRows,
             'attachments' => $attachmentRepository->findActiveForReceipt($receipt),
             'productChoices' => $this->productChoices($productRepository, $productManager),
             'storeManager' => $storeManager,
             'productManager' => $productManager,
-            'accountManager' => $accountManager,
         ]);
     }
 
@@ -253,7 +539,7 @@ class CourseController extends AbstractController
         try {
             $reviewService->reassignLineProduct($this->getUser(), $line, $product);
             $entityManager->flush();
-            $this->addFlash('success', 'Le produit de cette ligne a ete corrige.');
+            $this->addFlash('success', 'Le produit de cette ligne a été corrigé.');
         } catch (\DomainException $exception) {
             $this->addFlash('error', $exception->getMessage());
         }
@@ -262,16 +548,19 @@ class CourseController extends AbstractController
     }
 
     #[Route('/receipts/{publicId}/archive', name: 'receipt_archive', methods: ['POST'])]
-    public function receiptArchive(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, EntityManagerInterface $entityManager): Response
+    public function receiptArchive(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptReviewService $reviewService, EntityManagerInterface $entityManager): Response
     {
         if (!$this->isCsrfTokenValid('courses_receipt_archive_' . $publicId, (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF invalide.');
         }
 
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
-        $receipt->archive();
+        $reviewService->archive($this->getUser(), $receipt);
         $entityManager->flush();
-        $this->addFlash('warning', 'Le ticket a ete archive.');
+        $this->addFlash('warning', 'Le ticket a été archivé.');
+        foreach ($reviewService->notices() as $notice) {
+            $this->addFlash('info', $notice);
+        }
 
         return $this->redirectToRoute('app_courses_receipts');
     }
@@ -280,21 +569,34 @@ class CourseController extends AbstractController
     public function stores(CourseStoreRepository $storeRepository, CourseStoreManager $storeManager): Response
     {
         return $this->render('courses/stores.html.twig', [
-            'stores' => $storeRepository->findActiveForUser($this->getUser()),
+            'stores' => $this->sortedStores($storeRepository),
             'storeManager' => $storeManager,
+        ]);
+    }
+
+    /** Tout ce qui a ete achete dans un magasin: dernier prix de chaque produit, et comparaison avec les autres magasins. */
+    #[Route('/stores/{publicId}', name: 'store_show', requirements: ['publicId' => '[0-9A-HJKMNP-TV-Z]{26}'], methods: ['GET'])]
+    public function storeShow(string $publicId, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, CourseProductPriceAnalyticsService $analytics): Response
+    {
+        $store = $this->storeOr404($publicId, $storeRepository);
+
+        return $this->render('courses/store_show.html.twig', [
+            'store' => $store,
+            'storeName' => $storeManager->name($store),
+            'rows' => $analytics->storeCatalog($this->getUser(), $store),
         ]);
     }
 
     #[Route('/stores/new', name: 'store_new', methods: ['GET', 'POST'])]
     public function storeNew(Request $request, CourseStoreManager $storeManager, EntityManagerInterface $entityManager): Response
     {
-        $form = $this->createForm(CourseStoreType::class);
+        $form = $this->createForm(CourseStoreType::class, ['country' => 'FR', 'usual' => true]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             $storeManager->save($this->getUser(), new CourseStore(), $form->getData());
             $entityManager->flush();
-            $this->addFlash('success', 'Le magasin a ete cree.');
+            $this->addFlash('success', 'Le magasin a été créé.');
 
             return $this->redirectToRoute('app_courses_stores');
         }
@@ -310,18 +612,61 @@ class CourseController extends AbstractController
             'name' => $storeManager->name($store),
             'chain' => $store->getChain(),
             'address' => $storeManager->address($store),
+            'country' => $store->getCountry(),
+            'usual' => $store->isUsual(),
         ]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             $storeManager->save($this->getUser(), $store, $form->getData());
             $entityManager->flush();
-            $this->addFlash('success', 'Le magasin a ete modifie.');
+            $this->addFlash('success', 'Le magasin a été modifié.');
 
             return $this->redirectToRoute('app_courses_stores');
         }
 
-        return $this->render('courses/store_form.html.twig', ['title' => 'Modifier le magasin', 'form' => $form]);
+        return $this->render('courses/store_form.html.twig', [
+            'title' => 'Modifier le magasin',
+            'form' => $form,
+            'store' => $store,
+            'others' => array_values(array_filter($this->sortedStores($storeRepository), static fn (CourseStore $other): bool => $other !== $store)),
+            'storeManager' => $storeManager,
+        ]);
+    }
+
+    /** Fusionne ce magasin dans un autre: ses tickets, ses offres et ses libelles appris passent a l'autre. */
+    #[Route('/stores/{publicId}/merge', name: 'store_merge', methods: ['POST'])]
+    public function storeMerge(string $publicId, Request $request, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, EntityManagerInterface $entityManager): Response
+    {
+        $store = $this->storeOr404($publicId, $storeRepository);
+        if (!$this->isCsrfTokenValid('courses_store_merge_' . $store->getPublicId(), (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $target = $storeRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('target'));
+        if ($target === null || $target === $store || $target->isArchived()) {
+            $this->addFlash('error', 'Choisissez le magasin à garder.');
+
+            return $this->redirectToRoute('app_courses_store_edit', ['publicId' => $store->getPublicId()]);
+        }
+        $moved = $storeManager->merge($this->getUser(), $store, $target);
+        $entityManager->flush();
+        $this->addFlash('success', sprintf('« %s » est fusionné dans « %s » : %d ticket(s) repris. Les prochains tickets portant cet en-tête iront au magasin gardé.', $storeManager->name($store), $storeManager->name($target), $moved));
+
+        return $this->redirectToRoute('app_courses_store_show', ['publicId' => $target->getPublicId()]);
+    }
+
+    /** Bascule "magasin d'habitude": seuls ceux-la entrent dans le calcul des listes de courses. */
+    #[Route('/stores/{publicId}/usual', name: 'store_usual', methods: ['POST'])]
+    public function storeUsual(string $publicId, Request $request, CourseStoreRepository $storeRepository, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_store_usual_' . $publicId, (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $store = $this->storeOr404($publicId, $storeRepository);
+        $store->setUsual(!$store->isUsual());
+        $entityManager->flush();
+
+        return $this->redirectToRoute('app_courses_stores');
     }
 
     #[Route('/stores/{publicId}/archive', name: 'store_archive', methods: ['POST'])]
@@ -333,17 +678,64 @@ class CourseController extends AbstractController
 
         $storeManager->archive($this->getUser(), $this->storeOr404($publicId, $storeRepository));
         $entityManager->flush();
-        $this->addFlash('warning', 'Le magasin a ete archive.');
+        $this->addFlash('warning', 'Le magasin a été archivé.');
 
         return $this->redirectToRoute('app_courses_stores');
     }
 
     #[Route('/products', name: 'products', methods: ['GET'])]
-    public function products(CourseProductRepository $productRepository, CourseProductManager $productManager): Response
+    public function products(CourseProductRepository $productRepository, CourseProductManager $productManager, CourseReceiptLineRepository $lineRepository): Response
     {
         return $this->render('courses/products.html.twig', [
-            'products' => $productRepository->findActiveForUser($this->getUser()),
+            'products' => $this->sortedProducts($productRepository),
             'productManager' => $productManager,
+            'purchases' => $lineRepository->countConfirmedByProduct($this->getUser()),
+        ]);
+    }
+
+    /**
+     * Classer d'un coup les produits ranges dans "Autres" (ou sans categorie). Les tickets confirmes
+     * suivent, et la repartition de leurs operations dans la Banque est refaite.
+     */
+    #[Route('/products/classify', name: 'products_classify', methods: ['GET', 'POST'])]
+    public function productsClassify(
+        Request $request,
+        CourseProductRepository $productRepository,
+        CourseProductManager $productManager,
+        CourseCategoryRepository $categoryRepository,
+        CourseReceiptReviewService $reviewService,
+        CourseReceiptLineRepository $lineRepository,
+        EntityManagerInterface $entityManager,
+    ): Response {
+        $pending = array_values(array_filter($this->sortedProducts($productRepository), static fn (CourseProduct $product): bool => $product->getCategory() === null || mb_strtolower($product->getCategory()->getName()) === 'autres'));
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('courses_products_classify', (string) $request->request->get('_token'))) {
+                throw $this->createAccessDeniedException('Token CSRF invalide.');
+            }
+            $chosen = (array) $request->request->all('category');
+            $changes = [];
+            foreach ($pending as $product) {
+                $category = isset($chosen[$product->getPublicId()]) && $chosen[$product->getPublicId()] !== '' ? $categoryRepository->findOneForUserByPublicId($this->getUser(), (string) $chosen[$product->getPublicId()]) : null;
+                if ($category !== null && $category !== $product->getCategory()) {
+                    $changes[] = ['product' => $product, 'from' => $product->getCategory()];
+                    $product->setCategory($category);
+                }
+            }
+            $followed = $reviewService->followProductCategories($this->getUser(), $changes);
+            $entityManager->flush();
+            $this->addFlash($changes !== [] ? 'success' : 'info', $changes !== []
+                ? sprintf('%d produit(s) classé(s). %d ligne(s) de ticket ont suivi ; la répartition des opérations de %d ticket(s) a été refaite dans la Banque.', count($changes), $followed['lines'], $followed['receipts'])
+                : 'Aucune catégorie choisie : rien n\'a changé.');
+
+            return $this->redirectToRoute('app_courses_products_classify');
+        }
+
+        return $this->render('courses/products_classify.html.twig', [
+            'products' => $pending,
+            'productManager' => $productManager,
+            'categories' => $categoryRepository->findActiveForUser($this->getUser()),
+            'purchases' => $lineRepository->countConfirmedByProduct($this->getUser()),
         ]);
     }
 
@@ -358,7 +750,7 @@ class CourseController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             $productManager->save($this->getUser(), new CourseProduct(), $form->getData());
             $entityManager->flush();
-            $this->addFlash('success', 'Le produit a ete cree.');
+            $this->addFlash('success', 'Le produit a été créé.');
 
             return $this->redirectToRoute('app_courses_products');
         }
@@ -367,14 +759,18 @@ class CourseController extends AbstractController
     }
 
     #[Route('/products/{publicId}/edit', name: 'product_edit', methods: ['GET', 'POST'])]
-    public function productEdit(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, EntityManagerInterface $entityManager): Response
+    public function productEdit(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, CourseReceiptReviewService $reviewService, EntityManagerInterface $entityManager): Response
     {
         $product = $this->productOr404($publicId, $productRepository);
+        $previousCategory = $product->getCategory();
         $form = $this->createForm(CourseProductType::class, [
             'name' => $productManager->name($product),
             'category' => $product->getCategory(),
             'defaultUnit' => $product->getDefaultUnit(),
             'packageQuantity' => $product->getPackageQuantity(),
+            'contentUnit' => $product->getContentUnit(),
+            'barcode' => $product->getBarcode(),
+            'germanName' => $productManager->germanName($product),
         ], [
             'category_choices' => $this->categoryChoices($categoryRepository),
         ]);
@@ -382,13 +778,42 @@ class CourseController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $productManager->save($this->getUser(), $product, $form->getData());
+            // La nouvelle categorie est reportee sur les tickets confirmes et sur leurs operations.
+            $followed = $reviewService->followProductCategories($this->getUser(), [['product' => $product, 'from' => $previousCategory]]);
             $entityManager->flush();
-            $this->addFlash('success', 'Le produit a ete modifie.');
+            $this->addFlash('success', 'Le produit a été modifié.' . ($followed['lines'] > 0 ? sprintf(' %d ligne(s) de ticket ont suivi sa nouvelle catégorie ; la répartition des opérations de %d ticket(s) a été refaite dans la Banque.', $followed['lines'], $followed['receipts']) : ''));
 
             return $this->redirectToRoute('app_courses_products');
         }
 
-        return $this->render('courses/product_form.html.twig', ['title' => 'Modifier le produit', 'form' => $form]);
+        return $this->render('courses/product_form.html.twig', [
+            'title' => 'Modifier le produit',
+            'form' => $form,
+            'product' => $product,
+            'others' => array_values(array_filter($this->sortedProducts($productRepository), static fn (CourseProduct $other): bool => $other !== $product)),
+            'productManager' => $productManager,
+        ]);
+    }
+
+    /** Fusionne ce produit dans un autre: ses achats, ses libelles de ticket et ses offres passent a l'autre. */
+    #[Route('/products/{publicId}/merge', name: 'product_merge', methods: ['POST'])]
+    public function productMerge(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, EntityManagerInterface $entityManager): Response
+    {
+        $product = $this->productOr404($publicId, $productRepository);
+        if (!$this->isCsrfTokenValid('courses_product_merge_' . $product->getPublicId(), (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $target = $productRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('target'));
+        if ($target === null || $target === $product || $target->isArchived()) {
+            $this->addFlash('error', 'Choisissez le produit à garder.');
+
+            return $this->redirectToRoute('app_courses_product_edit', ['publicId' => $product->getPublicId()]);
+        }
+        $moved = $productManager->merge($this->getUser(), $product, $target);
+        $entityManager->flush();
+        $this->addFlash('success', sprintf('« %s » est fusionné dans « %s » : %d achat(s) repris. Les prochains tickets portant ses libellés iront au produit gardé.', $productManager->name($product), $productManager->name($target), $moved));
+
+        return $this->redirectToRoute('app_courses_analytics', ['product' => $target->getPublicId()]);
     }
 
     #[Route('/products/{publicId}/archive', name: 'product_archive', methods: ['POST'])]
@@ -400,7 +825,7 @@ class CourseController extends AbstractController
 
         $productManager->archive($this->getUser(), $this->productOr404($publicId, $productRepository));
         $entityManager->flush();
-        $this->addFlash('warning', 'Le produit a ete archive.');
+        $this->addFlash('warning', 'Le produit a été archivé.');
 
         return $this->redirectToRoute('app_courses_products');
     }
@@ -424,7 +849,7 @@ class CourseController extends AbstractController
             $list->setUser($this->getUser());
             $entityManager->persist($list);
             $entityManager->flush();
-            $this->addFlash('success', 'La liste de courses a ete creee.');
+            $this->addFlash('success', 'La liste de courses a été créée.');
 
             return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $list->getPublicId()]);
         }
@@ -439,15 +864,27 @@ class CourseController extends AbstractController
         CourseProductRepository $productRepository,
         CourseProductManager $productManager,
         CourseShoppingListOptimizer $optimizer,
+        CourseProductPriceAnalyticsService $priceAnalytics,
     ): Response {
         $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
         $itemForm = $this->createForm(CourseShoppingListItemType::class, null, [
             'product_choices' => $this->productChoices($productRepository, $productManager),
         ]);
 
+        $names = [];
+        $inList = [];
+        foreach ($list->getItems() as $item) {
+            $names[$item->getPublicId()] = $optimizer->name($item);
+            if ($item->getProduct() !== null) {
+                $inList[$item->getProduct()->getId()] = true;
+            }
+        }
+
         return $this->render('courses/shopping_list_show.html.twig', [
             'list' => $list,
             'itemForm' => $itemForm,
+            'itemNames' => $names,
+            'frequent' => $list->isArchived() ? [] : $priceAnalytics->frequentProducts($this->getUser(), 8, array_keys($inList)),
             'productManager' => $productManager,
             'bestSingleStore' => $list->getItems()->count() > 0 ? $optimizer->bestSingleStore($this->getUser(), $list) : null,
             'multiStoreSplit' => $list->getItems()->count() > 0 ? $optimizer->multiStoreSplit($this->getUser(), $list) : null,
@@ -461,6 +898,7 @@ class CourseController extends AbstractController
         CourseShoppingListRepository $shoppingListRepository,
         CourseProductRepository $productRepository,
         CourseProductManager $productManager,
+        BankEncryptionService $encryption,
         EntityManagerInterface $entityManager,
     ): Response {
         $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
@@ -469,17 +907,37 @@ class CourseController extends AbstractController
         ]);
         $form->handleRequest($request);
 
-        if ($form->isSubmitted() && $form->isValid()) {
-            $data = $form->getData();
+        $data = $form->isSubmitted() && $form->isValid() ? $form->getData() : null;
+        $label = trim((string) ($data['label'] ?? ''));
+        if ($data !== null && (($data['product'] ?? null) !== null || $label !== '')) {
             $item = (new CourseShoppingListItem())
-                ->setProduct($data['product'])
+                ->setProduct($data['product'] ?? null)
+                // Un article libre n'est pas au catalogue: il porte son nom, et n'aura pas de prix.
+                ->setEncryptedLabel(($data['product'] ?? null) === null ? $encryption->encrypt($label) : null)
                 ->setDesiredQuantity($data['desiredQuantity'])
                 ->setUnit($data['unit']);
             $list->addItem($item);
             $entityManager->flush();
-            $this->addFlash('success', 'Article ajoute a la liste.');
+            $this->addFlash('success', 'Article ajouté à la liste.');
         } else {
-            $this->addFlash('error', 'Choisissez un produit valide pour l\'ajouter a la liste.');
+            $this->addFlash('error', 'Choisissez un produit du catalogue ou saisissez un article libre, avec une quantité.');
+        }
+
+        return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
+    }
+
+    /** Ajout en un clic d'un produit souvent achete (une unite, dans l'unite habituelle du produit). */
+    #[Route('/shopping-lists/{publicId}/items/quick', name: 'shopping_list_item_quick', methods: ['POST'])]
+    public function shoppingListItemQuick(string $publicId, Request $request, CourseShoppingListRepository $shoppingListRepository, CourseProductRepository $productRepository, EntityManagerInterface $entityManager): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_list_quick_' . $publicId, (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
+        $product = $productRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('product'));
+        if ($product !== null) {
+            $list->addItem((new CourseShoppingListItem())->setProduct($product)->setDesiredQuantity(1)->setUnit($product->getDefaultUnit()));
+            $entityManager->flush();
         }
 
         return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
@@ -533,23 +991,27 @@ class CourseController extends AbstractController
 
         $this->shoppingListOr404($publicId, $shoppingListRepository)->archive();
         $entityManager->flush();
-        $this->addFlash('warning', 'La liste de courses a ete archivee.');
+        $this->addFlash('warning', 'La liste de courses a été archivée.');
 
         return $this->redirectToRoute('app_courses_shopping_lists');
     }
 
     /**
-     * @param array<int,array{rawLabel?:string,product?:string,newProductName?:string,category?:string,quantity?:mixed,unit?:string,unitPrice?:mixed,lineTotal?:mixed}> $rawLines
-     * @return array<int,array{rawLabel:string,product:?CourseProduct,newProductName:string,category:?\App\Entity\CourseCategory,quantity:string,unit:string,unitPrice:string,lineTotal:string,confidence:?string}>
+     * @param array<int, mixed> $rawLines
+     * @return list<array<string, mixed>>
      */
     private function lineRowsFromSubmission(array $rawLines, CourseProductRepository $productRepository, CourseCategoryRepository $categoryRepository): array
     {
         $rows = [];
         foreach ($rawLines as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
             $productPublicId = trim((string) ($row['product'] ?? ''));
             $categoryPublicId = trim((string) ($row['category'] ?? ''));
             $rows[] = [
                 'rawLabel' => (string) ($row['rawLabel'] ?? ''),
+                'kind' => (string) ($row['kind'] ?? CourseReceiptLine::KIND_PRODUCT),
                 'product' => $productPublicId !== '' ? $productRepository->findOneForUserByPublicId($this->getUser(), $productPublicId) : null,
                 'newProductName' => (string) ($row['newProductName'] ?? ''),
                 'category' => $categoryPublicId !== '' ? $categoryRepository->findOneForUserByPublicId($this->getUser(), $categoryPublicId) : null,
@@ -557,11 +1019,90 @@ class CourseController extends AbstractController
                 'unit' => (string) ($row['unit'] ?? CourseProduct::UNIT_PIECE),
                 'unitPrice' => (string) ($row['unitPrice'] ?? ''),
                 'lineTotal' => (string) ($row['lineTotal'] ?? ''),
+                'discount' => (string) ($row['discount'] ?? ''),
+                'barcode' => (string) ($row['barcode'] ?? ''),
                 'confidence' => null,
             ];
         }
 
         return $rows;
+    }
+
+    /**
+     * @param array<int, mixed> $rawPayments
+     * @return list<array{kind:string, amount:string, account:string, operation:string}>
+     */
+    private function paymentRowsFromSubmission(array $rawPayments): array
+    {
+        $rows = [];
+        foreach ($rawPayments as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $rows[] = [
+                'kind' => (string) ($row['kind'] ?? CourseParsedPayment::KIND_CARD),
+                'amount' => (string) ($row['amount'] ?? ''),
+                'account' => (string) ($row['account'] ?? ''),
+                'operation' => (string) ($row['operation'] ?? ''),
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Parties du paiement a afficher: celles du ticket deja confirme, sinon celles lues sur le ticket,
+     * sinon une seule partie pour le total. Un moyen qui ne passe pas par un compte (bon d'achat,
+     * cagnotte, especes, titres-restaurant) est propose "hors Banque"; pour une carte, le compte n'est
+     * pre-rempli que s'il a ete choisi a l'import ou s'il n'existe qu'un compte possible.
+     *
+     * @return list<array{kind:string, amount:string, account:string, operation:string}>
+     */
+    private function paymentRowsFromReceipt(CourseReceipt $receipt, BankAccountRepository $accountRepository): array
+    {
+        $rows = [];
+        if ($receipt->getPayments()->count() > 0) {
+            foreach ($receipt->getPayments() as $payment) {
+                $rows[] = [
+                    'kind' => $payment->getKind(),
+                    'amount' => number_format($payment->getAmount(), 2, '.', ''),
+                    'account' => $payment->getAccount()?->getPublicId() ?? CourseReceiptReviewService::ACCOUNT_OUTSIDE,
+                    'operation' => $payment->getBankTransaction()?->getPublicId() ?? ($payment->getAccount() !== null ? CourseReceiptReviewService::OPERATION_NEW : ''),
+                ];
+            }
+
+            return $rows;
+        }
+
+        $paying = array_values(array_filter($accountRepository->findActiveForUser($this->getUser()), static fn (BankAccount $account): bool => !$account->isLoan()));
+        $default = $receipt->getAccount()?->getPublicId() ?? (count($paying) === 1 ? $paying[0]->getPublicId() : '');
+        foreach ($receipt->getDetectedPayments() as $detected) {
+            $kind = (string) ($detected['kind'] ?? CourseParsedPayment::KIND_OTHER);
+            $rows[] = [
+                'kind' => $kind,
+                'amount' => number_format((float) ($detected['amount'] ?? 0), 2, '.', ''),
+                'account' => $kind === CourseParsedPayment::KIND_CARD ? $default : ($kind === CourseParsedPayment::KIND_OTHER ? '' : CourseReceiptReviewService::ACCOUNT_OUTSIDE),
+                'operation' => '',
+            ];
+        }
+        if ($rows === []) {
+            $total = $receipt->getDetectedTotal();
+            $rows[] = ['kind' => CourseParsedPayment::KIND_CARD, 'amount' => $total !== null ? number_format($total, 2, '.', '') : '', 'account' => $default, 'operation' => ''];
+        }
+
+        return $rows;
+    }
+
+    /** @return CourseProduct[] produits actifs, par ordre alphabetique */
+    private function sortedProducts(CourseProductRepository $repository): array
+    {
+        return $this->sorter->sort($repository->findActiveForUser($this->getUser()), fn (CourseProduct $product): string => $this->productNames->name($product));
+    }
+
+    /** @return CourseStore[] magasins actifs, par ordre alphabetique */
+    private function sortedStores(CourseStoreRepository $repository): array
+    {
+        return $this->sorter->sort($repository->findActiveForUser($this->getUser()), fn (CourseStore $store): string => $this->storeNames->name($store));
     }
 
     private function receiptOr404(string $publicId, CourseReceiptRepository $repository): CourseReceipt
@@ -572,6 +1113,31 @@ class CourseController extends AbstractController
         }
 
         return $receipt;
+    }
+
+    /**
+     * Tickets dont celui-ci est peut-etre le doublon: meme enseigne et meme total a trois jours pres, ou
+     * ticket qui porte deja l'operation que ce ticket chercherait.
+     *
+     * @return list<CourseReceipt>
+     */
+    private function possibleDuplicates(CourseReceipt $receipt, CourseReceiptRepository $receiptRepository, CourseBankBridge $bankBridge): array
+    {
+        $found = [];
+        foreach ($receiptRepository->findPossibleDuplicates($this->getUser(), $receipt) as $other) {
+            $found[$other->getPublicId()] = $other;
+        }
+        $date = $receipt->getPurchaseDate();
+        $amount = $bankBridge->bankAmount($receipt);
+        if ($date !== null && $amount >= 0.005 && $receipt->isPendingReview()) {
+            foreach ($bankBridge->takenBy($this->getUser(), $amount, $date, $receipt) as $entry) {
+                foreach ($entry['receipts'] as $other) {
+                    $found[$other->getPublicId()] = $other;
+                }
+            }
+        }
+
+        return array_values($found);
     }
 
     private function storeOr404(string $publicId, CourseStoreRepository $repository): CourseStore
@@ -608,6 +1174,10 @@ class CourseController extends AbstractController
     {
         $choices = [];
         foreach ($accountRepository->findActiveForUser($this->getUser()) as $account) {
+            // Un pret ne porte pas d'operation: il ne peut pas payer un ticket.
+            if ($account->isLoan()) {
+                continue;
+            }
             $label = $accountManager->displayName($account);
             $choices[$label !== '' ? $label : 'Compte ' . substr($account->getPublicId(), -6)] = $account;
         }
@@ -628,7 +1198,7 @@ class CourseController extends AbstractController
     private function productChoices(CourseProductRepository $productRepository, CourseProductManager $productManager): array
     {
         $choices = [];
-        foreach ($productRepository->findActiveForUser($this->getUser()) as $product) {
+        foreach ($this->sortedProducts($productRepository) as $product) {
             $choices[$productManager->name($product)] = $product;
         }
 
@@ -645,10 +1215,4 @@ class CourseController extends AbstractController
         return $choices;
     }
 
-    private function accountFromRequest(Request $request, string $key, BankAccountRepository $repository): ?BankAccount
-    {
-        $value = (string) $request->request->get($key, '');
-
-        return $value !== '' ? $repository->findOneForUserByPublicId($this->getUser(), $value) : null;
-    }
 }

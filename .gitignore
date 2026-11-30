@@ -30,3 +30,6 @@ yarn-error.log
 /test-results/
 /playwright-report/
 ###< symfony/webpack-encore-bundle ###
+
+# Tickets de caisse réels (données personnelles), utilisés pour régler la lecture
+/docs/tickets/

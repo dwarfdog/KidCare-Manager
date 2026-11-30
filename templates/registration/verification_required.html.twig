@@ -20,7 +20,7 @@
         <div class="mt-6 flex flex-col gap-3 sm:flex-row">
             <form method="post" action="{{ path('app_resend_verification') }}">
                 <input type="hidden" name="_token" value="{{ csrf_token('resend_email_verification') }}">
-                <button type="submit" class="inline-flex w-full items-center justify-center rounded-md bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 sm:w-auto">
+                <button type="submit" class="inline-flex w-full items-center justify-center rounded-md bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-800 sm:w-auto">
                     Renvoyer le lien
                 </button>
             </form>

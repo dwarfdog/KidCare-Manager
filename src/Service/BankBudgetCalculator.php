@@ -3,11 +3,9 @@
 namespace App\Service;
 
 use App\Entity\BankBudget;
-use App\Entity\BankTransaction;
 use App\Entity\User;
 use App\Repository\BankBudgetRepository;
-use App\Repository\BankTransactionRepository;
-use App\Repository\BankTransactionSplitRepository;
+use App\Repository\BankReportingRepository;
 
 /**
  * Evalue les budgets actifs de l'utilisateur.
@@ -15,6 +13,10 @@ use App\Repository\BankTransactionSplitRepository;
  * Un budget hebdomadaire/mensuel/annuel est permanent: il se reconduit automatiquement
  * et s'evalue sur la periode en cours (semaine, mois ou annee du jour). Un budget
  * personnalise s'evalue sur ses dates fixes.
+ *
+ * Seules les depenses realisees consomment un budget. L'estimation de fin de periode additionne ce
+ * qui est connu (depenses fixes deja passees et depenses prevues restantes) et ne prolonge "au rythme
+ * actuel" que les depenses variables: une charge fixe de debut de mois ne fausse plus la projection.
  */
 final class BankBudgetCalculator
 {
@@ -26,8 +28,7 @@ final class BankBudgetCalculator
 
     public function __construct(
         private readonly BankBudgetRepository $budgetRepository,
-        private readonly BankTransactionRepository $transactionRepository,
-        private readonly BankTransactionSplitRepository $splitRepository,
+        private readonly BankReportingRepository $reporting,
     ) {
     }
 
@@ -40,6 +41,7 @@ final class BankBudgetCalculator
      *     remaining: float,
      *     rate: float,
      *     projected: ?float,
+     *     planned: float,
      *     status: string,
      * }>
      */
@@ -51,10 +53,10 @@ final class BankBudgetCalculator
 
         foreach ($this->budgetRepository->findActiveForUser($user) as $budget) {
             [$start, $end] = $this->currentPeriod($budget, $today);
-            $spentByCategory = $this->spentByCategory($user, $start, $end, $spentCache);
-            $spent = round($spentByCategory[$budget->getCategory()->getId()] ?? 0.0, 2);
+            $spending = $this->spending($user, $start, $end, $spentCache)[$budget->getCategory()->getId()] ?? ['fixed' => 0.0, 'variable' => 0.0, 'planned' => 0.0];
+            $spent = round($spending['fixed'] + $spending['variable'], 2);
             $amount = $budget->getAmount();
-            $projected = $this->projected($spent, $start, $end, $today);
+            $projected = $this->projected($spending, $start, $end, $today);
 
             $rows[] = [
                 'budget' => $budget,
@@ -64,9 +66,16 @@ final class BankBudgetCalculator
                 'remaining' => round($amount - $spent, 2),
                 'rate' => $amount > 0 ? round($spent / $amount * 100, 1) : 0.0,
                 'projected' => $projected,
+                'planned' => $spending['planned'],
                 'status' => $this->status($budget, $spent, $projected, $start, $end, $today),
             ];
         }
+
+        // Ordre alphabetique des categories: un budget permanent n'a pas de date qui fasse sens pour le tri.
+        usort($rows, static fn (array $left, array $right): int => strnatcasecmp(
+            (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $left['budget']->getCategory()->getName()),
+            (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $right['budget']->getCategory()->getName()),
+        ));
 
         return $rows;
     }
@@ -86,43 +95,26 @@ final class BankBudgetCalculator
     }
 
     /**
-     * Depenses reelles par categorie sur la fenetre donnee, memoisees par fenetre
+     * Depenses par categorie sur la fenetre donnee, memoisees par fenetre
      * (les budgets d'un meme type partagent la meme periode).
      *
-     * @param array<string, array<int, float>> $cache
+     * @param array<string, array<int, array{fixed: float, variable: float, planned: float}>> $cache
      *
-     * @return array<int, float>
+     * @return array<int, array{fixed: float, variable: float, planned: float}>
      */
-    private function spentByCategory(User $user, \DateTimeImmutable $from, \DateTimeImmutable $to, array &$cache): array
+    private function spending(User $user, \DateTimeImmutable $from, \DateTimeImmutable $to, array &$cache): array
     {
         $key = $from->format('Y-m-d') . '|' . $to->format('Y-m-d');
-        if (isset($cache[$key])) {
-            return $cache[$key];
-        }
 
-        $spent = [];
-        foreach ($this->transactionRepository->findForPeriod($user, $from, $to, true) as $transaction) {
-            $splits = $this->splitRepository->findForTransaction($transaction);
-            if ($splits !== []) {
-                foreach ($splits as $split) {
-                    if ($split->getAmount() >= 0 || $split->getCategory() === null) { continue; }
-                    $categoryId = $split->getCategory()->getId();
-                    $spent[$categoryId] = ($spent[$categoryId] ?? 0.0) + abs($split->getAmount());
-                }
-                continue;
-            }
-            if (!$this->isExpenseForBudget($transaction) || $transaction->getCategory() === null) {
-                continue;
-            }
-            $categoryId = $transaction->getCategory()->getId();
-            $spent[$categoryId] = ($spent[$categoryId] ?? 0.0) + abs($transaction->getAmount());
-        }
-
-        return $cache[$key] = $spent;
+        return $cache[$key] ??= $this->reporting->budgetSpending($user, $from, $to);
     }
 
-    /** Estimation de la depense en fin de periode si le rythme actuel se maintient. */
-    private function projected(float $spent, \DateTimeImmutable $start, \DateTimeImmutable $end, \DateTimeImmutable $today): ?float
+    /**
+     * Estimation de la depense en fin de periode: le connu, plus les depenses variables au rythme actuel.
+     *
+     * @param array{fixed: float, variable: float, planned: float} $spending
+     */
+    private function projected(array $spending, \DateTimeImmutable $start, \DateTimeImmutable $end, \DateTimeImmutable $today): ?float
     {
         if ($today < $start || $today > $end) {
             return null;
@@ -134,7 +126,7 @@ final class BankBudgetCalculator
             return null;
         }
 
-        return round($spent / $elapsedDays * $totalDays, 2);
+        return round($spending['fixed'] + $spending['planned'] + $spending['variable'] / $elapsedDays * $totalDays, 2);
     }
 
     private function status(BankBudget $budget, float $spent, ?float $projected, \DateTimeImmutable $start, \DateTimeImmutable $end, \DateTimeImmutable $today): string
@@ -155,9 +147,4 @@ final class BankBudgetCalculator
         return self::STATUS_OK;
     }
 
-    private function isExpenseForBudget(BankTransaction $transaction): bool
-    {
-        return $transaction->getAmount() < 0
-            && !in_array($transaction->getType(), [BankTransaction::TYPE_TRANSFER_IN, BankTransaction::TYPE_TRANSFER_OUT], true);
-    }
 }

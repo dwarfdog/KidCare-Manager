@@ -19,16 +19,23 @@ final class TemplateApplicationService
         private readonly MonthlyPaymentCalculator $paymentCalculator,
         private readonly EntityManagerInterface $entityManager,
         private readonly ActivityLogger $activityLogger,
+        private readonly ?\App\Repository\NannyAssignmentRepository $assignmentRepository = null,
     ) {}
 
-    public function preview(User $user, CareTemplate $template, \DateTimeImmutable $weekStart): array
+    /**
+     * @param array{skip?: callable(\DateTimeImmutable, \DateTimeImmutable): ?string, notBefore?: \DateTimeImmutable} $options
+     *        skip: renvoie le motif pour lequel un creneau ne doit pas etre cree (jour ferie, vacances, indisponibilite);
+     *        notBefore: les creneaux qui commencent avant cet instant sont laisses de cote
+     */
+    public function preview(User $user, CareTemplate $template, \DateTimeImmutable $weekStart, array $options = []): array
     {
-        return $this->evaluate($user, $template, $weekStart, false);
+        return $this->evaluate($user, $template, $weekStart, false, $options);
     }
 
-    public function apply(User $user, CareTemplate $template, \DateTimeImmutable $weekStart): array
+    /** @param array{skip?: callable(\DateTimeImmutable, \DateTimeImmutable): ?string, notBefore?: \DateTimeImmutable} $options */
+    public function apply(User $user, CareTemplate $template, \DateTimeImmutable $weekStart, array $options = []): array
     {
-        $result = $this->evaluate($user, $template, $weekStart, true);
+        $result = $this->evaluate($user, $template, $weekStart, true, $options);
         $nanny = $template->getNanny();
         if (!$nanny instanceof Nanny || $result['accepted'] === []) {
             return $result;
@@ -38,8 +45,11 @@ final class TemplateApplicationService
             $months = [];
             $created = [];
 
+            // Comme pour une garde saisie a la main: l'enfant par defaut regle sur la fiche de la nounou.
+            $child = $this->assignmentRepository?->findActive($user, $nanny)?->getDefaultChild();
             foreach ($result['accepted'] as $candidate) {
                 foreach ($candidate['segments'] as $segment) {
+                    $segment->setMember($child);
                     $this->entityManager->persist($segment);
                     $created[] = $segment;
                     $months[$segment->getMonth() . '|' . $nanny->getPublicId()] = $nanny;
@@ -48,7 +58,7 @@ final class TemplateApplicationService
 
             $this->entityManager->flush();
             $this->paymentCalculator->recalculateMany($user, $months);
-            $this->activityLogger->record($user, 'template.apply', 'Template applique.', [
+            $this->activityLogger->record($user, 'template.apply', 'Template appliqué.', [
                 'template' => $template->getPublicId(),
                 'nanny' => $nanny->getFullName(),
                 'created' => count($created),
@@ -65,7 +75,8 @@ final class TemplateApplicationService
         return $result;
     }
 
-    private function evaluate(User $user, CareTemplate $template, \DateTimeImmutable $weekStart, bool $withSegments): array
+    /** @param array{skip?: callable(\DateTimeImmutable, \DateTimeImmutable): ?string, notBefore?: \DateTimeImmutable} $options */
+    private function evaluate(User $user, CareTemplate $template, \DateTimeImmutable $weekStart, bool $withSegments, array $options = []): array
     {
         $nanny = $template->getNanny();
         if (!$nanny instanceof Nanny || !$nanny->isAssignedTo($user)) {
@@ -88,18 +99,21 @@ final class TemplateApplicationService
             $date = $weekStart->modify('+' . ($offsets[$day] ?? 0) . ' days');
             foreach ($config['slots'] ?? [] as $slot) {
                 $candidate = $this->candidate($user, $nanny, $date, $slot);
-                $reason = $this->rejectionReason($user, $nanny, $candidate['segments'], $candidate['start'], $candidate['end'], $acceptedIntervals);
+                if (isset($options['notBefore']) && $candidate['start'] < $options['notBefore']) {
+                    continue;
+                }
+                $reason = isset($options['skip']) ? $options['skip']($candidate['start'], $candidate['end']) : null;
+                $reason ??= $this->rejectionReason($user, $nanny, $candidate['segments'], $candidate['start'], $candidate['end'], $acceptedIntervals);
 
+                // Un creneau refuse n'est pas cree: mois solde, tarif absent, ou chevauchement avec une garde
+                // existante (appliquer deux fois le meme template ne double donc plus les gardes).
                 if ($reason !== null) {
+                    $rejected[] = ['label' => $candidate['label'], 'reason' => $reason];
                     if (str_starts_with($reason, 'Conflit')) {
                         $conflicts[] = ['label' => $candidate['label'], 'reason' => $reason];
-                    } else {
-                        $rejected[] = [
-                            'label' => $candidate['label'],
-                            'reason' => $reason,
-                        ];
-                        continue;
                     }
+
+                    continue;
                 }
 
                 $acceptedIntervals[] = [$candidate['start'], $candidate['end']];
@@ -144,7 +158,7 @@ final class TemplateApplicationService
     {
         foreach ($acceptedIntervals as [$acceptedStart, $acceptedEnd]) {
             if ($acceptedStart < $end && $acceptedEnd > $start) {
-                return 'Conflit avec un autre creneau valide du template.';
+                return 'Conflit avec un autre créneau valide du template.';
             }
         }
 
@@ -160,7 +174,7 @@ final class TemplateApplicationService
             }
 
             if ($this->rateRepository->findApplicableRate($user, $nanny, $segment->getDate()) === null) {
-                return sprintf('Aucun tarif configure pour le %s.', $segment->getDate()->format('d/m/Y'));
+                return sprintf('Aucun tarif configuré pour le %s.', $segment->getDate()->format('d/m/Y'));
             }
         }
 

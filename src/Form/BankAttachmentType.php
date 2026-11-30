@@ -13,7 +13,7 @@ final class BankAttachmentType extends AbstractType
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder->add('file', FileType::class, [
-            'label' => 'Piece jointe',
+            'label' => 'Pièce jointe',
             'constraints' => [new File([
                 'maxSize' => '20M',
                 'mimeTypes' => ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'],
