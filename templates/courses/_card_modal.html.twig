@@ -1,0 +1,6 @@
+{# Fenetre de la fiche d'un produit: elle s'ouvre depuis tout lien portant data-card-url (assets/controllers/course_card_controller.js). #}
+<div data-controller="course-card">
+    <div data-course-card-target="dialog" data-action="click->course-card#backdrop" class="fixed inset-0 z-50 hidden items-start justify-center overflow-y-auto bg-slate-900/40 sm:p-6" role="dialog" aria-modal="true" aria-label="Fiche du produit">
+        <div data-course-card-target="body" data-action="submit->course-card#submit change->course-card#autoSubmit" class="min-h-full w-full max-w-4xl bg-white shadow-xl sm:min-h-0 sm:rounded-xl"></div>
+    </div>
+</div>

@@ -119,7 +119,7 @@ final class CourseAutoConfirmTest extends WebTestCase
             $products[$this->encryption->decrypt($product->getEncryptedName())] = $product->getCategory()?->getName();
         }
         ksort($products);
-        self::assertSame(['Bananes vrac' => 'Fruits & Legumes', 'Lait demi ecreme' => 'Cremerie & Produits laitiers', 'Savon liquide' => 'Hygiene & Beaute'], $products);
+        self::assertSame(['Bananes vrac' => 'Fruits & Légumes', 'Lait demi ecreme' => 'Crèmerie & Produits laitiers', 'Savon liquide' => 'Hygiène & Beauté'], $products);
         $weighed = array_values(array_filter($receipt->getLines()->toArray(), static fn (CourseReceiptLine $line): bool => $line->getUnit() === CourseProduct::UNIT_KG));
         self::assertSame([0.845, 1.99, 1.68], [$weighed[0]->getQuantity(), $weighed[0]->getUnitPrice(), $weighed[0]->getLineTotal()]);
 
@@ -368,7 +368,7 @@ final class CourseAutoConfirmTest extends WebTestCase
         // Une seconde passe ne change plus rien.
         self::assertSame([], static::getContainer()->get(CourseCategorySeeder::class)->remap($user));
 
-        $dairy = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Cremerie & Produits laitiers']);
+        $dairy = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Crèmerie & Produits laitiers']);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $kaufland = $this->store($user, 'Kaufland Exempelstadt', 'Kaufland', 'DE');
         $milk = $this->product($user, 'Lait demi ecreme', $dairy);

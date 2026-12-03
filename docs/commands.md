@@ -156,6 +156,52 @@ de la Banque qui manquent sont créées. Sans effet la seconde fois :
 
 php bin/console app:courses:remap-categories --env=prod
 
+Courses : recherche des produits par Claude (facultative)
+
+Recherche des produits jamais recherchés : nom usuel, marque, contenance, catégorie, fiche Open Food
+Facts et photo. Demande la clé CLAUDE_API_KEY. Sans option, tous les produits jamais recherchés ;
+--limit=20 --spread pour un essai sur 20 produits pris à tour de rôle dans les enseignes ; --model= pour
+un autre modèle que celui des réglages ; --product=identifiant pour refaire un produit ; --auto pour
+respecter le réglage et le plafond du mois (c'est ainsi que l'application la lance après un ticket).
+
+php bin/console app:courses:research-products --limit=20 --spread --env=prod
+php bin/console app:courses:research-products --env=prod
+
+Le Raspberry Pi doit pouvoir joindre https://api.anthropic.com, world.openfoodfacts.org et
+search.openfoodfacts.org ; les photos sont chargées par le navigateur depuis images.openfoodfacts.org.
+
+Courses : rangement du catalogue par Claude (facultatif)
+
+Sous-catégorie, unité de comparaison (kilo, litre, unité comptée, pièce), nom usuel harmonisé et
+contenance de chaque produit, famille par famille, sans recherche sur le web. Demande la clé
+CLAUDE_API_KEY. --family="Boissons" pour une seule famille (option répétable) ; --pending pour ne ranger
+que les nouveaux produits (c'est ce que fait la recherche des produits quand elle se termine) ;
+--contents pour ne demander que les contenances qui manquent ; --finish sans appel à Claude, pour réunir
+les fiches devenues identiques ; --journal=fichier pour garder la liste des changements.
+Ne pas modifier le code ni vider le cache pendant qu'elle tourne.
+
+php bin/console app:courses:tidy-catalogue --journal=var/courses/rangement.txt --env=prod
+php bin/console app:courses:tidy-catalogue --contents --env=prod
+
+Courses : magasins en double et logos des enseignes
+
+Sans option, montre les magasins enregistrés deux fois. --list les liste tous ; --apply réunit les doubles
+sûrs ; --rename="7=Nouveau nom" renomme le magasin numéro 7 ; --logos cherche sur Wikimedia le logo des
+enseignes qui n'en ont pas (seul le nom de l'enseigne est envoyé ; --retry pour celles déjà cherchées).
+
+php bin/console app:courses:stores-tidy --list --env=prod
+php bin/console app:courses:stores-tidy --apply --logos --env=prod
+
+Courses : prix du jour d'une liste (facultatif, payant)
+
+Lancée par le bouton « Prix du jour » d'une liste de courses. Une demande à Claude par magasin, avec
+recherche sur le web : comptez environ 0,50 $ par magasin pour cinq produits, pour peu de prix trouvés.
+
+php bin/console app:courses:day-prices --list=IDENTIFIANT --store=IDENTIFIANT --env=prod
+
+Adresses à joindre en plus : www.wikidata.org et commons.wikimedia.org (logos).
+L'extension GD de PHP est nécessaire pour les photos de produits et les logos.
+
 Courses : lecture par Claude (facultative)
 
 Poser la clé de l'API Anthropic dans .env.local, sur une ligne, sans guillemets :

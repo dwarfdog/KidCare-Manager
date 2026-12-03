@@ -70,9 +70,57 @@ class CourseSettings
     #[ORM\Column(options: ['default' => true])]
     private bool $autoConfirmSure = true;
 
+    /** Rechercher avec Claude, sans demander, chaque produit cree par un ticket (nom usuel, categorie, marque, photo). */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $productResearchAuto = false;
+
+    /** Modele utilise pour la recherche des produits. */
+    #[ORM\Column(length: 40, options: ['default' => self::DEFAULT_AI_MODEL])]
+    private string $productAiModel = self::DEFAULT_AI_MODEL;
+
+    /** Nombre de produits recherches automatiquement par mois civil, au plus. 0: jamais sans le demander. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $productResearchMonthlyCap = 0;
+
     public function __construct()
     {
         $this->publicId = UlidGenerator::generate();
+    }
+
+    public function isProductResearchAuto(): bool
+    {
+        return $this->productResearchAuto;
+    }
+
+    public function setProductResearchAuto(bool $productResearchAuto): static
+    {
+        $this->productResearchAuto = $productResearchAuto;
+
+        return $this;
+    }
+
+    public function getProductAiModel(): string
+    {
+        return $this->productAiModel;
+    }
+
+    public function setProductAiModel(string $productAiModel): static
+    {
+        $this->productAiModel = isset(self::AI_MODELS[$productAiModel]) ? $productAiModel : self::DEFAULT_AI_MODEL;
+
+        return $this;
+    }
+
+    public function getProductResearchMonthlyCap(): int
+    {
+        return $this->productResearchMonthlyCap;
+    }
+
+    public function setProductResearchMonthlyCap(int $productResearchMonthlyCap): static
+    {
+        $this->productResearchMonthlyCap = max(0, min(100000, $productResearchMonthlyCap));
+
+        return $this;
     }
 
     public function isAutoConfirmSure(): bool

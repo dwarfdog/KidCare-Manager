@@ -170,4 +170,11 @@
     html[data-theme="dark"] .fc .fc-button-primary:not(:disabled).fc-button-active, html[data-theme="dark"] .fc .fc-button-primary:not(:disabled):active { color:#ffffff; }
     html[data-theme="dark"] .fc .fc-col-header-cell-cushion, html[data-theme="dark"] .fc .fc-daygrid-day-number, html[data-theme="dark"] .fc .fc-toolbar-title { color:#e2e8f0; }
     html[data-theme="dark"] .fc .fc-timegrid-slot-label-cushion, html[data-theme="dark"] .fc .fc-timegrid-axis-cushion { color:#8e9db3; }
+    /* Ecran de preparation des courses et fiche produit. */
+    html[data-theme="dark"] .border-teal-700 { border-color:#2dd4bf; }
+    html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color:#263450; }
+    html[data-theme="dark"] .active\:bg-slate-100:active { background-color:#1f2b45; }
+    html[data-theme="dark"] .hover\:border-slate-300:hover { border-color:#34435f; }
+    html[data-theme="dark"] .hover\:bg-teal-50:hover { background-color:rgba(20,184,166,.13); }
+    html[data-theme="dark"] .course-logo { background-color:#f8fafc; }
 }

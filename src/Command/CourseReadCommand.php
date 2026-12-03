@@ -4,6 +4,7 @@ namespace App\Command;
 
 use App\Entity\CourseReceipt;
 use App\Repository\CourseReceiptRepository;
+use App\Service\Course\Ai\CourseProductResearchLauncher;
 use App\Service\Course\CourseReceiptImportService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -24,6 +25,7 @@ final class CourseReadCommand extends Command
     public function __construct(
         private readonly CourseReceiptRepository $receipts,
         private readonly CourseReceiptImportService $importService,
+        private readonly CourseProductResearchLauncher $researchLauncher,
         private readonly EntityManagerInterface $entityManager,
     ) {
         parent::__construct();
@@ -43,6 +45,7 @@ final class CourseReadCommand extends Command
             : $this->receipts->findBy(['status' => CourseReceipt::STATUS_PROCESSING, 'archivedAt' => null], ['id' => 'ASC']);
 
         $read = 0;
+        $users = [];
         foreach ($pending as $receipt) {
             if ($receipt->getStatus() !== CourseReceipt::STATUS_PROCESSING) {
                 continue;
@@ -50,7 +53,14 @@ final class CourseReadCommand extends Command
             $this->importService->readPending($receipt);
             $this->entityManager->flush();
             ++$read;
+            if ($receipt->getUser() !== null) {
+                $users[(int) $receipt->getUser()->getId()] = $receipt->getUser();
+            }
             $io->writeln(sprintf('Ticket %s : %s, %d ligne(s).', $receipt->getPublicId(), $receipt->getStatus() === CourseReceipt::STATUS_FAILED ? 'lecture échouée' : 'lu', $receipt->getLines()->count()));
+        }
+        // Les produits crees par un ticket confirme sans relecture sont recherches a leur tour, si c'est active.
+        foreach ($users as $user) {
+            $this->researchLauncher->launchIfDue($user);
         }
         $io->success(sprintf('%d ticket(s) lu(s).', $read));
 

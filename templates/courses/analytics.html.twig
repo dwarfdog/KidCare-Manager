@@ -5,22 +5,134 @@
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
 <div class="space-y-5">
-    <section class="rounded-lg border border-slate-200 bg-white p-5">
-        <h1 class="text-2xl font-semibold">Évolution et comparatif des prix</h1>
-        <p class="mt-1 text-sm text-slate-500">Choisissez un produit pour suivre l'évolution de son prix dans le temps et comparer les magasins.</p>
-        <form method="get" class="mt-4 flex flex-wrap items-end gap-3">
-            <label class="text-sm font-medium text-slate-700">Produit
-                <select name="product" onchange="this.form.submit()" class="mt-1 rounded-md border border-slate-300 px-3 py-2 text-sm">
-                    <option value="">Choisir un produit</option>
-                    {% for product in products %}
-                        <option value="{{ product.publicId }}" {{ selectedProduct and selectedProduct.publicId == product.publicId ? 'selected' }}>{{ productManager.name(product) }}</option>
-                    {% endfor %}
-                </select>
+    <script type="application/json" id="course-shop-config">{{ config|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+    <section class="rounded-lg border border-slate-200 bg-white" x-data="courseCompare" x-cloak>
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h1 class="text-xl font-semibold">Comparer des produits</h1>
+            <p class="mt-1 text-sm text-slate-500">Choisissez jusqu'à quatre produits : leur dernier prix s'affiche côte à côte dans chaque enseigne, ramené à la même unité, avec l'évolution de leur prix.</p>
+            <ul class="mt-3 flex flex-wrap gap-2" x-show="selected.length">
+                <template x-for="key in selected" :key="key">
+                    <li class="inline-flex items-center gap-2 rounded-full border border-teal-600 bg-teal-50 py-1 pl-1.5 pr-1 text-sm">
+                        <template x-if="item(key).image"><img :src="item(key).image" alt="" referrerpolicy="no-referrer" class="h-6 w-6 rounded-full bg-white object-contain"></template>
+                        <span class="font-medium text-slate-900" x-text="item(key).name"></span>
+                        <button type="button" @click="toggle(key)" class="rounded-full px-1.5 py-0.5 text-slate-600 hover:bg-slate-200" :aria-label="'Retirer ' + item(key).name + ' de la comparaison'"><i class="fa-solid fa-xmark text-xs"></i></button>
+                    </li>
+                </template>
+            </ul>
+            <label class="relative mt-3 block max-w-xl">
+                <span class="sr-only">Chercher un produit à comparer</span>
+                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500"></i>
+                <input type="search" x-model.debounce.150ms="q" placeholder="Chercher un produit, ou choisir une famille ci-dessous" class="w-full rounded-md border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600">
             </label>
-        </form>
+            <div class="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 text-sm" x-show="q === ''">
+                <template x-for="one in families" :key="one.id">
+                    <button type="button" @click="family = family === one.id ? null : one.id; sub = null" :class="family === one.id ? 'border-teal-600 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-1.5 font-medium"><i :class="'fa-solid fa-' + one.icon" class="text-xs"></i> <span x-text="one.name"></span></button>
+                </template>
+            </div>
+            <div class="mt-2 flex flex-wrap gap-1.5 text-xs" x-show="q === '' && currentFamily && currentFamily.subs.length">
+                <button type="button" @click="sub = null" :class="sub === null ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'" class="rounded-full px-2.5 py-1 font-medium">Toute la famille</button>
+                <template x-for="one in (currentFamily ? currentFamily.subs : [])" :key="one.id">
+                    <button type="button" @click="sub = one.id" :class="sub === one.id ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'" class="rounded-full px-2.5 py-1 font-medium" x-text="one.name"></button>
+                </template>
+            </div>
+            <ul class="mt-3 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3" x-show="results.length">
+                <template x-for="one in results" :key="one.key">
+                    <li>
+                        <button type="button" @click="toggle(one.key)" :disabled="!isSelected(one.key) && selected.length >= 4" :aria-pressed="isSelected(one.key).toString()" :class="isSelected(one.key) ? 'border-teal-600 bg-teal-50' : 'border-slate-200 hover:bg-slate-50'" class="flex w-full items-center gap-2.5 rounded-md border px-2.5 py-2 text-left text-sm disabled:opacity-40">
+                            <span class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded bg-slate-50"><template x-if="one.image"><img :src="one.image" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-contain"></template><template x-if="!one.image"><i class="fa-solid fa-basket-shopping text-xs text-slate-300"></i></template></span>
+                            <span class="min-w-0 flex-1"><span class="block truncate font-medium text-slate-900" x-text="one.name"></span><span class="block truncate text-xs text-slate-500" x-text="one.chains.length ? one.chains.length + ' enseigne' + (one.chains.length > 1 ? 's' : '') + ' · dès ' + one.chains[0].t : 'pas de prix'"></span></span>
+                            <i class="fa-solid text-xs" :class="isSelected(one.key) ? 'fa-check text-teal-700' : 'fa-plus text-slate-500'"></i>
+                        </button>
+                    </li>
+                </template>
+            </ul>
+            <p class="mt-3 text-sm text-slate-500" x-show="q !== '' && results.length === 0">Aucun produit du catalogue ne correspond.</p>
+            <p class="mt-2 text-xs text-slate-500" x-show="selected.length >= 4">Quatre produits au plus : retirez-en un pour en ajouter un autre.</p>
+        </div>
+        <div x-ref="result" :class="loading ? 'opacity-50' : ''" aria-live="polite"></div>
     </section>
 
-    {% if selectedProduct is null %}
+    {% set chart_legend %}
+        <p class="mt-2 text-xs text-slate-500" data-course-price-chart-target="note"></p>
+    {% endset %}
+    {% if selectedGroup %}
+        <section class="rounded-lg border border-slate-200 bg-white p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ chart|json_encode|e('html_attr') }}">
+            <div class="flex flex-wrap items-start gap-4">
+                {% if selectedGroup.image %}<img src="{{ selectedGroup.image }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+                <div class="min-w-0 flex-1">
+                    <h2 class="text-base font-semibold">Évolution du prix normal par enseigne — {{ selectedGroup.name }}</h2>
+                    <p class="text-xs text-slate-500">{{ selectedGroup.category }}{% if selectedGroup.articles|length %} · {{ selectedGroup.articles|length }} article{{ selectedGroup.articles|length > 1 ? 's' }} regroupé{{ selectedGroup.articles|length > 1 ? 's' }} sous ce nom usuel{% endif %}. {% if chart.hasData %}Prix {{ chart.byReference ? 'ramené au ' ~ chart.unitLabel : 'à l\'unité (' ~ chart.unitLabel ~ ')' }}, hors remise ; une courbe par enseigne, un point par achat.{% endif %}</p>
+                </div>
+                <a href="{{ path('app_courses_products') }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">← Produits</a>
+            </div>
+            {% if chart.hasData %}
+                <div class="mt-4 h-80"><canvas data-course-price-chart-target="canvas" role="img" aria-label="Prix de {{ selectedGroup.name }} dans le temps, une courbe par enseigne. Le détail figure dans le tableau des achats plus bas."></canvas></div>
+                {{ chart_legend }}
+            {% else %}
+                <p class="mt-4 rounded-md border border-slate-200 px-5 py-8 text-center text-sm text-slate-500">Aucun achat confirmé pour ce nom usuel pour le moment.</p>
+            {% endif %}
+        </section>
+
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 px-5 py-4">
+                <h2 class="text-base font-semibold">Dernier prix par enseigne</h2>
+                <p class="text-xs text-slate-500">Le plus bas des articles de ce nom usuel dans chaque enseigne, le moins cher d'abord ; au kilo ou au litre quand la contenance est connue.</p>
+            </div>
+            <div class="divide-y divide-slate-100">
+                {% for chain in selectedGroup.chains %}
+                    <div class="flex items-center justify-between px-5 py-3 text-sm">
+                        <span><span class="font-medium">{{ chain.chain }}</span> <span class="ml-2 text-xs text-slate-500">le {{ chain.date|date('d/m/Y') }}</span></span>
+                        <span class="font-semibold tabular-nums">{{ chain.price|course_unit_price(chain.unit) }}</span>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-6 text-center text-sm text-slate-500">Aucun prix relevé.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-base font-semibold">Articles regroupés sous ce nom usuel</h2></div>
+            <div class="divide-y divide-slate-100 text-sm">
+                {% for article in selectedGroup.articles %}
+                    <div class="flex flex-wrap items-start justify-between gap-3 px-5 py-3">
+                        <div>
+                            <a href="{{ course_card_url(article.product) }}" data-card-url="{{ course_card_url(article.product) }}" class="font-medium text-teal-700 hover:underline">{{ article.name }}</a>
+                            <span class="ml-2 text-xs text-slate-500">{{ article.brand ?? 'marque inconnue' }}{% if course_content(article.product.packageQuantity, article.product.contentUnit) %} · {{ course_content(article.product.packageQuantity, article.product.contentUnit) }}{% endif %} · {{ article.purchases }} achat{{ article.purchases > 1 ? 's' }}</span>
+                            {% for chain in article.chains %}
+                                <div class="text-xs text-slate-500">{{ chain.chain }} : {{ chain.labels|map(l => '« ' ~ l ~ ' »')|join(', ') }}</div>
+                            {% endfor %}
+                        </div>
+                        <a href="{{ path('app_courses_product_edit', {publicId: article.product.publicId}) }}" class="text-xs text-teal-700 hover:underline">Modifier, changer de nom usuel</a>
+                    </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        {% if chart.hasData %}
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="border-b border-slate-200 px-5 py-4"><h2 class="text-base font-semibold">Achats</h2></div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                        <tr><th class="px-5 py-2 text-left">Date</th><th class="px-5 py-2 text-left">Enseigne</th><th class="px-5 py-2 text-left">Article et libellé du ticket</th><th class="px-5 py-2 text-right">Prix normal</th><th class="px-5 py-2 text-right">Au kilo ou au litre</th><th class="px-5 py-2 text-right">Payé</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for row in chart.rows %}
+                            <tr>
+                                <td class="px-5 py-2">{{ row.date }}</td>
+                                <td class="px-5 py-2 text-slate-500">{{ row.chain }}{% if row.store != row.chain %} <span class="text-xs">({{ row.store }})</span>{% endif %}</td>
+                                <td class="px-5 py-2 text-slate-500">{{ row.product }}{% if row.label != row.product %} <span class="text-xs">« {{ row.label }} »</span>{% endif %}</td>
+                                <td class="px-5 py-2 text-right tabular-nums">{{ row.unitPrice|course_unit_price(row.unit) }}{% if not row.plotted %}<span class="block text-xs text-slate-500">hors courbe : autre unité</span>{% endif %}</td>
+                                <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.referencePrice is not null ? row.referencePrice|course_unit_price(row.referenceUnit) : '—' }}</td>
+                                <td class="px-5 py-2 text-right font-semibold tabular-nums">{{ row.paid|number_format(2, ',', ' ') }} €{% if row.discounted %}<span class="block text-xs font-normal text-emerald-700">promotion : {{ row.paidUnitPrice|course_unit_price(row.unit) }}</span>{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+    {% elseif selectedProduct is null %}
         <section class="rounded-lg border border-slate-200 bg-white">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-base font-semibold">Produits dont le prix a le plus changé</h2>
@@ -34,7 +146,7 @@
                     <tbody class="divide-y divide-slate-100">
                         {% for row in changes|slice(0, 25) %}
                             <tr>
-                                <td class="px-5 py-2"><a href="{{ path('app_courses_analytics', {product: row.product.publicId}) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
+                                <td class="px-5 py-2"><a href="{{ course_card_url(row.product) }}" data-card-url="{{ course_card_url(row.product) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
                                 <td class="px-5 py-2 text-right tabular-nums">{{ row.first|course_unit_price(row.unit) }} <span class="text-xs text-slate-500">le {{ row.firstDate|date('d/m/Y') }}</span></td>
                                 <td class="px-5 py-2 text-right tabular-nums">{{ row.last|course_unit_price(row.unit) }} <span class="text-xs text-slate-500">le {{ row.lastDate|date('d/m/Y') }}</span></td>
                                 <td class="px-5 py-2 text-right font-semibold tabular-nums {{ row.change > 0 ? 'text-rose-700' : (row.change < 0 ? 'text-emerald-700' : '') }}">{{ row.change > 0 ? '+' : (row.change < 0 ? '−' : '') }}{{ row.percent|abs|number_format(1, ',', ' ') }} %</td>
@@ -76,10 +188,16 @@
     {% elseif not evolution.hasData %}
         <div class="rounded-md border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucun achat confirmé pour ce produit pour le moment.</div>
     {% else %}
-        <section class="rounded-lg border border-slate-200 bg-white p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ evolution|json_encode|e('html_attr') }}">
-            <h2 class="text-base font-semibold">Évolution du prix normal — {{ productManager.name(selectedProduct) }}</h2>
-            <p class="text-xs text-slate-500">{% if course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) %}Contenance : {{ course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) }}. {% endif %}{% if selectedProduct.barcode %}Code-barres : {{ selectedProduct.barcode }}. {% endif %}{% if germanName %}Nom allemand : {{ germanName }}.{% endif %}</p>
-            <div class="mt-4 h-72"><canvas data-course-price-chart-target="canvas"></canvas></div>
+        <section class="rounded-lg border border-slate-200 bg-white p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ chart|json_encode|e('html_attr') }}">
+            <div class="flex flex-wrap items-start gap-4">
+                {% if selectedProduct.imageUrl %}<img src="{{ selectedProduct.imageUrl }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+                <div class="min-w-0 flex-1">
+            <h2 class="text-base font-semibold">Évolution du prix normal par enseigne — {{ productManager.name(selectedProduct) }}</h2>
+            <p class="text-xs text-slate-500">{% if usualName %}Nom usuel : <a href="{{ path('app_courses_analytics', {group: selectedProduct.group.publicId}) }}" class="text-teal-700 hover:underline">{{ usualName }}</a>. {% endif %}{% if brand %}Marque : {{ brand }}. {% endif %}Prix {{ chart.byReference ? 'ramené au ' ~ chart.unitLabel : 'à l\'unité (' ~ chart.unitLabel ~ ')' }}, hors remise. {% if course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) %}Contenance : {{ course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) }}. {% endif %}{% if selectedProduct.barcode %}Code-barres : {{ selectedProduct.barcode }}. {% endif %}{% if germanName %}Nom allemand : {{ germanName }}.{% endif %}</p>
+                </div>
+            </div>
+            <div class="mt-4 h-72"><canvas data-course-price-chart-target="canvas" role="img" aria-label="Prix de {{ productManager.name(selectedProduct) }} dans le temps, une courbe par enseigne. Le détail figure dans l'historique des achats plus bas."></canvas></div>
+            {{ chart_legend }}
         </section>
 
         <section class="rounded-lg border border-slate-200 bg-white">

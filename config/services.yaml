@@ -57,3 +57,9 @@ when@test:
         # En test, aucune demande ne part vers Claude: la reponse est posee par le test.
         App\Service\Course\Ai\CourseAiClientInterface:
             class: App\Tests\Support\FakeReceiptAiClient
+        App\Service\Course\Ai\CourseProductAiClientInterface:
+            class: App\Tests\Support\FakeProductAiClient
+        # Ni aucune vers les services ouverts (Open Food Facts...).
+        App\Tests\Support\FakeOpenServicesHttpClient: ~
+        App\Service\Course\External\CourseHttp:
+            arguments: ['@App\Tests\Support\FakeOpenServicesHttpClient']

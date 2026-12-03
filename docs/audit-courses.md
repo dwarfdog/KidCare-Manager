@@ -282,3 +282,155 @@ Nouveau aussi : le bouton « Revérifier les tickets à relire » (liste des tic
 Dans ta base (sauvegarde `bdd/data.db.backup-20261130-212757`) : le scan en double de la commande du 27/09 est archivé ; les deux factures du 12/10 (13,28 € et 1,08 €) sont confirmées et se partagent l'opération de 14,36 € du 13/10, répartie en Animaux 13,28 € et Alimentation 1,08 €. Tu avais déjà archivé toi-même les deux tickets de la bande scannée et confirmé trois autres tickets. Il ne reste aucun ticket à relire ; la Banque compte toujours 944 opérations pour la même somme.
 
 Vérifié : 198 tests verts (dont deux nouveaux parcours : opération partagée par une bande, puis par deux fichiers à un jour d'écart, et doublon probable), essai sur une copie de ta base avant de toucher la vraie. Non vérifié au navigateur : l'affichage de l'opération partagée dans l'écran de relecture (couvert par les tests côté serveur seulement).
+
+## 12. Recherche des produits par Claude et catalogue par nom usuel (02/12/2026)
+
+Ta demande : que Claude recherche chaque produit à partir de son libellé (catégorie, rapprochements entre enseignes), et que le catalogue se lise par nom usuel, avec la photo quand elle existe, et l'évolution du prix par enseigne au clic.
+
+### 12.1 Ce qui est construit
+
+- **Recherche d'un produit.** Claude reçoit les libellés du produit avec l'enseigne et le pays, son code-barres et sa contenance s'ils sont connus, son dernier prix et sa catégorie. Il interroge Open Food Facts (c'est l'application qui exécute la recherche), puis le web quand il ne trouve rien. Il rend : le nom usuel (français, sans marque, avec la contenance), la marque, la contenance, la catégorie, le code-barres de la fiche ouverte si c'est bien le même article, une fiche voisine pour la photo, et son degré d'assurance.
+- **Ce qui est appliqué.** Le nom usuel (le produit rejoint le groupe de ce nom), la marque, la contenance si elle manquait, la catégorie sauf celle que tu as choisie toi-même, la photo. Une recherche peu assurée ne change rien : le produit reste dans « Produits sans nom usuel ». Les tickets confirmés et la répartition de leurs opérations dans la Banque suivent les nouvelles catégories.
+- **Deux niveaux.** Le nom usuel regroupe les produits équivalents de toutes les marques. Deux fiches du même article sont réunies d'office quand c'est sûr (même code-barres, ou même nom usuel, même marque et même contenance) ; sinon le rapprochement est proposé (Courses > Produits > rapprochements proposés), à accepter ou refuser.
+- **Catalogue.** La page Produits est la vue par nom usuel : photo, catégorie, prix par enseigne, dépliable en articles et en libellés de ticket. Le bouton « Vue détaillée » rend la table d'avant, un produit par ligne. Un clic sur un nom usuel ouvre l'évolution de son prix, une courbe par enseigne (au kilo ou au litre dès que tous les achats le permettent), le dernier prix par enseigne, ses articles et ses achats.
+- **Fiche d'un produit.** Nom usuel et marque modifiables à la main, bouton « Rechercher avec Claude », état de la dernière recherche.
+- **Réglages.** Recherche automatique des nouveaux produits (éteinte tant que tu n'as pas choisi le modèle et le plafond), modèle, plafond mensuel en nombre de produits, compteur du mois à part de celui des lectures de tickets.
+- **Commande** `app:courses:research-products` (voir `docs/commands.md`).
+
+### 12.2 Essai réel sur 20 produits (copies de ta base)
+
+Les mêmes 20 produits, pris à tour de rôle dans les enseignes.
+
+| | Opus 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Produits nommés | 19 sur 20 | 17 sur 20 |
+| Laissés tels quels (libellé trop obscur) | 1 | 3 |
+| Photos trouvées | 5 | 3 |
+| Recherches Open Food Facts / web | 14 / 0 | 9 / 0 |
+| Coût estimé | 0,29 $ | 0,12 $ |
+| Durée | environ une minute | moins d'une minute |
+
+Un premier essai avait été fait avec une recherche Open Food Facts qui ne rendait rien dès que la demande comptait plusieurs mots : je l'ai corrigée (la recherche ouverte n'accepte que les fiches qui portent tous les mots ; l'application complète maintenant par celles qui en portent le plus) et j'ai refait l'essai. Les quatre passes ont coûté 0,83 $ au total.
+
+Ce que l'essai montre :
+
+- Opus lit mieux les libellés difficiles : « POUCE OEUFS SOL X6 » donne « Œufs de poules élevées au sol x 6 » (Sonnet : « plein air ») ; « ROSE LED VER,BO » donne une rose sous cloche en verre (Sonnet, au premier essai : « verte »).
+- Les photos sont rares : Open Food Facts connaît mal les marques d'enseigne et pas du tout le bazar. Sans images du web (ton choix), il faut s'attendre à une photo pour un produit sur quatre ou cinq.
+- La recherche sur le web n'a presque pas servi : Claude identifie la plupart des produits par le libellé.
+- Le coût pour les 537 produits serait de l'ordre de 8 $ avec Opus et de 3 $ avec Sonnet, d'après ces 20 produits.
+
+### 12.3 Rattrapage de ta base (02/12/2026, Opus 5.5)
+
+Tes choix : Opus 5.5, rattrapage lancé, recherche automatique active avec un plafond de 500 produits par mois. Sauvegarde faite avant : `bdd/data.db.backup-20261202-195151`.
+
+| | |
+|---|---|
+| Produits recherchés | 537 |
+| Nommés et regroupés | 528, sous 449 noms usuels |
+| Laissés tels quels (libellé trop obscur) | 9 |
+| Noms usuels achetés dans au moins deux enseignes | 45 (8 produits seulement l'étaient avant) |
+| Photos | 150 produits |
+| Catégories changées | 126 produits ; il reste 7 produits en « Autres » (87 avant) |
+| Fiches réunies d'office | 4 |
+| Rapprochements proposés | 19, à accepter ou refuser |
+| Recherches Open Food Facts / web | 457 / 44 |
+| Durée | 32 minutes |
+| Coût estimé | 9,84 $ (l'essai laissait attendre environ 8 $) |
+
+Dans la Banque : toujours 959 opérations pour la même somme. La répartition de 17 des 27 opérations rattachées a suivi les nouvelles catégories ; la part rangée dans « À classer » est passée de 373,20 € à 42,79 €.
+
+### 12.4 Limites connues, non vérifié
+
+- Le nom usuel garde parfois la marque quand le produit n'a pas d'autre nom (« Bonbons Haribo Color-Rado »).
+- Deux produits équivalents ne sont regroupés que si Claude leur a donné exactement le même nom usuel : des variantes d'écriture peuvent subsister (à corriger depuis la fiche du produit, champ « Nom usuel »).
+- La contenance est parfois déduite du prix (« format 500 g supposé ») : la recherche le dit alors dans sa remarque, qui n'est pas gardée dans la base.
+- Le lancement à part de la recherche après un ticket n'a été vérifié que par les tests, pas sur un vrai envoi.
+- Non vérifié sur le Raspberry Pi.
+
+## 13. Ergonomie, familles et unités de comparaison (02/12/2026, soir)
+
+Demande : de grandes familles avec des sous-catégories, la fiche d'un produit en fenêtre plutôt qu'en nouvelle page, une liste de courses que l'on compose sans connaître les libellés des tickets, des prix ramenés à une même unité, des magasins et des enseignes cohérents, des photos et des logos, et les prix du jour par recherche ouverte.
+
+### 13.1 Tes décisions
+
+- Les 18 catégories deviennent les familles ; je propose les sous-catégories, Claude y range les produits. La Banque reste liée à la famille.
+- Fiche d'un produit en fenêtre partout où un produit apparaît ; la page complète reste accessible.
+- Tu prépares à l'ordinateur et tu lis la liste au téléphone en magasin.
+- Une unité de comparaison par nom usuel : kilo, litre, ou unité comptée (œuf, couche, lingette, lavage…). Le prix payé reste visible.
+- Le nom usuel ne porte ni marque ni contenance : « Coquillettes » réunit le paquet de 500 g et celui de 1 kg.
+- Une ligne de liste est un nom usuel ; l'application prend l'article le moins cher de chaque magasin, sauf si tu choisis un article.
+- La liste dit les deux lectures : tout dans un magasin, ou chaque article au moins cher.
+- Magasins : doubles sûrs réunis d'office, à l'import aussi ; un hypermarché et son Drive sont deux magasins de la même enseigne.
+- Photos envoyées à la main, gardées dans la base ; logos cherchés sur Wikimedia, remplaçables à la main.
+- Prix du jour : Open Prices et Claude sur le web, à la demande depuis une liste ; la commune du magasin peut partir chez Anthropic.
+- L'accueil de Courses est la liste en préparation.
+
+### 13.2 Ce qui est construit
+
+**Navigation.** Cinq onglets suivent le parcours : Mes courses, Catalogue, Comparer, Tickets, Magasins. Le reste (dépenses, offres, familles, listes, profils d'import, réglages) est sous « Plus ». L'ancien tableau de bord est devenu « Dépenses ».
+
+**Mes courses** (accueil). À gauche le catalogue : recherche, « Mes habituels », familles, sous-catégories, une carte par nom usuel avec photo et prix par enseigne. À droite la liste : quantités, prix de chaque ligne, total. En tête de liste, les deux lectures (« Au moins cher, dans N magasins » avec l'économie, et « Tout chez … » pour chaque magasin, avec ce qui y manque). Un article hors catalogue se tape en bas de liste. Chaque geste est enregistré sans recharger la page.
+
+**En magasin.** Le même écran, bouton « En magasin » : un bloc par magasin à visiter, les articles rangés par famille, une grande case à cocher par ligne, une barre d'avancement. Sur téléphone, les onglets s'effacent pour ne laisser que la liste.
+
+**Fiche d'un produit.** Elle s'ouvre en fenêtre depuis le catalogue, la liste, la page d'un magasin, la comparaison, la vue détaillée et les rapprochements : dernier prix par enseigne dans l'unité de comparaison (avec le prix payé, la date et la source), courbe par enseigne, articles avec leurs libellés de ticket par enseigne, achats. On y envoie une photo, on y complète une contenance, on y change le nom usuel, la sous-catégorie et l'unité de comparaison. La même adresse ouvre la fiche en page complète (nouvel onglet, ou sans JavaScript).
+
+**Comparer.** Deux à quatre produits choisis par recherche, famille et sous-catégorie : un tableau enseigne par produit dans la même unité, le moins cher marqué, et une courbe par produit. L'adresse garde la sélection.
+
+**Unité de comparaison.** Chaque nom usuel a la sienne. Un prix au kilo se déduit de la contenance (du ticket, du produit, ou saisie) ; un prix à l'unité comptée, du nombre d'unités du paquet. Un prix qui ne peut pas être ramené à l'unité reste affiché tel que vendu, marqué « à compléter », et n'entre pas dans le classement.
+
+**À compléter.** L'écran liste les articles dont le prix ne se ramène pas à l'unité de leur nom usuel. Quand Claude a pu estimer la contenance, la case est pré-remplie avec ce que le prix devient (« soit 11,45 € / kg ») ; rien n'est utilisé tant que tu n'as pas enregistré.
+
+**Familles et sous-catégories.** Page « Familles et sous-catégories » : ajouter, renommer, retirer une sous-catégorie. Les familles créées par défaut ont retrouvé leurs accents (« Épicerie salée », « Crèmerie & Produits laitiers »…).
+
+**Magasins et enseignes.** Les doubles sûrs sont signalés et réunis d'un bouton ; à l'import, un en-tête écrit autrement (accents, tirets, espaces, commune en plus court) retrouve son magasin. Chaque enseigne a sa fiche et son logo ; « Auchan Drive » compte avec « Auchan ».
+
+**Rangement par Claude** (`app:courses:tidy-catalogue`). Par famille, sans recherche sur le web : sous-catégorie, unité de comparaison, nom usuel harmonisé (sans marque ni contenance), contenance sûre enregistrée, contenance probable proposée. Un produit nouvellement nommé par la recherche est rangé dans la foulée.
+
+**Prix du jour** (bouton sur une liste). Claude cherche, magasin par magasin, le prix actuel des articles de la liste ; un prix n'est gardé qu'avec sa page d'origine.
+
+### 13.3 Ce qui a été fait sur ta base
+
+Sauvegardes avant chaque écriture, dans `bdd/` : `data.db.backup-20261202-212507` (schéma), `-213340` (magasins), `-215134` (noms des familles), `-215303` (rangement), `-220438`, `-220924` (contenances).
+
+| | |
+|---|---|
+| Magasins | 17 → 15 : « AuchanDrive Schweighouse » réuni à « Auchan Drive Schweighouse-Sur-Moder », « Super U Woërth » à « Super U Woerth » ; « Auchan » renommé « Auchan Schweighouse-sur-Moder » |
+| Enseignes | 10, dont 8 avec logo (il manque Norma et Super U, à envoyer à la main) |
+| Sous-catégories créées | 95 |
+| Articles rangés dans une sous-catégorie | 525 sur 533 |
+| Noms usuels | 449 → 405 (234 renommés, 45 réunis à un autre) ; 8 articles restent sans nom |
+| Noms usuels avec une unité de comparaison | 403 (281 au kilo, 48 au litre, 35 à l'unité comptée, 39 à la pièce) |
+| Contenances | 2 enregistrées d'office, 104 proposées à confirmer, 261 articles à compléter en tout |
+| Rapprochements d'articles proposés | 31 (19 avant), à accepter ou refuser |
+| Coût du rangement | 3,26 $ (2,07 $ pour les noms, sous-catégories et unités ; 1,19 $ pour les contenances) |
+
+Banque : toujours 959 opérations pour la même somme, 62 répartitions inchangées. Le rangement ne touche pas aux familles, donc pas à la Banque.
+
+Le journal des changements de nom est dans `var/courses/rangement-20261202.txt`.
+
+### 13.4 Essais payants (copies de la base)
+
+| Essai | Résultat | Coût |
+|---|---|---|
+| Rangement, 2 familles, 19 articles | 7 noms changés, 4 fiches réunies, 3 contenances | 0,11 $ |
+| Contenances, 1 famille, 63 articles | 34 propositions | 0,23 $ |
+| Prix du jour, 5 produits, Lidl et Auchan Drive (recherche seule) | 0 prix sur 10 | 0,49 $ |
+| Prix du jour, 5 produits, Kaufland et Auchan Drive (recherche et ouverture des pages) | 1 prix sur 10 | 1,09 $ |
+
+Total : 1,92 $ sur les 3 $ accordés.
+
+### 13.5 Limites connues, non vérifié
+
+- **Prix du jour : rendement faible.** Un prix trouvé sur vingt recherches à l'essai, pour environ 0,50 $ par magasin. Les drives (Auchan) ne montrent leurs prix qu'une fois un magasin choisi sur leur site, ce que Claude ne peut pas faire ; Kaufland ne publie que quelques articles. La fenêtre de lancement le dit.
+- **Open Prices** n'a rien pu donner : aucun de tes magasins n'est relié à OpenStreetMap (Magasins > Magasins du secteur).
+- **261 articles à compléter.** Tant qu'ils ne le sont pas, leur prix reste « à la pièce » et ne se compare pas ; 104 ont une proposition à vérifier.
+- Le rangement s'est arrêté sur une erreur à sa toute dernière étape (cache de l'application renouvelé pendant qu'il tournait, parce que je modifiais le code) : tout était déjà enregistré, l'étape manquante a été rejouée. Le résumé final n'a donc pas été imprimé ; les chiffres ci-dessus viennent de la base.
+- Le lancement à part des prix du jour depuis le bouton n'a été vérifié que par la commande, pas depuis le navigateur sur ta base.
+- Le nom usuel d'une fiche réunit des articles que Claude juge interchangeables : à corriger depuis la fiche si un regroupement te paraît faux.
+- Non vérifié sur le Raspberry Pi (l'extension GD de PHP y est nécessaire pour les photos et les logos).
+- La suite Playwright du projet (`npx playwright test`) n'a pas été rejouée ; les écrans ont été parcourus au navigateur sur une copie de la base, en clair, en sombre et en largeur de téléphone.
+
+### 13.6 Vérifications
+
+200 tests verts (1 550 vérifications), dont six nouveaux pour cette demande ; PHPStan (général et Banque) sans erreur ; 119 gabarits valides ; compatibilité PHP 8.1 sur 439 fichiers ; conteneur de services valide ; schéma de la base en accord avec le code.

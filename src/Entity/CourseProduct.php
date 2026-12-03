@@ -62,6 +62,69 @@ class CourseProduct
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $offCheckedAt = null;
 
+    /** Nom usuel sous lequel ce produit est regroupe avec ses equivalents; null tant qu'il n'a pas ete recherche. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(name: 'product_group_id', nullable: true, onDelete: 'SET NULL')]
+    private ?CourseProductGroup $group = null;
+
+    /** Marque du produit, trouvee par la recherche ou saisie. */
+    #[ORM\Column(length: 1024, nullable: true)]
+    private ?string $encryptedBrand = null;
+
+    /** Adresse de la photo du produit chez Open Food Facts (affichee a distance, jamais copiee). */
+    #[ORM\Column(length: 500, nullable: true)]
+    private ?string $imageUrl = null;
+
+    /** Vrai quand la categorie a ete choisie par l'utilisateur lui-meme: la recherche ne la remplace pas. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $categoryByUser = false;
+
+    /** Derniere recherche du produit par Claude; null tant qu'elle n'a pas eu lieu. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $researchedAt = null;
+
+    /** D'ou vient ce que la recherche a trouve: open_food_facts, web ou knowledge (connaissances du modele). */
+    #[ORM\Column(length: 20, nullable: true)]
+    private ?string $researchSource = null;
+
+    /** Assurance de la recherche: high, medium ou low. */
+    #[ORM\Column(length: 8, nullable: true)]
+    private ?string $researchConfidence = null;
+
+    /** Page qui a servi a identifier le produit, quand il y en a une. */
+    #[ORM\Column(length: 500, nullable: true)]
+    private ?string $researchUrl = null;
+
+    /** Sous-categorie dans la famille du produit: elle range le catalogue, sans effet sur la Banque. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?CourseSubcategory $subcategory = null;
+
+    /** Nombre d'unites comptees dans un paquet (6 oeufs, 30 lavages, 44 couches), quand le produit se compare a l'unite. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
+    private ?string $unitCount = null;
+
+    /** Photo envoyee par l'utilisateur (identifiant public d'une App\Entity\CoursePicture): elle passe devant $imageUrl. */
+    #[ORM\Column(length: 26, nullable: true)]
+    private ?string $pictureRef = null;
+
+    /**
+     * Contenance et nombre d'unites proposes par Claude sans certitude: ils ne servent a aucun calcul tant
+     * que l'utilisateur ne les a pas confirmes (ecran "A completer", ou ils sont pre-remplis).
+     */
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
+    private ?string $proposedQuantity = null;
+
+    #[ORM\Column(length: 12, nullable: true)]
+    private ?string $proposedUnit = null;
+
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
+    private ?string $proposedCount = null;
+
+    /** Origine de la contenance quand elle ne vient pas d'un ticket: "claude" (deduite) ou "user" (saisie). */
+    #[ORM\Column(length: 10, nullable: true)]
+    private ?string $contentSource = null;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
 
@@ -213,6 +276,162 @@ class CourseProduct
     public function setOffCheckedAt(?\DateTimeInterface $offCheckedAt): static
     {
         $this->offCheckedAt = $offCheckedAt;
+
+        return $this;
+    }
+
+    public function getGroup(): ?CourseProductGroup
+    {
+        return $this->group;
+    }
+
+    public function setGroup(?CourseProductGroup $group): static
+    {
+        $this->group = $group;
+
+        return $this;
+    }
+
+    public function getEncryptedBrand(): ?string
+    {
+        return $this->encryptedBrand;
+    }
+
+    public function setEncryptedBrand(?string $encryptedBrand): static
+    {
+        $this->encryptedBrand = $encryptedBrand;
+
+        return $this;
+    }
+
+    public function getImageUrl(): ?string
+    {
+        return $this->imageUrl;
+    }
+
+    public function setImageUrl(?string $imageUrl): static
+    {
+        $this->imageUrl = $imageUrl !== null && $imageUrl !== '' ? mb_substr($imageUrl, 0, 500) : null;
+
+        return $this;
+    }
+
+    public function isCategoryByUser(): bool
+    {
+        return $this->categoryByUser;
+    }
+
+    public function setCategoryByUser(bool $categoryByUser): static
+    {
+        $this->categoryByUser = $categoryByUser;
+
+        return $this;
+    }
+
+    public function getResearchedAt(): ?\DateTimeInterface
+    {
+        return $this->researchedAt;
+    }
+
+    public function getResearchSource(): ?string
+    {
+        return $this->researchSource;
+    }
+
+    public function getResearchConfidence(): ?string
+    {
+        return $this->researchConfidence;
+    }
+
+    public function getResearchUrl(): ?string
+    {
+        return $this->researchUrl;
+    }
+
+    /** Note le resultat d'une recherche (ou son echec, avec une source vide). */
+    public function markResearched(?string $source, ?string $confidence, ?string $url): static
+    {
+        $this->researchedAt = new \DateTime();
+        $this->researchSource = $source;
+        $this->researchConfidence = $confidence;
+        $this->researchUrl = $url !== null && $url !== '' ? mb_substr($url, 0, 500) : null;
+
+        return $this;
+    }
+
+    public function getSubcategory(): ?CourseSubcategory
+    {
+        return $this->subcategory;
+    }
+
+    public function setSubcategory(?CourseSubcategory $subcategory): static
+    {
+        $this->subcategory = $subcategory;
+
+        return $this;
+    }
+
+    public function getUnitCount(): ?float
+    {
+        return $this->unitCount !== null ? (float) $this->unitCount : null;
+    }
+
+    public function setUnitCount(float|string|null $unitCount): static
+    {
+        $this->unitCount = $unitCount !== null && $unitCount !== '' && (float) $unitCount > 0 ? number_format((float) $unitCount, 3, '.', '') : null;
+
+        return $this;
+    }
+
+    public function getPictureRef(): ?string
+    {
+        return $this->pictureRef;
+    }
+
+    public function setPictureRef(?string $pictureRef): static
+    {
+        $this->pictureRef = $pictureRef;
+
+        return $this;
+    }
+
+    public function getContentSource(): ?string
+    {
+        return $this->contentSource;
+    }
+
+    public function setContentSource(?string $contentSource): static
+    {
+        $this->contentSource = $contentSource;
+
+        return $this;
+    }
+
+    /** @return array{quantity: float, unit: string}|null */
+    public function getProposedContent(): ?array
+    {
+        return $this->proposedQuantity !== null && $this->proposedUnit !== null && (float) $this->proposedQuantity > 0
+            ? ['quantity' => (float) $this->proposedQuantity, 'unit' => $this->proposedUnit]
+            : null;
+    }
+
+    public function getProposedCount(): ?float
+    {
+        return $this->proposedCount !== null ? (float) $this->proposedCount : null;
+    }
+
+    public function proposeContent(?float $quantity, ?string $unit): static
+    {
+        $known = $quantity !== null && $quantity > 0 && in_array($unit, [self::UNIT_G, self::UNIT_KG, self::UNIT_ML, self::UNIT_L], true);
+        $this->proposedQuantity = $known ? number_format((float) $quantity, 3, '.', '') : null;
+        $this->proposedUnit = $known ? $unit : null;
+
+        return $this;
+    }
+
+    public function proposeCount(?float $count): static
+    {
+        $this->proposedCount = $count !== null && $count > 0 ? number_format($count, 3, '.', '') : null;
 
         return $this;
     }

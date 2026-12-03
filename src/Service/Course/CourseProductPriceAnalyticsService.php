@@ -10,6 +10,7 @@ use App\Repository\CourseExternalPriceRepository;
 use App\Repository\CourseOfferRepository;
 use App\Repository\CourseReceiptLineRepository;
 use App\Repository\CourseSettingsRepository;
+use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
 
 /**
@@ -26,11 +27,15 @@ use App\Service\BankEncryptionService;
  */
 final class CourseProductPriceAnalyticsService
 {
+    /** @var array<string, int>|null rangs de couleur des enseignes, calcules une fois par requete */
+    private ?array $slots = null;
+
     public function __construct(
         private readonly CourseReceiptLineRepository $lineRepository,
         private readonly CourseOfferRepository $offerRepository,
         private readonly CourseSettingsRepository $settingsRepository,
         private readonly CourseExternalPriceRepository $externalPriceRepository,
+        private readonly CourseStoreRepository $storeRepository,
         private readonly BankEncryptionService $encryption,
     ) {
     }
@@ -339,6 +344,231 @@ final class CourseProductPriceAnalyticsService
     }
 
     /**
+     * Le catalogue range par nom usuel: pour chaque nom, ses articles (marque, contenance, libelles par
+     * enseigne, dernier prix) et les enseignes ou il a ete achete. Les produits sans nom usuel (jamais
+     * recherches, ou recherche peu assuree) sont rendus a part.
+     *
+     * @param CourseProduct[] $products produits actifs de l'utilisateur
+     * @return array{groups: list<array<string, mixed>>, ungrouped: list<array<string, mixed>>}
+     */
+    public function catalogue(User $user, array $products): array
+    {
+        $byProduct = [];
+        foreach ($this->lineRepository->findConfirmedForUser($user) as $line) {
+            $product = $line->getProduct();
+            if ($product === null || $product->getArchivedAt() !== null) {
+                continue;
+            }
+            $point = $this->point($line, $product);
+            if ($point === null || $point['store'] === null) {
+                continue;
+            }
+            $id = (int) $product->getId();
+            $chain = self::chainOf($point['store'], (string) $point['storeName']);
+            $byProduct[$id] ??= ['purchases' => 0, 'chains' => [], 'last' => null];
+            ++$byProduct[$id]['purchases'];
+            $byProduct[$id]['chains'][$chain]['labels'][$point['label']] = true;
+            if (!isset($byProduct[$id]['chains'][$chain]['last']) || $point['date'] >= $byProduct[$id]['chains'][$chain]['last']['date']) {
+                $byProduct[$id]['chains'][$chain]['last'] = $point;
+            }
+            if ($byProduct[$id]['last'] === null || $point['date'] >= $byProduct[$id]['last']['date']) {
+                $byProduct[$id]['last'] = $point;
+            }
+        }
+
+        $article = function (CourseProduct $product) use ($byProduct): array {
+            $data = $byProduct[(int) $product->getId()] ?? ['purchases' => 0, 'chains' => [], 'last' => null];
+            $chains = [];
+            foreach ($data['chains'] as $chain => $entry) {
+                $chains[] = ['chain' => $chain, 'labels' => array_keys($entry['labels']), 'unitPrice' => $entry['last']['unitPrice'], 'unit' => $entry['last']['unit'], 'referencePrice' => $entry['last']['referencePrice'], 'referenceUnit' => $entry['last']['referenceUnit'], 'date' => $entry['last']['date']];
+            }
+            usort($chains, static fn (array $a, array $b): int => strcasecmp($a['chain'], $b['chain']));
+
+            return [
+                'product' => $product,
+                'name' => $this->encryption->decrypt($product->getEncryptedName()),
+                'brand' => $product->getEncryptedBrand() !== null ? $this->encryption->decrypt($product->getEncryptedBrand()) : null,
+                'purchases' => $data['purchases'],
+                'chains' => $chains,
+                'lastDate' => $data['last']['date'] ?? null,
+            ];
+        };
+
+        $groups = [];
+        $ungrouped = [];
+        foreach ($products as $product) {
+            $entry = $article($product);
+            $group = $product->getGroup();
+            if ($group === null || $group->isArchived()) {
+                $ungrouped[] = $entry;
+                continue;
+            }
+            $key = (int) $group->getId();
+            $groups[$key] ??= ['group' => $group, 'name' => $this->encryption->decrypt($group->getEncryptedName()), 'articles' => [], 'categories' => [], 'image' => null, 'purchases' => 0, 'chains' => [], 'lastDate' => null];
+            $groups[$key]['articles'][] = $entry;
+            $groups[$key]['purchases'] += $entry['purchases'];
+            $groups[$key]['image'] ??= $product->getImageUrl();
+            $category = $product->getCategory()?->getName() ?? 'Sans catégorie';
+            $groups[$key]['categories'][$category] = ($groups[$key]['categories'][$category] ?? 0) + 1;
+            foreach ($entry['chains'] as $chain) {
+                // Par enseigne: le prix le plus bas parmi les articles du groupe, au kilo ou au litre quand il est connu.
+                $price = $chain['referencePrice'] ?? $chain['unitPrice'];
+                $unit = $chain['referencePrice'] !== null ? $chain['referenceUnit'] : $chain['unit'];
+                if (!isset($groups[$key]['chains'][$chain['chain']]) || ($groups[$key]['chains'][$chain['chain']]['unit'] === $unit && $price < $groups[$key]['chains'][$chain['chain']]['price'])) {
+                    $groups[$key]['chains'][$chain['chain']] = ['chain' => $chain['chain'], 'price' => $price, 'unit' => $unit, 'date' => $chain['date']];
+                }
+            }
+            if ($entry['lastDate'] !== null && ($groups[$key]['lastDate'] === null || $entry['lastDate'] > $groups[$key]['lastDate'])) {
+                $groups[$key]['lastDate'] = $entry['lastDate'];
+            }
+        }
+        foreach ($groups as &$group) {
+            arsort($group['categories']);
+            $group['category'] = (string) array_key_first($group['categories']);
+            $chains = array_values($group['chains']);
+            // Les prix ne se comparent que dans la meme unite: celle de la majorite des enseignes.
+            $units = array_count_values(array_column($chains, 'unit'));
+            arsort($units);
+            $unit = (string) array_key_first($units);
+            usort($chains, static fn (array $a, array $b): int => [$a['unit'] !== $unit, $a['price']] <=> [$b['unit'] !== $unit, $b['price']]);
+            $group['chains'] = $chains;
+            usort($group['articles'], static fn (array $a, array $b): int => $b['purchases'] <=> $a['purchases']);
+        }
+        unset($group);
+        $groups = array_values($groups);
+        usort($groups, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+        usort($ungrouped, static fn (array $a, array $b): int => strcasecmp($a['name'], $b['name']));
+
+        return ['groups' => $groups, 'ungrouped' => $ungrouped];
+    }
+
+    /**
+     * Evolution du prix normal de plusieurs produits (un nom usuel, ou un seul article), une courbe par
+     * enseigne. Le prix est ramene au kilo ou au litre quand tous les achats le permettent; sinon il est a
+     * l'unite, et seuls les achats dans l'unite la plus frequente entrent dans les courbes.
+     *
+     * @param CourseProduct[] $products
+     * @return array{hasData: bool, unitLabel: string, byReference: bool, series: list<array{chain: string, slot: int, points: list<array{t: int, y: float, date: string, label: string}>}>, rows: list<array<string, mixed>>}
+     */
+    public function evolutionByChain(User $user, array $products): array
+    {
+        $points = [];
+        foreach ($products as $product) {
+            foreach ($this->lineRepository->findConfirmedForProduct($user, $product) as $line) {
+                $point = $this->point($line, $product);
+                if ($point !== null && $point['store'] !== null) {
+                    $points[] = $point + ['productName' => $this->encryption->decrypt($product->getEncryptedName()), 'quantity' => $line->getQuantity(), 'paid' => $line->getPaidAmount()];
+                }
+            }
+        }
+        if ($points === []) {
+            return ['hasData' => false, 'unitLabel' => '', 'byReference' => false, 'series' => [], 'rows' => []];
+        }
+        usort($points, static fn (array $a, array $b): int => $a['date'] <=> $b['date']);
+
+        $referenceUnits = array_unique(array_map(static fn (array $point): string => (string) $point['referenceUnit'], $points));
+        $allReference = count(array_filter($points, static fn (array $point): bool => $point['referencePrice'] !== null)) === count($points) && count($referenceUnits) === 1;
+        // L'unite retenue quand tout ne se ramene pas au kilo ou au litre: celle que le plus d'enseignes
+        // utilisent (c'est elles qu'on compare), puis celle du plus grand nombre d'achats.
+        $units = [];
+        foreach ($points as $point) {
+            $units[$point['unit']] ??= ['chains' => [], 'points' => 0];
+            $units[$point['unit']]['chains'][self::chainOf($point['store'], (string) $point['storeName'])] = true;
+            ++$units[$point['unit']]['points'];
+        }
+        uasort($units, static fn (array $a, array $b): int => [count($b['chains']), $b['points']] <=> [count($a['chains']), $a['points']]);
+        $unit = (string) array_key_first($units);
+        // Au kilo ou au litre des que tous les achats le permettent: c'est la seule mesure qui compare deux
+        // marques ou deux tailles, et c'est celle des listes du catalogue.
+        $byReference = $allReference;
+
+        $slots = $this->chainSlots($user);
+        $series = [];
+        $rows = [];
+        foreach ($points as $point) {
+            $chain = self::chainOf($point['store'], (string) $point['storeName']);
+            $plotted = $byReference || $point['unit'] === $unit;
+            if ($plotted) {
+                $series[$chain] ??= ['chain' => $chain, 'slot' => $slots[mb_strtolower($chain)] ?? -1, 'points' => []];
+                $series[$chain]['points'][] = [
+                    't' => (int) $point['date']->format('U') * 1000,
+                    'y' => round($byReference ? (float) $point['referencePrice'] : $point['unitPrice'], 4),
+                    'date' => $point['date']->format('d/m/Y'),
+                    'label' => $point['productName'],
+                ];
+            }
+            $rows[] = [
+                'date' => $point['date']->format('d/m/Y'),
+                'chain' => $chain,
+                'store' => $point['storeName'],
+                'country' => $point['store']->getCountry(),
+                'product' => $point['productName'],
+                'label' => $point['label'],
+                'unit' => $point['unit'],
+                'unitPrice' => $point['unitPrice'],
+                'paidUnitPrice' => $point['paidUnitPrice'],
+                'discounted' => $point['discounted'],
+                'referencePrice' => $point['referencePrice'],
+                'referenceUnit' => $point['referenceUnit'],
+                'paid' => $point['paid'],
+                'plotted' => $plotted,
+            ];
+        }
+        $series = array_values($series);
+        usort($series, static fn (array $a, array $b): int => [$a['slot'] < 0, $a['slot'], $a['chain']] <=> [$b['slot'] < 0, $b['slot'], $b['chain']]);
+
+        return [
+            'hasData' => true,
+            'unitLabel' => CourseUnits::label($byReference ? (string) $referenceUnits[array_key_first($referenceUnits)] : $unit),
+            'byReference' => $byReference,
+            'series' => $series,
+            'rows' => array_reverse($rows),
+        ];
+    }
+
+    /**
+     * Rang de couleur de chaque enseigne dans les graphiques, pour qu'une enseigne garde sa couleur d'un
+     * graphique a l'autre. Huit couleurs au plus, donnees aux enseignes les plus frequentees: au-dela,
+     * une enseigne est tracee en gris.
+     *
+     * @return array<string, int> rang (0 a 7) par nom d'enseigne en minuscules
+     */
+    public function chainSlots(User $user): array
+    {
+        if ($this->slots !== null) {
+            return $this->slots;
+        }
+        // Les huit enseignes ou l'on achete le plus recoivent une couleur...
+        $volume = [];
+        foreach ($this->lineRepository->findConfirmedForUser($user) as $line) {
+            $store = $line->getReceipt()?->getStore();
+            if ($store !== null && $line->isProduct()) {
+                $chain = mb_strtolower(self::chainOf($store, $this->encryption->decrypt($store->getEncryptedName())));
+                $volume[$chain] = ($volume[$chain] ?? 0) + 1;
+            }
+        }
+        arsort($volume);
+        $coloured = array_slice(array_keys($volume), 0, 8);
+        // ...dans l'ordre ou elles sont entrees dans le catalogue, qui ne change pas avec le temps.
+        $slots = [];
+        foreach ($this->storeRepository->findBy(['user' => $user], ['id' => 'ASC']) as $store) {
+            $chain = mb_strtolower(self::chainOf($store, $this->encryption->decrypt($store->getEncryptedName())));
+            if (!isset($slots[$chain]) && in_array($chain, $coloured, true)) {
+                $slots[$chain] = count($slots);
+            }
+        }
+
+        return $this->slots = $slots;
+    }
+
+    /** Enseigne d'un magasin, ou son nom quand l'enseigne n'est pas renseignee. */
+    private static function chainOf(CourseStore $store, string $storeName): string
+    {
+        // L'enseigne, pas la chaine telle que saisie: "Auchan" et "Auchan Drive" se comparent ensemble.
+        return CourseChains::of($store, $storeName);
+    }
+
+    /**
      * Tout ce qui a ete achete dans un magasin, d'apres les tickets confirmes: pour chaque produit, son
      * dernier prix normal dans ce magasin, et le dernier prix le plus bas releve dans un autre magasin
      * pour la comparaison (au kilo ou au litre quand les deux le permettent, sinon dans la meme unite).
@@ -438,7 +668,7 @@ final class CourseProductPriceAnalyticsService
                 continue;
             }
             $storeName = $this->encryption->decrypt($store->getEncryptedName());
-            $chain = trim((string) $store->getChain()) !== '' ? trim((string) $store->getChain()) : $storeName;
+            $chain = CourseChains::of($store, $storeName);
             $label = trim($this->encryption->decrypt($line->getEncryptedRawLabel()));
             $key = mb_strtolower($chain);
             $chains[$key] ??= ['chain' => $chain, 'country' => $store->getCountry(), 'labels' => []];
@@ -478,7 +708,7 @@ final class CourseProductPriceAnalyticsService
      *
      * @return array{date:\DateTimeInterface, store:?CourseStore, storeName:?string, label:string, unit:string, unitPrice:float, paidUnitPrice:float, discounted:bool, referencePrice:?float, referenceUnit:?string, content:?array{quantity:float, unit:string}}|null
      */
-    private function point(CourseReceiptLine $line, CourseProduct $product): ?array
+    public function point(CourseReceiptLine $line, CourseProduct $product): ?array
     {
         $receipt = $line->getReceipt();
         $date = $receipt?->getPurchaseDate();

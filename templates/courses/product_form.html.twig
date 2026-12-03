@@ -16,6 +16,31 @@
         {{ form_end(form) }}
     </div>
 
+    {% if product is defined and product %}
+        <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm shadow-sm">
+            <h2 class="text-base font-semibold">Recherche par Claude</h2>
+            <p class="mt-1 text-slate-500">
+                {% if product.researchedAt %}
+                    Recherché le {{ product.researchedAt|date('d/m/Y') }} : {{ {open_food_facts: 'identifié par une fiche Open Food Facts', web: 'identifié par une page du web', knowledge: 'identifié d\'après son libellé'}[product.researchSource] ?? 'source inconnue' }}, {{ {high: 'article reconnu avec certitude', medium: 'nature du produit sûre, marque ou taille incertaine', low: 'libellé trop obscur : rien n\'a été changé'}[product.researchConfidence] ?? '' }}.
+                    {% if product.researchUrl %}<a href="{{ product.researchUrl }}" target="_blank" rel="noopener noreferrer" class="text-teal-700 hover:underline">Page consultée</a>.{% endif %}
+                {% else %}
+                    Ce produit n'a jamais été recherché.
+                {% endif %}
+                {{ product.categoryByUser ? 'Sa catégorie est la vôtre : la recherche ne la remplace pas.' : 'Sa catégorie a été proposée par la machine : la recherche peut la remplacer.' }}
+            </p>
+            {% if product.imageUrl %}<img src="{{ product.imageUrl }}" alt="" referrerpolicy="no-referrer" class="mt-3 h-24 w-24 rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+            {% if researchConfigured is defined and researchConfigured %}
+                <form method="post" action="{{ path('app_courses_product_research', {publicId: product.publicId}) }}" class="mt-4" data-controller="busy" data-action="submit->busy#show">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_product_research_' ~ product.publicId) }}">
+                    <button class="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-magnifying-glass"></i> {{ product.researchedAt ? 'Rechercher à nouveau' : 'Rechercher avec Claude' }}</button>
+                    <span class="ml-2 hidden text-slate-500" data-busy-target="message">Recherche en cours, jusqu'à une minute…</span>
+                </form>
+            {% else %}
+                <p class="mt-3 text-xs text-slate-500">La clé de l'API Claude n'est pas posée : la recherche est éteinte.</p>
+            {% endif %}
+        </div>
+    {% endif %}
+
     {% if product is defined and product and others is defined and others|length %}
         <div class="rounded-lg border border-slate-200 bg-white p-6 text-sm shadow-sm">
             <h2 class="text-base font-semibold">Fusionner avec un autre produit</h2>

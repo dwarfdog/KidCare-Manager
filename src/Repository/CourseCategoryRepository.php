@@ -29,13 +29,16 @@ class CourseCategoryRepository extends ServiceEntityRepository
     /** @return CourseCategory[] */
     public function findActiveForUser(User $user): array
     {
-        return $this->createQueryBuilder('c')
+        $categories = $this->createQueryBuilder('c')
             ->andWhere('c.user = :user')
             ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
-            ->orderBy('c.name', 'ASC')
             ->getQuery()
             ->getResult();
+        // Ordre alphabetique sans tenir compte des accents: "Épicerie" se range a E, pas apres Z.
+        usort($categories, static fn (CourseCategory $a, CourseCategory $b): int => [\App\Service\Course\CourseChains::fold($a->getName()), $a->getId()] <=> [\App\Service\Course\CourseChains::fold($b->getName()), $b->getId()]);
+
+        return $categories;
     }
 
     /** @return CourseCategory[] */

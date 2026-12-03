@@ -37,6 +37,40 @@ final class CourseHttp
     }
 
     /**
+     * Telecharge un fichier (une image), redirections suivies.
+     *
+     * @param array<string, scalar|null> $query
+     * @return array{body: string, type: string}|null null quand le fichier n'existe pas ou depasse la taille permise
+     */
+    public function getBinary(string $service, string $url, array $query = [], int $maxBytes = 3_000_000, int $timeout = 20): ?array
+    {
+        try {
+            $response = $this->httpClient->request('GET', $url, [
+                'query' => $query,
+                'headers' => ['User-Agent' => self::USER_AGENT],
+                'timeout' => $timeout,
+                'max_duration' => $timeout * 2,
+                'max_redirects' => 5,
+            ]);
+            $status = $response->getStatusCode();
+            if ($status === 404) {
+                return null;
+            }
+            if ($status >= 400) {
+                throw new CourseExternalException(sprintf('%s a répondu par une erreur (%d).', $service, $status), $status);
+            }
+            $body = $response->getContent(false);
+            if ($body === '' || strlen($body) > $maxBytes) {
+                return null;
+            }
+
+            return ['body' => $body, 'type' => strtolower(trim(explode(';', $response->getHeaders(false)['content-type'][0] ?? '')[0]))];
+        } catch (ExceptionInterface $exception) {
+            throw new CourseExternalException(sprintf('%s n\'a pas pu être joint (réseau ou délai dépassé).', $service), 0, $exception);
+        }
+    }
+
+    /**
      * @param array<string, mixed> $options
      * @return array<mixed>
      */

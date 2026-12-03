@@ -32,8 +32,30 @@ final class CourseBackgroundReader
         if ($php === false) {
             return false;
         }
+        return $this->start($php, ['app:courses:read', $receipt->getPublicId()]);
+    }
+
+    /**
+     * Lance a part une autre commande de la partie Courses (recherche des produits par Claude).
+     *
+     * @param list<string> $arguments nom de la commande, puis ses arguments
+     * @return bool faux quand elle n'a pas pu etre lancee
+     */
+    public function launchCommand(array $arguments): bool
+    {
+        if ($this->environment === 'test') {
+            return false;
+        }
+        $php = (new PhpExecutableFinder())->find(false);
+
+        return $php !== false && $this->start($php, $arguments);
+    }
+
+    /** @param list<string> $command */
+    private function start(string $php, array $command): bool
+    {
         $console = $this->projectDir . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'console';
-        $arguments = [$php, $console, 'app:courses:read', $receipt->getPublicId(), '--env=' . $this->environment, '--no-interaction'];
+        $arguments = [$php, $console, ...$command, '--env=' . $this->environment, '--no-interaction'];
 
         // Le processus detache doit trouver Tesseract et Ghostscript (PATH) et un dossier temporaire.
         // Symfony ne transmet a un processus que les variables presentes dans $_SERVER: sous un serveur

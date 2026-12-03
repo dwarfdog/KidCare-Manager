@@ -3,6 +3,10 @@
 namespace App\Controller;
 
 use App\Entity\BankAccount;
+use App\Service\Course\CourseProductOrganizer;
+use App\Service\Course\Ai\CourseProductResearchLauncher;
+use App\Service\Course\Ai\CourseProductResearcher;
+use App\Repository\CourseProductMergeSuggestionRepository;
 use App\Service\Course\CourseReceiptAutoConfirmer;
 use App\Repository\CourseReceiptPaymentRepository;
 use App\Entity\BankTransaction;
@@ -11,12 +15,10 @@ use App\Entity\CourseReceipt;
 use App\Entity\CourseReceiptLine;
 use App\Entity\CourseReceiptPayment;
 use App\Entity\CourseShoppingList;
-use App\Entity\CourseShoppingListItem;
 use App\Entity\CourseStore;
 use App\Model\CourseParsedPayment;
 use App\Form\CourseProductType;
 use App\Form\CourseReceiptUploadType;
-use App\Form\CourseShoppingListItemType;
 use App\Form\CourseShoppingListType;
 use App\Form\CourseStoreType;
 use App\Repository\BankAccountRepository;
@@ -39,7 +41,6 @@ use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductPriceAnalyticsService;
 use App\Service\Course\CourseReceiptImportService;
 use App\Service\Course\CourseReceiptReviewService;
-use App\Service\Course\CourseShoppingListOptimizer;
 use App\Service\Course\CourseStatisticsService;
 use App\Service\Course\CourseStoreManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -62,7 +63,7 @@ class CourseController extends AbstractController
     ) {
     }
 
-    #[Route('', name: 'index', methods: ['GET'])]
+    #[Route('/dashboard', name: 'dashboard', methods: ['GET'])]
     public function index(CourseStatisticsService $statistics): Response
     {
         return $this->render('courses/index.html.twig', [
@@ -566,11 +567,26 @@ class CourseController extends AbstractController
     }
 
     #[Route('/stores', name: 'stores', methods: ['GET'])]
-    public function stores(CourseStoreRepository $storeRepository, CourseStoreManager $storeManager): Response
+    public function stores(CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, \App\Service\Course\CourseChainRegistry $chainRegistry, \App\Service\Course\CourseStoreDeduplicator $deduplicator): Response
     {
+        $stores = $this->sortedStores($storeRepository);
+        // L'enseigne de chaque magasin (celle qui porte le logo): "Auchan" pour l'hypermarche comme pour son Drive.
+        $chains = $chainRegistry->sync($this->getUser());
+        $storeChains = [];
+        $chainStores = [];
+        foreach ($stores as $store) {
+            $key = \App\Service\Course\CourseChains::fold(\App\Service\Course\CourseChains::of($store, $storeManager->name($store)));
+            $storeChains[$store->getId()] = $chains[$key] ?? null;
+            $chainStores[$key] = ($chainStores[$key] ?? 0) + 1;
+        }
+
         return $this->render('courses/stores.html.twig', [
-            'stores' => $this->sortedStores($storeRepository),
+            'stores' => $stores,
             'storeManager' => $storeManager,
+            'chains' => array_filter($chains, static fn (string $key): bool => isset($chainStores[$key]), ARRAY_FILTER_USE_KEY),
+            'chainStores' => $chainStores,
+            'storeChains' => $storeChains,
+            'duplicates' => $deduplicator->plan($this->getUser()),
         ]);
     }
 
@@ -683,14 +699,93 @@ class CourseController extends AbstractController
         return $this->redirectToRoute('app_courses_stores');
     }
 
-    #[Route('/products', name: 'products', methods: ['GET'])]
-    public function products(CourseProductRepository $productRepository, CourseProductManager $productManager, CourseReceiptLineRepository $lineRepository): Response
+    /** Vue detaillee: un produit par ligne, tel que les tickets l'ont cree. */
+    #[Route('/products/detail', name: 'products_detail', methods: ['GET'])]
+    public function productsDetail(CourseProductRepository $productRepository, CourseProductManager $productManager, CourseReceiptLineRepository $lineRepository, CourseProductOrganizer $organizer): Response
     {
-        return $this->render('courses/products.html.twig', [
+        return $this->render('courses/products_detail.html.twig', [
             'products' => $this->sortedProducts($productRepository),
             'productManager' => $productManager,
+            'organizer' => $organizer,
             'purchases' => $lineRepository->countConfirmedByProduct($this->getUser()),
         ]);
+    }
+
+    /** Rapprochements proposes: deux fiches qui semblent etre le meme article, a accepter ou a refuser. */
+    #[Route('/products/suggestions', name: 'product_suggestions', methods: ['GET'])]
+    public function productSuggestions(CourseProductMergeSuggestionRepository $suggestionRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseReceiptLineRepository $lineRepository): Response
+    {
+        return $this->render('courses/product_suggestions.html.twig', [
+            'suggestions' => $suggestionRepository->findPendingForUser($this->getUser()),
+            'productManager' => $productManager,
+            'organizer' => $organizer,
+            'purchases' => $lineRepository->countConfirmedByProduct($this->getUser()),
+        ]);
+    }
+
+    #[Route('/products/suggestions/{publicId}/{decision}', name: 'product_suggestion_decide', requirements: ['decision' => 'accept|refuse'], methods: ['POST'])]
+    public function productSuggestionDecide(string $publicId, string $decision, Request $request, CourseProductMergeSuggestionRepository $suggestionRepository, CourseProductOrganizer $organizer, EntityManagerInterface $entityManager): Response
+    {
+        $suggestion = $suggestionRepository->findOneForUserByPublicId($this->getUser(), $publicId);
+        if ($suggestion === null) {
+            throw $this->createNotFoundException();
+        }
+        if (!$this->isCsrfTokenValid('courses_suggestion_' . $suggestion->getPublicId(), (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        if ($decision === 'accept') {
+            $organizer->accept($this->getUser(), $suggestion);
+            $this->addFlash('success', 'Les deux fiches sont réunies : les achats de la première sont repris par la seconde.');
+        } else {
+            $organizer->refuse($suggestion);
+            $this->addFlash('info', 'Proposition refusée : ces deux fiches restent séparées et ne seront plus proposées.');
+        }
+        $entityManager->flush();
+
+        return $this->redirectToRoute('app_courses_product_suggestions');
+    }
+
+    /** Lance a part la recherche par Claude de tous les produits jamais recherches. */
+    #[Route('/products/research', name: 'products_research', methods: ['POST'])]
+    public function productsResearch(Request $request, CourseProductResearcher $researcher, CourseProductResearchLauncher $launcher): Response
+    {
+        if (!$this->isCsrfTokenValid('courses_products_research', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        if (!$researcher->isConfigured()) {
+            $this->addFlash('error', 'La clé de l\'API Claude n\'est pas posée : la recherche est éteinte.');
+        } elseif ($launcher->launchAll($this->getUser())) {
+            $this->addFlash('info', 'Recherche lancée : les produits reçoivent leur nom usuel au fur et à mesure. Rechargez cette page dans quelques minutes.');
+        } else {
+            $this->addFlash('error', 'La recherche n\'a pas pu être lancée à part sur cette machine. Lancez la commande app:courses:research-products.');
+        }
+
+        return $this->redirectToRoute('app_courses_products');
+    }
+
+    /** Recherche tout de suite un produit avec Claude (la page attend le resultat). */
+    #[Route('/products/{publicId}/research', name: 'product_research', methods: ['POST'])]
+    public function productResearch(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductResearcher $researcher): Response
+    {
+        $product = $this->productOr404($publicId, $productRepository);
+        if (!$this->isCsrfTokenValid('courses_product_research_' . $product->getPublicId(), (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        if (!$researcher->isConfigured()) {
+            $this->addFlash('error', 'La clé de l\'API Claude n\'est pas posée : la recherche est éteinte.');
+        } else {
+            $summary = $researcher->research($this->getUser(), [$product]);
+            foreach ($researcher->errors() as $error) {
+                $this->addFlash('error', $error);
+            }
+            if ($summary['named'] > 0) {
+                $this->addFlash('success', sprintf('Produit recherché. Coût estimé : %s $.', number_format($summary['cost'], 2, ',', ' ')));
+            } elseif ($summary['products'] > 0) {
+                $this->addFlash('warning', 'Claude n\'a pas su dire avec assez d\'assurance ce qu\'est ce produit : rien n\'a été changé. Donnez-lui un nom usuel vous-même.');
+            }
+        }
+
+        return $this->redirectToRoute($product->isArchived() ? 'app_courses_products' : 'app_courses_product_edit', $product->isArchived() ? [] : ['publicId' => $product->getPublicId()]);
     }
 
     /**
@@ -719,7 +814,8 @@ class CourseController extends AbstractController
                 $category = isset($chosen[$product->getPublicId()]) && $chosen[$product->getPublicId()] !== '' ? $categoryRepository->findOneForUserByPublicId($this->getUser(), (string) $chosen[$product->getPublicId()]) : null;
                 if ($category !== null && $category !== $product->getCategory()) {
                     $changes[] = ['product' => $product, 'from' => $product->getCategory()];
-                    $product->setCategory($category);
+                    // Une categorie choisie ici est celle de l'utilisateur: la recherche ne la remplacera pas.
+                    $product->setCategory($category)->setCategoryByUser(true);
                 }
             }
             $followed = $reviewService->followProductCategories($this->getUser(), $changes);
@@ -740,7 +836,7 @@ class CourseController extends AbstractController
     }
 
     #[Route('/products/new', name: 'product_new', methods: ['GET', 'POST'])]
-    public function productNew(Request $request, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, EntityManagerInterface $entityManager): Response
+    public function productNew(Request $request, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, CourseProductOrganizer $organizer, BankEncryptionService $encryption, EntityManagerInterface $entityManager): Response
     {
         $form = $this->createForm(CourseProductType::class, ['defaultUnit' => CourseProduct::UNIT_PIECE], [
             'category_choices' => $this->categoryChoices($categoryRepository),
@@ -748,7 +844,12 @@ class CourseController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            $productManager->save($this->getUser(), new CourseProduct(), $form->getData());
+            $product = $productManager->save($this->getUser(), new CourseProduct(), $form->getData());
+            $organizer->assign($this->getUser(), $product, (string) ($form->get('usualName')->getData() ?? ''));
+            $brand = trim((string) ($form->get('brand')->getData() ?? ''));
+            $product->setEncryptedBrand($brand !== '' ? $encryption->encrypt($brand) : null);
+            // Un produit cree a la main porte la categorie choisie par l'utilisateur.
+            $product->setCategoryByUser($product->getCategory() !== null);
             $entityManager->flush();
             $this->addFlash('success', 'Le produit a été créé.');
 
@@ -759,12 +860,14 @@ class CourseController extends AbstractController
     }
 
     #[Route('/products/{publicId}/edit', name: 'product_edit', methods: ['GET', 'POST'])]
-    public function productEdit(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, CourseReceiptReviewService $reviewService, EntityManagerInterface $entityManager): Response
+    public function productEdit(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, CourseReceiptReviewService $reviewService, CourseProductOrganizer $organizer, CourseProductResearcher $researcher, BankEncryptionService $encryption, EntityManagerInterface $entityManager): Response
     {
         $product = $this->productOr404($publicId, $productRepository);
         $previousCategory = $product->getCategory();
         $form = $this->createForm(CourseProductType::class, [
             'name' => $productManager->name($product),
+            'usualName' => $organizer->usualName($product),
+            'brand' => $organizer->brand($product),
             'category' => $product->getCategory(),
             'defaultUnit' => $product->getDefaultUnit(),
             'packageQuantity' => $product->getPackageQuantity(),
@@ -778,6 +881,15 @@ class CourseController extends AbstractController
 
         if ($form->isSubmitted() && $form->isValid()) {
             $productManager->save($this->getUser(), $product, $form->getData());
+            $organizer->assign($this->getUser(), $product, (string) ($form->get('usualName')->getData() ?? ''));
+            $brand = trim((string) ($form->get('brand')->getData() ?? ''));
+            $product->setEncryptedBrand($brand !== '' ? $encryption->encrypt($brand) : null);
+            if ($product->getCategory() !== $previousCategory) {
+                // Une categorie choisie ici est celle de l'utilisateur: la recherche ne la remplacera pas.
+                $product->setCategoryByUser(true);
+            }
+            $entityManager->flush();
+            $organizer->organize($this->getUser());
             // La nouvelle categorie est reportee sur les tickets confirmes et sur leurs operations.
             $followed = $reviewService->followProductCategories($this->getUser(), [['product' => $product, 'from' => $previousCategory]]);
             $entityManager->flush();
@@ -792,6 +904,7 @@ class CourseController extends AbstractController
             'product' => $product,
             'others' => array_values(array_filter($this->sortedProducts($productRepository), static fn (CourseProduct $other): bool => $other !== $product)),
             'productManager' => $productManager,
+            'researchConfigured' => $researcher->isConfigured(),
         ]);
     }
 
@@ -855,131 +968,6 @@ class CourseController extends AbstractController
         }
 
         return $this->render('courses/shopping_list_form.html.twig', ['form' => $form]);
-    }
-
-    #[Route('/shopping-lists/{publicId}', name: 'shopping_list_show', methods: ['GET'])]
-    public function shoppingListShow(
-        string $publicId,
-        CourseShoppingListRepository $shoppingListRepository,
-        CourseProductRepository $productRepository,
-        CourseProductManager $productManager,
-        CourseShoppingListOptimizer $optimizer,
-        CourseProductPriceAnalyticsService $priceAnalytics,
-    ): Response {
-        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
-        $itemForm = $this->createForm(CourseShoppingListItemType::class, null, [
-            'product_choices' => $this->productChoices($productRepository, $productManager),
-        ]);
-
-        $names = [];
-        $inList = [];
-        foreach ($list->getItems() as $item) {
-            $names[$item->getPublicId()] = $optimizer->name($item);
-            if ($item->getProduct() !== null) {
-                $inList[$item->getProduct()->getId()] = true;
-            }
-        }
-
-        return $this->render('courses/shopping_list_show.html.twig', [
-            'list' => $list,
-            'itemForm' => $itemForm,
-            'itemNames' => $names,
-            'frequent' => $list->isArchived() ? [] : $priceAnalytics->frequentProducts($this->getUser(), 8, array_keys($inList)),
-            'productManager' => $productManager,
-            'bestSingleStore' => $list->getItems()->count() > 0 ? $optimizer->bestSingleStore($this->getUser(), $list) : null,
-            'multiStoreSplit' => $list->getItems()->count() > 0 ? $optimizer->multiStoreSplit($this->getUser(), $list) : null,
-        ]);
-    }
-
-    #[Route('/shopping-lists/{publicId}/items', name: 'shopping_list_item_add', methods: ['POST'])]
-    public function shoppingListItemAdd(
-        string $publicId,
-        Request $request,
-        CourseShoppingListRepository $shoppingListRepository,
-        CourseProductRepository $productRepository,
-        CourseProductManager $productManager,
-        BankEncryptionService $encryption,
-        EntityManagerInterface $entityManager,
-    ): Response {
-        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
-        $form = $this->createForm(CourseShoppingListItemType::class, null, [
-            'product_choices' => $this->productChoices($productRepository, $productManager),
-        ]);
-        $form->handleRequest($request);
-
-        $data = $form->isSubmitted() && $form->isValid() ? $form->getData() : null;
-        $label = trim((string) ($data['label'] ?? ''));
-        if ($data !== null && (($data['product'] ?? null) !== null || $label !== '')) {
-            $item = (new CourseShoppingListItem())
-                ->setProduct($data['product'] ?? null)
-                // Un article libre n'est pas au catalogue: il porte son nom, et n'aura pas de prix.
-                ->setEncryptedLabel(($data['product'] ?? null) === null ? $encryption->encrypt($label) : null)
-                ->setDesiredQuantity($data['desiredQuantity'])
-                ->setUnit($data['unit']);
-            $list->addItem($item);
-            $entityManager->flush();
-            $this->addFlash('success', 'Article ajouté à la liste.');
-        } else {
-            $this->addFlash('error', 'Choisissez un produit du catalogue ou saisissez un article libre, avec une quantité.');
-        }
-
-        return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
-    }
-
-    /** Ajout en un clic d'un produit souvent achete (une unite, dans l'unite habituelle du produit). */
-    #[Route('/shopping-lists/{publicId}/items/quick', name: 'shopping_list_item_quick', methods: ['POST'])]
-    public function shoppingListItemQuick(string $publicId, Request $request, CourseShoppingListRepository $shoppingListRepository, CourseProductRepository $productRepository, EntityManagerInterface $entityManager): Response
-    {
-        if (!$this->isCsrfTokenValid('courses_list_quick_' . $publicId, (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException('Token CSRF invalide.');
-        }
-        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
-        $product = $productRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('product'));
-        if ($product !== null) {
-            $list->addItem((new CourseShoppingListItem())->setProduct($product)->setDesiredQuantity(1)->setUnit($product->getDefaultUnit()));
-            $entityManager->flush();
-        }
-
-        return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
-    }
-
-    #[Route('/shopping-lists/{publicId}/items/{itemPublicId}/toggle', name: 'shopping_list_item_toggle', methods: ['POST'])]
-    public function shoppingListItemToggle(string $publicId, string $itemPublicId, Request $request, CourseShoppingListRepository $shoppingListRepository, EntityManagerInterface $entityManager): Response
-    {
-        if (!$this->isCsrfTokenValid('courses_list_item_toggle_' . $itemPublicId, (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException('Token CSRF invalide.');
-        }
-
-        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
-        foreach ($list->getItems() as $item) {
-            if ($item->getPublicId() === $itemPublicId) {
-                $item->setChecked(!$item->isChecked());
-                break;
-            }
-        }
-        $entityManager->flush();
-
-        return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
-    }
-
-    #[Route('/shopping-lists/{publicId}/items/{itemPublicId}/remove', name: 'shopping_list_item_remove', methods: ['POST'])]
-    public function shoppingListItemRemove(string $publicId, string $itemPublicId, Request $request, CourseShoppingListRepository $shoppingListRepository, EntityManagerInterface $entityManager): Response
-    {
-        if (!$this->isCsrfTokenValid('courses_list_item_remove_' . $itemPublicId, (string) $request->request->get('_token'))) {
-            throw $this->createAccessDeniedException('Token CSRF invalide.');
-        }
-
-        $list = $this->shoppingListOr404($publicId, $shoppingListRepository);
-        foreach ($list->getItems() as $item) {
-            if ($item->getPublicId() === $itemPublicId) {
-                $list->removeItem($item);
-                $entityManager->remove($item);
-                break;
-            }
-        }
-        $entityManager->flush();
-
-        return $this->redirectToRoute('app_courses_shopping_list_show', ['publicId' => $publicId]);
     }
 
     #[Route('/shopping-lists/{publicId}/archive', name: 'shopping_list_archive', methods: ['POST'])]

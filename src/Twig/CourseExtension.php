@@ -3,10 +3,12 @@
 namespace App\Twig;
 
 use App\Entity\BankTransaction;
+use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
 use App\Repository\CourseReceiptPaymentRepository;
 use App\Service\BankEncryptionService;
 use App\Service\Course\CourseUnits;
+use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
@@ -19,6 +21,7 @@ final class CourseExtension extends AbstractExtension
     public function __construct(
         private readonly CourseReceiptPaymentRepository $payments,
         private readonly BankEncryptionService $encryption,
+        private readonly UrlGeneratorInterface $urls,
     ) {
     }
 
@@ -38,7 +41,30 @@ final class CourseExtension extends AbstractExtension
             new TwigFunction('course_receipts_of', $this->receiptsOf(...)),
             new TwigFunction('course_content', CourseUnits::content(...)),
             new TwigFunction('course_receipt_store', $this->storeOf(...)),
+            new TwigFunction('course_card_url', $this->cardUrl(...)),
+            new TwigFunction('course_proposed_price', $this->proposedPrice(...)),
         ];
+    }
+
+    /**
+     * Ce que devient un prix avec la contenance proposee ("soit 9,16 € / kg"): un chiffre aberrant
+     * signale tout de suite une proposition fausse.
+     *
+     * @param array{quantity: float, unit: string} $content
+     */
+    public function proposedPrice(float $unitPrice, array $content, string $compareUnit): string
+    {
+        $compare = CourseUnits::compare($unitPrice, 'piece', $content, null, $compareUnit);
+
+        return $compare !== null ? 'soit ' . CourseUnits::price($compare['price'], $compare['label']) : 'unité différente de celle du produit';
+    }
+
+    /** Adresse de la fiche d'un produit: celle de son nom usuel quand il en a un. Un lien qui la porte en data-card-url l'ouvre dans la fenetre. */
+    public function cardUrl(CourseProduct $product): string
+    {
+        $group = $product->getGroup();
+
+        return $this->urls->generate('app_courses_card', ['key' => $group !== null && !$group->isArchived() ? 'g' . $group->getPublicId() : 'p' . $product->getPublicId()]);
     }
 
     /** Nom du magasin d'un ticket: le magasin choisi, sinon l'en-tete lu sur le ticket; null sans l'un ni l'autre. */

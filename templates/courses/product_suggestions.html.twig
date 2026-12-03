@@ -1,0 +1,41 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rapprochements proposés{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+<div class="mx-auto max-w-4xl space-y-5">
+    <div>
+        <a href="{{ path('app_courses_products') }}" class="text-sm text-teal-700">← Produits</a>
+        <h1 class="mt-1 text-2xl font-semibold">Rapprochements proposés</h1>
+        <p class="mt-1 text-sm text-slate-500">Deux fiches qui semblent être le même article, sans que ce soit assez sûr pour les réunir d'office. Accepter : les achats, les libellés et les offres de la première passent à la seconde, et la première est archivée. Refuser : elles restent séparées et ne sont plus proposées. Rien ne change dans la Banque.</p>
+    </div>
+    {% for suggestion in suggestions %}
+        <div class="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {% for side in [{product: suggestion.product, title: 'Fiche reprise'}, {product: suggestion.target, title: 'Fiche gardée'}] %}
+                    <div>
+                        <p class="text-xs font-semibold uppercase text-slate-500">{{ side.title }}</p>
+                        <p class="font-semibold">{{ productManager.name(side.product) }}</p>
+                        <p class="text-slate-500">{{ organizer.usualName(side.product) ?? 'Sans nom usuel' }}{% if organizer.brand(side.product) %} · {{ organizer.brand(side.product) }}{% endif %}{% if course_content(side.product.packageQuantity, side.product.contentUnit) %} · {{ course_content(side.product.packageQuantity, side.product.contentUnit) }}{% endif %}</p>
+                        <p class="text-xs text-slate-500">{{ purchases[side.product.id] ?? 0 }} achat{{ (purchases[side.product.id] ?? 0) > 1 ? 's' }} · <a href="{{ course_card_url(side.product) }}" data-card-url="{{ course_card_url(side.product) }}" class="text-teal-700 hover:underline">voir ses achats</a></p>
+                    </div>
+                {% endfor %}
+            </div>
+            <p class="mt-3 text-slate-600">{{ organizer.reason(suggestion) }}</p>
+            <div class="mt-4 flex flex-wrap gap-3">
+                <form method="post" action="{{ path('app_courses_product_suggestion_decide', {publicId: suggestion.publicId, decision: 'accept'}) }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_suggestion_' ~ suggestion.publicId) }}">
+                    <button class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800"><i class="fa-solid fa-code-merge"></i> C'est le même article : réunir</button>
+                </form>
+                <form method="post" action="{{ path('app_courses_product_suggestion_decide', {publicId: suggestion.publicId, decision: 'refuse'}) }}">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_suggestion_' ~ suggestion.publicId) }}">
+                    <button class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">Ce sont deux articles : garder séparés</button>
+                </form>
+            </div>
+        </div>
+    {% else %}
+        <p class="rounded-lg border border-slate-200 bg-white px-5 py-10 text-center text-sm text-slate-500">Aucun rapprochement à examiner.</p>
+    {% endfor %}
+</div>
+{% endblock %}

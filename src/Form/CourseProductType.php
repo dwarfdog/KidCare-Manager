@@ -28,8 +28,19 @@ final class CourseProductType extends AbstractType
     {
         $builder
             ->add('name', TextType::class, [
-                'label' => 'Nom du produit',
+                'label' => 'Nom du produit (libellé du ticket)',
                 'constraints' => [new NotBlank(['message' => 'Le nom du produit est obligatoire.'])],
+            ])
+            ->add('usualName', TextType::class, [
+                'label' => 'Nom usuel',
+                'required' => false,
+                'help' => 'Le nom courant, sans marque, avec la contenance (« Lait demi-écrémé 1 L »). Les produits qui portent le même nom usuel sont regroupés et comparés entre enseignes. Vide : le produit reste hors groupe.',
+                'constraints' => [new Length(['max' => 120])],
+            ])
+            ->add('brand', TextType::class, [
+                'label' => 'Marque',
+                'required' => false,
+                'constraints' => [new Length(['max' => 80])],
             ])
             ->add('category', ChoiceType::class, [
                 'label' => 'Catégorie',

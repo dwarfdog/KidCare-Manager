@@ -5,6 +5,61 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
+{% if duplicates.sure|length or duplicates.proposed|length %}
+    <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800">
+        <p class="font-semibold"><i class="fa-solid fa-clone"></i> Des magasins semblent enregistrés deux fois</p>
+        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+            {% for group in duplicates.sure %}
+                <li>« {{ group.keepName }} » et {{ group.drops|map(d => '« ' ~ d.name ~ ' »')|join(', ') }} : le même magasin, écrit autrement.</li>
+            {% endfor %}
+            {% for pair in duplicates.proposed %}
+                <li>« {{ pair.aName }} » et « {{ pair.bName }} » se ressemblent : si c'est le même magasin, réunissez-les depuis la fiche de l'un des deux (Modifier, puis « Fusionner »).</li>
+            {% endfor %}
+        </ul>
+        {% if duplicates.sure|length %}
+            <form method="post" action="{{ path('app_courses_stores_tidy') }}" class="mt-2">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                <button type="submit" class="rounded-md bg-teal-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-teal-800">Réunir {{ duplicates.sure|length > 1 ? 'ces magasins' : 'ces deux magasins' }}</button>
+                <span class="ml-2 text-xs">Tickets, prix et libellés appris suivent le magasin gardé.</span>
+            </form>
+        {% endif %}
+    </div>
+{% endif %}
+
+{# Les enseignes et leurs logos: une enseigne regroupe ses magasins dans les comparaisons de prix. #}
+<div class="mb-4 rounded-lg border border-slate-200 bg-white">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div>
+            <h2 class="text-lg font-semibold">Enseignes</h2>
+            <p class="text-sm text-slate-500">Le logo s'affiche à côté des prix. Un Drive compte avec son enseigne (« Auchan Drive » avec « Auchan »), tout en restant un magasin à part.</p>
+        </div>
+        <form method="post" action="{{ path('app_courses_chain_logos') }}">
+            <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+            <button type="submit" class="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50" data-tippy-content="Cherche le logo de chaque enseigne sans logo sur Wikimedia Commons. Seul le nom de l'enseigne est envoyé."><i class="fa-solid fa-images"></i> Chercher les logos manquants</button>
+        </form>
+    </div>
+    <ul class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+        {% for key, chain in chains %}
+            <li class="flex items-center gap-3 rounded-lg border border-slate-200 p-3">
+                <div class="course-logo flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
+                    {% if chain.pictureRef %}<img src="{{ path('app_courses_picture', {publicId: chain.pictureRef}) }}" alt="Logo {{ chain.name }}" class="h-full w-full object-contain p-1">{% else %}<span class="text-xs font-bold text-slate-500" aria-hidden="true">{{ chain.name|slice(0, 2)|upper }}</span>{% endif %}
+                </div>
+                <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-semibold">{{ chain.name }}</p>
+                    <p class="text-xs text-slate-500">{{ chainStores[key] }} magasin{{ chainStores[key] > 1 ? 's' : '' }}{% if not chain.pictureRef %} · sans logo{% endif %}</p>
+                    <form method="post" action="{{ path('app_courses_chain_logo', {publicId: chain.publicId}) }}" enctype="multipart/form-data" class="mt-1 flex items-center gap-2 text-xs">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                        <label class="cursor-pointer font-medium text-teal-700 hover:underline">{{ chain.pictureRef ? 'Remplacer' : 'Envoyer un logo' }}<input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only" onchange="this.form.requestSubmit()"></label>
+                        {% if chain.pictureRef %}<button type="submit" name="remove" value="1" class="text-slate-500 hover:text-rose-700 hover:underline">Retirer</button>{% endif %}
+                    </form>
+                </div>
+            </li>
+        {% else %}
+            <li class="text-sm text-slate-500">Aucune enseigne : elles apparaissent avec vos magasins.</li>
+        {% endfor %}
+    </ul>
+</div>
+
 <div class="rounded-lg border border-slate-200 bg-white">
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <h1 class="text-lg font-semibold">Magasins</h1>
@@ -29,7 +84,7 @@
                 {% for store in stores %}
                     <tr class="hover:bg-slate-50">
                         <td class="px-5 py-3 text-sm font-medium"><a href="{{ path('app_courses_store_show', {publicId: store.publicId}) }}" class="text-teal-700 hover:underline" data-tippy-content="Voir les produits achetés dans ce magasin et leurs prix">{{ storeManager.name(store) }}</a></td>
-                        <td class="px-5 py-3 text-sm text-slate-500">{{ store.chain ?? '—' }}</td>
+                        <td class="px-5 py-3 text-sm text-slate-500">{% set chain = storeChains[store.id] %}<span class="inline-flex items-center gap-2">{% if chain and chain.pictureRef %}<img src="{{ path('app_courses_picture', {publicId: chain.pictureRef}) }}" alt="" class="course-logo h-5 w-5 rounded-sm object-contain">{% endif %}{{ chain ? chain.name : (store.chain ?? '—') }}{% if chain and store.chain and store.chain != chain.name %} <span class="text-xs">({{ store.chain }})</span>{% endif %}</span></td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ storeManager.address(store) ?? '—' }}</td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'}[store.country] ?? store.country }}</td>
                         <td class="px-5 py-3 text-sm">

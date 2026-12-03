@@ -30,10 +30,22 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class CourseFeatureController extends AbstractController
 {
     #[Route('/categories', name: 'categories', methods: ['GET'])]
-    public function categories(CourseCategoryRepository $categoryRepository): Response
+    public function categories(CourseCategoryRepository $categoryRepository, \App\Repository\CourseSubcategoryRepository $subcategoryRepository, \App\Service\Course\CourseCatalog $catalog): Response
     {
+        $subcategories = [];
+        foreach ($subcategoryRepository->findActiveForUser($this->getUser()) as $sub) {
+            $subcategories[$sub->getCategory()?->getId()][] = $sub;
+        }
+        // Nombre de noms usuels ranges dans chaque famille et chaque sous-categorie.
+        $counts = [];
+        foreach ($catalog->build($this->getUser())['families'] as $family) {
+            $counts[$family['category']->getId()] = ['total' => $family['count'], 'subs' => array_map(static fn (array $sub): int => $sub['count'], $family['subs'])];
+        }
+
         return $this->render('courses/categories.html.twig', [
             'categories' => $categoryRepository->findActiveForUser($this->getUser()),
+            'subcategories' => $subcategories,
+            'counts' => $counts,
         ]);
     }
 

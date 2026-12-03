@@ -3,8 +3,11 @@
 namespace App\Controller;
 
 use App\Entity\CourseProduct;
+use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductRepository;
+use App\Service\Course\CourseCatalog;
 use App\Service\Course\CourseProductManager;
+use App\Service\Course\CourseProductOrganizer;
 use App\Service\Course\CourseProductPriceAnalyticsService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,11 +25,99 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class CourseAnalyticsController extends AbstractController
 {
     #[Route('', name: '', methods: ['GET'])]
-    public function index(Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseProductPriceAnalyticsService $analytics): Response
+    public function index(Request $request, CourseProductRepository $productRepository, CourseProductGroupRepository $groupRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseProductPriceAnalyticsService $analytics, CourseCatalog $catalog): Response
     {
         $context = $this->context($request, $productRepository, $productManager, $analytics);
+        // Le catalogue, pour choisir les produits a comparer par famille et par nom usuel.
+        $context['config'] = ['view' => 'compare', 'catalog' => $catalog->clientData($this->getUser()), 'stores' => [], 'state' => null, 'token' => '', 'urls' => ['compare' => $this->generateUrl('app_courses_analytics_compare'), 'card' => $this->generateUrl('app_courses_card', ['key' => 'g00000000000000000000000000'])]];
 
-        return $this->render('courses/analytics.html.twig', $context);
+        // Un nom usuel: l'evolution du prix de tous ses articles, une courbe par enseigne.
+        $group = trim((string) $request->query->get('group', '')) !== '' ? $groupRepository->findOneForUserByPublicId($this->getUser(), (string) $request->query->get('group')) : null;
+        if ($group !== null && !$group->isArchived()) {
+            $members = array_values(array_filter($context['products'], static fn (CourseProduct $product): bool => $product->getGroup() === $group));
+            $catalogue = $analytics->catalogue($this->getUser(), $members);
+
+            return $this->render('courses/analytics.html.twig', [
+                'selectedProduct' => null,
+                'selectedGroup' => $catalogue['groups'][0] ?? ['group' => $group, 'name' => $organizer->groupName($group), 'articles' => [], 'chains' => [], 'image' => null, 'category' => ''],
+                'chart' => $analytics->evolutionByChain($this->getUser(), $members),
+                'changes' => [],
+                'basket' => ['stores' => [], 'products' => []],
+            ] + $context);
+        }
+
+        return $this->render('courses/analytics.html.twig', $context + [
+            'selectedGroup' => null,
+            'chart' => $context['selectedProduct'] !== null ? $analytics->evolutionByChain($this->getUser(), [$context['selectedProduct']]) : null,
+            'usualName' => $context['selectedProduct'] !== null ? $organizer->usualName($context['selectedProduct']) : null,
+            'brand' => $context['selectedProduct'] !== null ? $organizer->brand($context['selectedProduct']) : null,
+        ]);
+    }
+
+    /**
+     * Comparaison de deux a quatre produits (noms usuels): leur dernier prix dans chaque enseigne, dans
+     * leur unite de comparaison, et l'evolution de leur prix. Rendu seul: la page l'insere sans se recharger.
+     */
+    #[Route('/compare', name: '_compare', methods: ['GET'])]
+    public function compare(Request $request, CourseCatalog $catalog): Response
+    {
+        $user = $this->getUser();
+        $built = $catalog->build($user);
+        $entries = [];
+        foreach (array_slice(array_unique(array_map('strval', (array) $request->query->all('k'))), 0, 4) as $key) {
+            $entry = $catalog->entry($user, $key);
+            if ($entry !== null) {
+                $entries[$key] = $entry;
+            }
+        }
+
+        // Une ligne par enseigne, une colonne par produit; le moins cher de chaque colonne est marque.
+        $cells = [];
+        $best = [];
+        foreach ($entries as $key => $entry) {
+            foreach ($catalog->chainPrices($user, $entry) as $row) {
+                $cells[$row['chain']['key']][$key] = $row;
+                if ($row['comparable'] && (!isset($best[$key]) || $row['value'] < $best[$key])) {
+                    $best[$key] = $row['value'];
+                }
+            }
+        }
+        $chains = array_values(array_filter($built['chains'], static fn (array $chain): bool => isset($cells[$chain['key']])));
+        usort($chains, static fn (array $a, array $b): int => [!$a['usual'], $a['name']] <=> [!$b['usual'], $b['name']]);
+
+        // Une courbe par produit, tous achats confondus; seuls les produits compares dans la meme unite partagent le graphique.
+        $series = [];
+        $unitLabel = null;
+        $apart = [];
+        $slot = 0;
+        foreach ($entries as $entry) {
+            $unitLabel ??= $entry['unitLabel'];
+            $index = $slot++;
+            if ($entry['unitLabel'] !== $unitLabel) {
+                $apart[] = $entry['name'];
+                continue;
+            }
+            $points = [];
+            foreach ($catalog->history($user, $entry)['series'] as $one) {
+                foreach ($one['points'] as $point) {
+                    $points[] = ['label' => $one['chain']] + $point;
+                }
+            }
+            usort($points, static fn (array $a, array $b): int => $a['t'] <=> $b['t']);
+            if ($points !== []) {
+                $series[] = ['chain' => $entry['name'], 'slot' => $index, 'points' => $points];
+            }
+        }
+
+        return $this->render('courses/_compare.html.twig', [
+            'entries' => $entries,
+            'chains' => $chains,
+            'cells' => $cells,
+            'best' => $best,
+            'chart' => ['hasData' => $series !== [], 'unitLabel' => (string) $unitLabel, 'series' => $series],
+            'points' => array_sum(array_map(static fn (array $one): int => count($one['points']), $series)),
+            'apart' => $apart,
+        ]);
     }
 
     /** @return array<string, mixed> */

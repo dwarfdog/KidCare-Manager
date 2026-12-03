@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\CourseSettings;
+use App\Repository\CourseAiUsageRepository;
 use App\Repository\CourseSettingsRepository;
 use App\Service\Course\Ai\CourseAiReader;
 use Doctrine\ORM\EntityManagerInterface;
@@ -21,7 +22,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class CourseSettingsController extends AbstractController
 {
     #[Route('', name: '', methods: ['GET', 'POST'])]
-    public function settings(Request $request, CourseSettingsRepository $settingsRepository, CourseAiReader $aiReader, EntityManagerInterface $entityManager): Response
+    public function settings(Request $request, CourseSettingsRepository $settingsRepository, CourseAiReader $aiReader, CourseAiUsageRepository $usageRepository, EntityManagerInterface $entityManager): Response
     {
         $settings = $settingsRepository->forUser($this->getUser());
 
@@ -34,6 +35,9 @@ class CourseSettingsController extends AbstractController
                 ->setAiModel((string) $request->request->get('aiModel', CourseSettings::DEFAULT_AI_MODEL))
                 ->setAiMonthlyCap($request->request->getInt('aiMonthlyCap', 50))
                 ->setAutoConfirmSure($request->request->getBoolean('autoConfirmSure'))
+                ->setProductResearchAuto($request->request->getBoolean('productResearchAuto'))
+                ->setProductAiModel((string) $request->request->get('productAiModel', CourseSettings::DEFAULT_AI_MODEL))
+                ->setProductResearchMonthlyCap($request->request->getInt('productResearchMonthlyCap', 0))
                 ->setPriceMaxAgeDays($request->request->getInt('priceMaxAgeDays', 180));
             $entityManager->flush();
             $this->addFlash('success', 'Les réglages sont enregistrés.');
@@ -45,6 +49,9 @@ class CourseSettingsController extends AbstractController
             'settings' => $settings,
             'models' => CourseSettings::AI_MODELS,
             'usage' => $aiReader->monthSummary($this->getUser()),
+            'productUsage' => $usageRepository->productMonthSummary($this->getUser(), new \DateTimeImmutable()),
+            'tidyUsage' => $usageRepository->productMonthSummary($this->getUser(), new \DateTimeImmutable(), \App\Entity\CourseAiUsage::PURPOSE_TIDY),
+            'priceUsage' => $usageRepository->productMonthSummary($this->getUser(), new \DateTimeImmutable(), \App\Entity\CourseAiUsage::PURPOSE_PRICES),
         ]);
     }
 }

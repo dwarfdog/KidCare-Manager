@@ -28,6 +28,16 @@ class CourseShoppingList
     #[ORM\Column(length: 160)]
     private string $name = '';
 
+    /** Derniere demande d'actualisation des prix du jour pour cette liste, et sa fin. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $pricesRequestedAt = null;
+
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $pricesRefreshedAt = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $pricesNote = null;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $completedAt = null;
 
@@ -149,5 +159,44 @@ class CourseShoppingList
         $this->items->removeElement($item);
 
         return $this;
+    }
+
+    public function getPricesRequestedAt(): ?\DateTimeInterface
+    {
+        return $this->pricesRequestedAt;
+    }
+
+    public function getPricesRefreshedAt(): ?\DateTimeInterface
+    {
+        return $this->pricesRefreshedAt;
+    }
+
+    public function getPricesNote(): ?string
+    {
+        return $this->pricesNote;
+    }
+
+    public function markPricesRequested(): static
+    {
+        $this->pricesRequestedAt = new \DateTime();
+        $this->pricesNote = null;
+
+        return $this;
+    }
+
+    public function markPricesRefreshed(?string $note): static
+    {
+        $this->pricesRefreshedAt = new \DateTime();
+        $this->pricesNote = $note !== null ? mb_substr($note, 0, 255) : null;
+
+        return $this;
+    }
+
+    /** Vrai tant qu'une actualisation demandee il y a moins de vingt minutes n'est pas terminee. */
+    public function isRefreshingPrices(): bool
+    {
+        return $this->pricesRequestedAt !== null
+            && ($this->pricesRefreshedAt === null || $this->pricesRefreshedAt < $this->pricesRequestedAt)
+            && $this->pricesRequestedAt > new \DateTime('-20 minutes');
     }
 }

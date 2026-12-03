@@ -44,6 +44,12 @@ final class CourseStoreMatcher
                 return $store;
             }
         }
+        // Meme magasin ecrit autrement: accents, tirets, espaces, ou commune en plus court.
+        foreach ($this->stores->findActiveForUser($user) as $store) {
+            if (CourseChains::sameShop($storeNameGuess, null, $this->encryption->decrypt($store->getEncryptedName()), $store->getChain())) {
+                return $store;
+            }
+        }
 
         return null;
     }

@@ -8,8 +8,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Un appel a Claude pour relire un ticket: sert au compteur du mois, au cout estime et au plafond
- * des lectures automatiques. Aucun contenu de ticket n'est garde ici.
+ * Un appel a Claude, pour relire un ticket ou pour rechercher des produits: sert au compteur du mois,
+ * au cout estime et aux plafonds. Aucun contenu de ticket ni de produit n'est garde ici.
  */
 #[ORM\Entity(repositoryClass: CourseAiUsageRepository::class)]
 #[ORM\Index(columns: ['user_id', 'created_at'], name: 'IDX_COURSE_AI_USAGE_USER_DATE')]
@@ -56,6 +56,25 @@ class CourseAiUsage
     /** Cout estime en dollars, d'apres les jetons comptes et le tarif public du modele. */
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 4, options: ['default' => '0.0000'])]
     private string $estimatedCost = '0.0000';
+
+    public const PURPOSE_READING = 'reading';
+    public const PURPOSE_PRODUCTS = 'products';
+    /** Rangement du catalogue: sous-categories, unites de comparaison, contenances, noms harmonises. */
+    public const PURPOSE_TIDY = 'tidy';
+    /** Prix du jour cherches sur le web pour une liste de courses. */
+    public const PURPOSE_PRICES = 'prices';
+
+    /** Ce pour quoi Claude a ete appele: lecture d'un ticket, ou recherche de produits. */
+    #[ORM\Column(length: 10, options: ['default' => self::PURPOSE_READING])]
+    private string $purpose = self::PURPOSE_READING;
+
+    /** Recherches sur le web faites pendant l'appel (facturees a part des jetons). */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $webSearches = 0;
+
+    /** Nombre de produits recherches par l'appel. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $products = 0;
 
     /** Vrai quand la lecture de Claude a remplace la lecture locale. */
     #[ORM\Column(options: ['default' => false])]
@@ -150,6 +169,42 @@ class CourseAiUsage
     public function setEstimatedCost(float|string $estimatedCost): static
     {
         $this->estimatedCost = number_format((float) $estimatedCost, 4, '.', '');
+
+        return $this;
+    }
+
+    public function getPurpose(): string
+    {
+        return $this->purpose;
+    }
+
+    public function setPurpose(string $purpose): static
+    {
+        $this->purpose = $purpose;
+
+        return $this;
+    }
+
+    public function getWebSearches(): int
+    {
+        return $this->webSearches;
+    }
+
+    public function setWebSearches(int $webSearches): static
+    {
+        $this->webSearches = $webSearches;
+
+        return $this;
+    }
+
+    public function getProducts(): int
+    {
+        return $this->products;
+    }
+
+    public function setProducts(int $products): static
+    {
+        $this->products = $products;
 
         return $this;
     }

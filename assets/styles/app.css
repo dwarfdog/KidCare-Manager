@@ -56,3 +56,10 @@ html[data-theme="dark"] .bank-locked {
 .care-preset { cursor: grab; user-select: none; touch-action: none; }
 .care-preset:active { cursor: grabbing; }
 input[aria-invalid="true"] { border-color: rgb(225 29 72) !important; box-shadow: 0 0 0 1px rgb(225 29 72); }
+
+/* Courses, mode "en magasin" sur telephone: les onglets laissent toute la place a la liste. */
+@media (max-width: 1023px) {
+    body.course-shopping .course-tabs { display: none; }
+}
+/* Un logo d'enseigne est dessine pour un fond clair. */
+.course-logo { background-color: #ffffff; }

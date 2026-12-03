@@ -49,6 +49,40 @@
             <p class="text-xs text-slate-500">Le coût est une estimation, calculée sur les jetons comptés et le tarif public du modèle : la facture d'Anthropic fait foi.</p>
         </section>
 
+        <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+            <div>
+                <h2 class="text-base font-semibold">Recherche des produits par Claude</h2>
+                <p class="mt-1 text-slate-500">À partir du libellé du ticket, Claude trouve ce qu'est le produit : son nom usuel, sa marque, sa contenance, sa catégorie, et sa photo quand une fiche ouverte existe. Il interroge d'abord Open Food Facts, puis le web quand il ne trouve rien (10 $ les 1 000 recherches). Ce qui part chez Anthropic, par produit : ses libellés avec l'enseigne et le pays, son code-barres et sa contenance s'ils sont connus, son dernier prix, sa catégorie. Rien de personnel. La photo est affichée depuis Open Food Facts : votre navigateur va la chercher chez eux.</p>
+            </div>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="productResearchAuto" value="1" {{ settings.productResearchAuto ? 'checked' }} class="mt-1">
+                <span>Rechercher automatiquement chaque produit créé par un ticket
+                    <span class="block text-xs text-slate-500">La recherche se fait à part, après la confirmation du ticket. La catégorie trouvée remplace celle que la machine avait proposée, jamais une catégorie que vous avez choisie ; les tickets confirmés et la répartition de leurs opérations dans la Banque suivent.</span></span>
+            </label>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="text-xs text-slate-500" for="settings-product-model">Modèle</label>
+                    <select id="settings-product-model" name="productAiModel" class="{{ input_class }}">
+                        {% for id, label in models %}
+                            <option value="{{ id }}" {{ settings.productAiModel == id ? 'selected' }}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="text-xs text-slate-500" for="settings-product-cap">Produits recherchés automatiquement par mois, au plus</label>
+                    <input id="settings-product-cap" type="number" min="0" step="1" name="productResearchMonthlyCap" value="{{ settings.productResearchMonthlyCap }}" class="{{ input_class }}">
+                    <p class="mt-1 text-xs text-slate-500">0 : jamais de recherche automatique. Une recherche que vous lancez vous-même n'est pas limitée.</p>
+                </div>
+            </div>
+            <dl class="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-4">
+                <div><dt class="text-xs text-slate-500">Produits recherchés ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ productUsage.products }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Dont automatiquement</dt><dd class="font-semibold tabular-nums">{{ productUsage.autoProducts }} sur {{ settings.productResearchMonthlyCap }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Recherches sur le web</dt><dd class="font-semibold tabular-nums">{{ productUsage.webSearches }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Coût estimé ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ productUsage.cost|number_format(2, ',', ' ') }} $</dd></div>
+            </dl>
+            <p class="text-xs text-slate-500">Un produit nommé est rangé dans la foulée (sous-catégorie, unité de comparaison, contenance), par une seconde demande sans recherche sur le web : comptez environ 0,01 $ de plus par produit. Ce mois-ci : rangement du catalogue {{ tidyUsage.calls }} demande{{ tidyUsage.calls > 1 ? 's' : '' }}, {{ tidyUsage.cost|number_format(2, ',', ' ') }} $ · prix du jour {{ priceUsage.calls }} demande{{ priceUsage.calls > 1 ? 's' : '' }}, {{ priceUsage.webSearches }} recherche{{ priceUsage.webSearches > 1 ? 's' : '' }} sur le web, {{ priceUsage.cost|number_format(2, ',', ' ') }} $.</p>
+        </section>
+
         <section class="space-y-3 rounded-lg border border-slate-200 bg-white p-5 text-sm">
             <h2 class="text-base font-semibold">Confirmation sans relecture</h2>
             <label class="flex items-start gap-2">

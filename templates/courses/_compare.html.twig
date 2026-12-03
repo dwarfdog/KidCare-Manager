@@ -1,0 +1,51 @@
+{# Comparaison de produits, inseree dans la page des analyses (App\Controller\CourseAnalyticsController::compare). #}
+{% if entries|length == 0 %}
+    <p class="px-5 py-6 text-center text-sm text-slate-500">Choisissez des produits ci-dessus pour comparer leurs prix.</p>
+{% else %}
+    <div class="overflow-x-auto">
+        <table class="min-w-full text-sm">
+            <caption class="sr-only">Dernier prix connu de chaque produit dans chaque enseigne</caption>
+            <thead>
+                <tr class="border-b border-slate-200 bg-slate-50 text-left align-bottom">
+                    <th scope="col" class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Enseigne</th>
+                    {% for key, entry in entries %}
+                        <th scope="col" class="px-4 py-3 text-right">
+                            <a href="{{ path('app_courses_card', {key: key}) }}" data-card-url="{{ path('app_courses_card', {key: key}) }}" class="font-semibold text-teal-700 hover:underline">{{ entry.name }}</a>
+                            <span class="block text-xs font-normal text-slate-500">par {{ entry.unitLabel }}</span>
+                        </th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+                {% for chain in chains %}
+                    <tr>
+                        <th scope="row" class="px-5 py-2.5 text-left font-medium"><span class="inline-flex items-center gap-2">{% if chain.logo %}<img src="{{ chain.logo }}" alt="" class="course-logo h-5 w-5 shrink-0 rounded-sm object-contain">{% else %}<span class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[9px] font-bold text-slate-700" aria-hidden="true">{{ chain.name|slice(0, 2)|upper }}</span>{% endif %} {{ chain.name }}{% if not chain.usual %} <span class="text-xs font-normal text-slate-500">(pas d'habitude)</span>{% endif %}</span></th>
+                        {% for key, entry in entries %}
+                            {% set cell = cells[chain.key][key]|default(null) %}
+                            <td class="px-4 py-2.5 text-right">
+                                {% if cell %}
+                                    {% set cheapest = cell.comparable and best[key] is defined and cell.value == best[key] and chains|length > 1 %}
+                                    <span class="tabular-nums {{ cheapest ? 'font-semibold text-teal-700' : 'text-slate-900' }}">{{ cell.text }}{% if cheapest %} <i class="fa-solid fa-arrow-down text-[10px]" aria-hidden="true"></i><span class="sr-only">(le moins cher)</span>{% endif %}</span>
+                                    <span class="block text-xs text-slate-500">{{ cell.sold }}{% if cell.sizePhrase %} {{ cell.sizePhrase }}{% endif %} · {{ cell.source == 'web' ? 'web, ' : (cell.source == 'offer' ? 'offre, ' : '') }}{{ cell.date|date('d/m/Y') }}{% if cell.old %} · ancien{% endif %}</span>
+                                    {% if not cell.comparable %}<span class="block text-xs text-amber-800">contenance à compléter</span>{% endif %}
+                                {% else %}
+                                    <span class="text-slate-400">—</span>
+                                {% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                {% else %}
+                    <tr><td colspan="{{ entries|length + 1 }}" class="px-5 py-6 text-center text-slate-500">Aucun prix connu pour ces produits.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if chart.hasData and points > 1 %}
+        <div class="border-t border-slate-200 p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ chart|json_encode|e('html_attr') }}">
+            <h3 class="text-sm font-semibold text-slate-900">Évolution du prix par {{ chart.unitLabel }}, une courbe par produit</h3>
+            <p class="text-xs text-slate-500">Chaque point est un achat, toutes enseignes confondues ; survolez-le pour voir l'enseigne.</p>
+            <div class="relative mt-2 h-64"><canvas data-course-price-chart-target="canvas" role="img" aria-label="Évolution comparée des prix"></canvas></div>
+            {% if apart|length %}<p class="mt-1 text-xs text-amber-800">Hors du graphique, car comparé{{ apart|length > 1 ? 's' : '' }} dans une autre unité : {{ apart|join(', ') }}.</p>{% endif %}
+        </div>
+    {% endif %}
+{% endif %}

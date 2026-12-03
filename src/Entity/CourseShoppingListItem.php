@@ -28,6 +28,18 @@ class CourseShoppingListItem
     #[ORM\JoinColumn(nullable: true, onDelete: 'CASCADE')]
     private ?CourseProduct $product = null;
 
+    /**
+     * Nom usuel choisi: la ligne vaut alors pour n'importe quel article de ce nom, et l'application
+     * prend le moins cher de chaque magasin. $product ou $encryptedBrand la restreignent a un article
+     * ou a une marque.
+     */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(name: 'product_group_id', nullable: true, onDelete: 'CASCADE')]
+    private ?CourseProductGroup $group = null;
+
+    #[ORM\Column(length: 1024, nullable: true)]
+    private ?string $encryptedBrand = null;
+
     /** Nom d'un article libre, qui n'est pas au catalogue des produits. */
     #[ORM\Column(length: 2048, nullable: true)]
     private ?string $encryptedLabel = null;
@@ -133,6 +145,30 @@ class CourseShoppingListItem
     public function setEncryptedLabel(?string $encryptedLabel): static
     {
         $this->encryptedLabel = $encryptedLabel;
+
+        return $this;
+    }
+
+    public function getGroup(): ?CourseProductGroup
+    {
+        return $this->group;
+    }
+
+    public function setGroup(?CourseProductGroup $group): static
+    {
+        $this->group = $group;
+
+        return $this;
+    }
+
+    public function getEncryptedBrand(): ?string
+    {
+        return $this->encryptedBrand;
+    }
+
+    public function setEncryptedBrand(?string $encryptedBrand): static
+    {
+        $this->encryptedBrand = $encryptedBrand;
 
         return $this;
     }

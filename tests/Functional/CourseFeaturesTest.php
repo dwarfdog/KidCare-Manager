@@ -139,7 +139,9 @@ final class CourseFeaturesTest extends WebTestCase
         // Les reglages montrent le compteur et s'enregistrent.
         $crawler = $this->client->request('GET', '/courses/settings');
         self::assertResponseIsSuccessful();
-        self::assertSame(['1', '0 sur 50', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl dd')->each(static fn ($node): string => trim($node->text())));
+        // Le premier compteur est celui des lectures de tickets; celui de la recherche des produits suit, a part.
+        self::assertSame(['1', '0 sur 50', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl')->first()->filter('dd')->each(static fn ($node): string => trim($node->text())));
+        self::assertSame(['0', '0 sur 0', '0', '0,00 $'], $crawler->filter('dl')->eq(1)->filter('dd')->each(static fn ($node): string => trim($node->text())));
         $this->client->request('POST', '/courses/settings', ['_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'), 'aiModel' => 'claude-haiku-5-5', 'aiMonthlyCap' => '5', 'priceMaxAgeDays' => '90']);
         self::assertResponseRedirects('/courses/settings');
         $this->entityManager->clear();
@@ -175,22 +177,25 @@ final class CourseFeaturesTest extends WebTestCase
         self::assertResponseRedirects('/courses/offers');
         self::assertCount(1, $this->entityManager->getRepository(CourseOffer::class)->findAll());
 
-        // Liste de courses: 3 laits et un article libre.
+        // Liste de courses: 3 laits et un article libre, ajoutes comme le fait l'ecran de preparation.
         $listUrl = '/courses/shopping-lists/' . $list->getPublicId();
         $crawler = $this->client->request('GET', $listUrl);
-        $form = $crawler->filter('form[action="' . $listUrl . '/items"]')->form();
-        $this->client->submit($form, ['course_shopping_list_item[product]' => '0', 'course_shopping_list_item[desiredQuantity]' => '3', 'course_shopping_list_item[unit]' => 'piece']);
-        $crawler = $this->client->request('GET', $listUrl);
-        $form = $crawler->filter('form[action="' . $listUrl . '/items"]')->form();
-        $this->client->submit($form, ['course_shopping_list_item[product]' => '', 'course_shopping_list_item[label]' => 'Piles LR6', 'course_shopping_list_item[desiredQuantity]' => '1', 'course_shopping_list_item[unit]' => 'piece']);
-        $crawler = $this->client->request('GET', $listUrl);
         self::assertResponseIsSuccessful();
-        $text = $crawler->filter('main')->text();
-        self::assertStringContainsString('Piles LR6', $text);
+        $config = json_decode($crawler->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame('Semaine 49', $config['state']['list']['name']);
+        $add = function (array $body) use ($config, $list): array {
+            $this->client->request('POST', '/courses/shop/add', [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $config['token']], (string) json_encode(['list' => $list->getPublicId()] + $body));
+
+            return json_decode((string) $this->client->getResponse()->getContent(), true);
+        };
+        $add(['key' => 'p' . $milk->getPublicId(), 'quantity' => 3]);
+        $state = $add(['label' => 'Piles LR6']);
+        $lines = array_column($state['items'], null, 'name');
         // L'offre a 0,79 remplace le prix du ticket (0,98): 3 x 0,79 = 2,37.
-        self::assertStringContainsString('2,37 €', $text);
-        self::assertStringContainsString('offre saisie valable jusqu', $text);
-        self::assertStringContainsString('Non chiffrés (article libre, ou aucun prix comparable connu) : Piles LR6', $text);
+        $price = $lines['Lait']['prices'][$store->getPublicId()];
+        self::assertSame([2.37, 'offer'], [$price['total'], $price['src']]);
+        self::assertSame(['Piles LR6'], $state['split']['unpriced']);
+        self::assertSame(2.37, $state['split']['total']);
 
         // La vue d'ensemble des prix et la page du produit s'affichent.
         $this->client->request('GET', '/courses/analytics');

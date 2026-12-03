@@ -57,7 +57,7 @@
                 <tbody class="divide-y divide-slate-100">
                     {% for row in rows %}
                         <tr class="hover:bg-slate-50" x-show="(q === '' || $el.dataset.text.includes(q.toLowerCase())) && (cat === '' || $el.dataset.category === cat) && (!cheaper || $el.dataset.cheaper === '1')" data-text="{{ (row.name ~ ' ' ~ row.label)|lower }}" data-category="{{ row.category ?? 'Sans catégorie' }}" data-cheaper="{{ row.elsewhere and row.elsewhere.difference > 0 ? '1' : '0' }}">
-                            <td class="px-5 py-2"><a href="{{ path('app_courses_analytics', {product: row.product.publicId}) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
+                            <td class="px-5 py-2"><a href="{{ course_card_url(row.product) }}" data-card-url="{{ course_card_url(row.product) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
                             <td class="px-5 py-2 text-slate-500">{{ row.label }}</td>
                             <td class="px-5 py-2 text-slate-500">{{ row.category ?? '—' }}</td>
                             <td class="px-5 py-2 text-right tabular-nums">

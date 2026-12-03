@@ -89,6 +89,61 @@ final class CourseUnits
         return ['price' => round($unitPrice / ($content['quantity'] * $contentFamily[1] / 1000.0), 4), 'unit' => $contentFamily[0] === 'mass' ? CourseProduct::UNIT_KG : CourseProduct::UNIT_L];
     }
 
+    /**
+     * Prix ramene a l'unite de comparaison d'un nom usuel, pour que tous ses articles se lisent dans la
+     * meme unite quelle que soit la facon dont l'enseigne les vend:
+     *  - "kg" ou "l": par la contenance (un fromage de 250 g a 3,00 € vaut 12,00 € le kilo);
+     *  - "unit": a l'unite comptee (une boite de 6 œufs a 1,80 € vaut 0,30 € l'œuf);
+     *  - "piece": a la piece, tel que vendu;
+     *  - aucune unite choisie: au kilo ou au litre si la contenance le permet, sinon tel que vendu.
+     *
+     * @param array{quantity: float, unit: string}|null $content contenance d'une piece
+     * @return array{price: float, unit: string, label: string, exact: bool}|null null quand il manque une information
+     *                                                                           (contenance, nombre d'unites) pour ramener le prix a l'unite demandee
+     */
+    public static function compare(float $unitPrice, string $soldUnit, ?array $content, ?float $unitCount, ?string $compareUnit, ?string $compareLabel = null): ?array
+    {
+        if ($unitPrice <= 0) {
+            return null;
+        }
+        if ($compareUnit === CourseProduct::UNIT_KG || $compareUnit === CourseProduct::UNIT_L) {
+            $reference = self::reference($unitPrice, $soldUnit, $content);
+
+            return $reference !== null && $reference['unit'] === $compareUnit
+                ? ['price' => $reference['price'], 'unit' => $compareUnit, 'label' => self::label($compareUnit), 'exact' => true]
+                : null;
+        }
+        if ($compareUnit === 'unit') {
+            // "Lot de 6" tient lieu de nombre d'unites quand celui-ci n'est pas saisi a part.
+            $count = $unitCount ?? ($content !== null && $content['unit'] === CourseProduct::UNIT_PIECE ? $content['quantity'] : null);
+
+            return $soldUnit === CourseProduct::UNIT_PIECE && $count !== null && $count > 0
+                ? ['price' => round($unitPrice / $count, 4), 'unit' => 'unit', 'label' => $compareLabel !== null && $compareLabel !== '' ? $compareLabel : 'unité', 'exact' => true]
+                : null;
+        }
+        if ($compareUnit === CourseProduct::UNIT_PIECE) {
+            return $soldUnit === CourseProduct::UNIT_PIECE ? ['price' => $unitPrice, 'unit' => CourseProduct::UNIT_PIECE, 'label' => self::label(CourseProduct::UNIT_PIECE), 'exact' => true] : null;
+        }
+        $reference = self::reference($unitPrice, $soldUnit, $content);
+        if ($reference !== null) {
+            return ['price' => $reference['price'], 'unit' => $reference['unit'], 'label' => self::label($reference['unit']), 'exact' => false];
+        }
+
+        return ['price' => $unitPrice, 'unit' => $soldUnit, 'label' => self::label($soldUnit), 'exact' => false];
+    }
+
+    /** "12,00 € / kg", "0,30 € / œuf". */
+    public static function price(float|string|null $price, string $label): string
+    {
+        if ($price === null || $price === '') {
+            return '—';
+        }
+        $price = (float) $price;
+        $decimals = abs($price) < 0.1 && abs(round($price, 2) - $price) >= 0.00005 ? 3 : 2;
+
+        return number_format($price, $decimals, ',', ' ') . ' € / ' . $label;
+    }
+
     /** "250 g", "1,5 kg", "lot de 10". */
     public static function content(float|string|null $quantity, ?string $unit): string
     {

@@ -19,16 +19,16 @@ use Doctrine\ORM\EntityManagerInterface;
 final class CourseCategorySeeder
 {
     private const DEFAULTS = [
-        ['Fruits & Legumes', '#65a30d', 'apple-whole'],
+        ['Fruits & Légumes', '#65a30d', 'apple-whole'],
         ['Viandes & Poissons', '#dc2626', 'drumstick-bite'],
-        ['Cremerie & Produits laitiers', '#0891b2', 'cheese'],
-        ['Epicerie salee', '#ea580c', 'jar'],
-        ['Epicerie sucree', '#d97706', 'cookie'],
+        ['Crèmerie & Produits laitiers', '#0891b2', 'cheese'],
+        ['Épicerie salée', '#ea580c', 'jar'],
+        ['Épicerie sucrée', '#d97706', 'cookie'],
         ['Boissons', '#2563eb', 'bottle-water'],
-        ['Surgeles', '#0ea5e9', 'snowflake'],
-        ['Hygiene & Beaute', '#db2777', 'pump-soap'],
+        ['Surgelés', '#0ea5e9', 'snowflake'],
+        ['Hygiène & Beauté', '#db2777', 'pump-soap'],
         ['Entretien & Maison', '#475569', 'spray-can-sparkles'],
-        ['Bebe', '#f472b6', 'baby'],
+        ['Bébé', '#f472b6', 'baby'],
         ['Animalerie', '#a16207', 'paw'],
         ['Autres', '#64748b', 'shopping-basket'],
     ];
@@ -37,8 +37,8 @@ final class CourseCategorySeeder
      * Categories non alimentaires, ajoutees en novembre 2026 (tickets Gifi, Kik, Action, Stokomani).
      */
     private const EXTRAS = [
-        ['Vetements', '#7c3aed', 'shirt'],
-        ['Maison & Decoration', '#0d9488', 'couch'],
+        ['Vêtements', '#7c3aed', 'shirt'],
+        ['Maison & Décoration', '#0d9488', 'couch'],
         ['Jouets & Loisirs', '#e11d48', 'puzzle-piece'],
         ['Papeterie', '#4f46e5', 'pen'],
         ['Bricolage & Jardin', '#16a34a', 'screwdriver-wrench'],
@@ -52,13 +52,13 @@ final class CourseCategorySeeder
      * couleur et icone de la categorie a creer si elle manque. Les autres vont dans "Alimentation".
      */
     private const BANK_PARENTS = [
-        'Hygiene & Beaute' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
+        'Hygiène & Beauté' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
         'Entretien & Maison' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
-        'Bebe' => ['Enfants', '#db2777', 'baby'],
+        'Bébé' => ['Enfants', '#db2777', 'baby'],
         'Animalerie' => ['Animaux', '#a16207', 'paw'],
         'Autres' => ['À classer', '#64748b', 'circle-question'],
-        'Vetements' => ['Habillement / Chaussures', '#7c3aed', 'shirt'],
-        'Maison & Decoration' => ['Maison & Décoration', '#0d9488', 'couch'],
+        'Vêtements' => ['Habillement / Chaussures', '#7c3aed', 'shirt'],
+        'Maison & Décoration' => ['Maison & Décoration', '#0d9488', 'couch'],
         'Jouets & Loisirs' => ['Loisirs', '#9333ea', 'ticket'],
         'Papeterie' => ['Papeterie', '#4f46e5', 'pen'],
         'Bricolage & Jardin' => ['Bricolage & Jardin', '#16a34a', 'screwdriver-wrench'],
@@ -118,7 +118,7 @@ final class CourseCategorySeeder
         }
         $changes = [];
         foreach ($this->categoryRepository->findActiveForUser($user) as $category) {
-            if (!isset(self::BANK_PARENTS[$category->getName()])) {
+            if (self::bankTarget($category->getName()) === null) {
                 continue;
             }
             $before = count($this->created);
@@ -134,13 +134,32 @@ final class CourseCategorySeeder
         return $changes;
     }
 
+    /**
+     * Les noms se comparent sans accent ni majuscule: les familles par defaut ont ete creees sans accents
+     * jusqu'en decembre 2026 ("Epicerie salee"), puis corrigees.
+     *
+     * @return array{0: string, 1: string, 2: string}|null
+     */
+    private static function bankTarget(string $courseName): ?array
+    {
+        $key = CourseChains::fold($courseName);
+        foreach (self::BANK_PARENTS as $name => $target) {
+            if (CourseChains::fold($name) === $key) {
+                return $target;
+            }
+        }
+
+        return null;
+    }
+
     /** Categorie de la Banque d'une categorie de Courses par defaut; creee si elle manque. */
     private function bankParent(User $user, string $courseName, BankCategory $fallback): BankCategory
     {
-        if (!isset(self::BANK_PARENTS[$courseName])) {
+        $target = self::bankTarget($courseName);
+        if ($target === null) {
             return $fallback;
         }
-        [$name, $color, $icon] = self::BANK_PARENTS[$courseName];
+        [$name, $color, $icon] = $target;
         $existing = $this->created[$name] ?? $this->bankCategoryRepository->findOneByName($user, $name);
         if ($existing !== null) {
             return $existing;
@@ -159,11 +178,11 @@ final class CourseCategorySeeder
     {
         $existing = [];
         foreach ($this->categoryRepository->findBy(['user' => $user]) as $category) {
-            $existing[mb_strtolower($category->getName())] = true;
+            $existing[CourseChains::fold($category->getName())] = true;
         }
         $added = false;
         foreach (self::EXTRAS as [$name, $color, $icon]) {
-            if (isset($existing[mb_strtolower($name)])) {
+            if (isset($existing[CourseChains::fold($name)])) {
                 continue;
             }
             $this->entityManager->persist((new CourseCategory())->setUser($user)->setName($name)->setParentCategory($this->bankParent($user, $name, $parent))->setColor($color)->setIcon($icon)->setDefault(true));
