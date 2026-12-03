@@ -434,3 +434,391 @@ Total : 1,92 $ sur les 3 $ accordés.
 ### 13.6 Vérifications
 
 200 tests verts (1 550 vérifications), dont six nouveaux pour cette demande ; PHPStan (général et Banque) sans erreur ; 119 gabarits valides ; compatibilité PHP 8.1 sur 439 fichiers ; conteneur de services valide ; schéma de la base en accord avec le code.
+
+## 14. Audit complet du 03/12/2026 : défauts, corrections, questions, propositions
+
+Demande : inspecter toute la partie Courses (fonctionnement, moteurs, interactions, cohérence, écrans), corriger les défauts objectifs au fil de l'eau, proposer de vraies améliorations inspirées de ce que font les plateformes professionnelles. Règles convenues : rien deviner ; corriger sans demander un défaut objectif (calcul faux, plantage, affichage cassé, incohérence entre deux écrans, faille) ; s'arrêter et demander dès qu'une correction touche une règle métier, une décision déjà prise, la structure de la base ou le lien avec la Banque ; les améliorations sont proposées, pas construites.
+
+### 14.1 Méthode
+
+- **Lecture du code** en cinq passes : liste de courses, magasins et services extérieurs ; relecture, confirmation et lien avec la Banque ; sécurité des routes (plus de 70) ; catalogue, noms usuels et prix ; lecture des tickets. Périmètre : 9 contrôleurs, une soixantaine de services, 23 entités, 31 gabarits, environ 31 000 lignes.
+- **Contrôles sur une copie de ta base**, en lecture seule : sommes des lignes, des paiements et des répartitions, lignes orphelines, libellés réels pour vérifier chaque défaut de calcul avant de le corriger.
+- **Parcours au navigateur** (Chromium piloté par Playwright) : 42 pages en largeur de bureau et de téléphone, puis les gestes corrigés rejoués un par un.
+- **Chaque constat est rangé** : « vérifié » (rejoué, ou lu dans le code par moi et confirmé sur les données) ou « relevé à la lecture, non rejoué ». Seuls les premiers ont été corrigés.
+
+### 14.2 Incident : des essais au navigateur ont écrit dans ta vraie base
+
+Le serveur d'essai (port 8092) devait tourner sur une copie. Il tournait sur `bdd/data.db`.
+
+**Cause.** Lancé par `DATABASE_URL=<copie> php -S …`, le serveur intégré de PHP ne range pas les variables d'environnement là où Symfony les cherche (`$_ENV`, `$_SERVER`) : la valeur du fichier `.env` a gagné. Les commandes `bin/console`, elles, respectent la variable ; j'avais vérifié la redirection par une commande, pas par le serveur web.
+
+**Ce qui a été écrit** (comparaison table par table avec la copie prise à 09 h 09) : 9 lignes dans ta liste « Test », un ticket n° 44 resté « lecture en cours » (envoi d'essai de `Ticket-Gifi-1.pdf`), son fichier, deux lignes du journal, et la date de dernière connexion. Rien dans la Banque, les produits, les magasins, les prix ; aucun appel payant.
+
+**Réparation**, avec ton accord : sauvegarde `bdd/data.db.backup-20261203-100200` (état d'avant nettoyage), répétition sur une copie fraîche, puis suppression de ces 13 lignes par un script qui refuse d'agir si l'état ne correspond pas exactement à ce qui était décrit. Contrôle : la base est identique à la copie de 09 h 09, hors date de dernière connexion. Les compteurs internes de numérotation n'ont pas été remis en arrière (le prochain ticket portera le n° 45) ; la base n'a pas été compactée.
+
+**Ce qui change dans la méthode** : serveur d'essai lancé avec `php -d variables_order=EGPCS -S …`, base vérifiée **par HTTP** (panneau du profileur) avant chaque série, date de modification de la vraie base contrôlée après chaque série. Les essais ci-dessous ont été rejoués ainsi ; la vraie base n'a plus bougé.
+
+À savoir : la section 13.5 parle d'écrans « parcourus au navigateur sur une copie de la base ». Je ne sais pas comment ce serveur-là avait été lancé ; la liste « Test », créée le 02/12 à 20 h 28 et vide, pourrait en venir (question 24).
+
+### 14.3 Ce qui tient
+
+| | |
+|---|---|
+| Tickets | 43, dont 39 confirmés (36 sans relecture) et 4 archivés |
+| Sommes | Lignes = total pour chaque ticket ; paiements = total ; répartitions = montant de l'opération pour les 27 opérations liées |
+| Catalogue | 537 produits, 450 noms usuels (45 archivés, vides), 17 magasins (2 archivés), 701 lignes de ticket, aucune ligne orpheline |
+| Accès | Toutes les routes exigent une session ; aucune ne laisse lire ou modifier les données d'un autre compte ; jeton sur tous les envois ; pas d'injection relevée (SQL, commande, HTML) ; les appels extérieurs ne visent que des adresses fixes |
+| Répartition en Banque | Le calcul en centimes entiers tombe toujours juste ; l'écran de relecture et le serveur calculent les mêmes totaux |
+
+### 14.4 Défauts corrigés
+
+| Domaine | Défaut | Correction |
+|---|---|---|
+| Liste | Le « + » d'une carte du catalogue créait une **seconde ligne** quand l'unité de la ligne avait été changée | Le « + » augmente la ligne existante (`course_shop.js`, `prepare.html.twig`) |
+| Liste | Une coche restait affichée alors que l'envoi avait échoué (réseau coupé en magasin) | La coche revient en arrière |
+| Liste | Des gestes rapides recevaient leurs réponses dans le désordre : l'écran pouvait afficher un état plus ancien que le serveur | Les envois partent un par un, dans l'ordre |
+| Liste | Une liste archivée restait modifiable ; aucune commande à l'écran pour archiver une liste | Refus côté serveur ; bouton d'archivage sur l'écran des listes |
+| Magasins | Réunir deux magasins perdait « magasin habituel » et laissait les prix du jour sur le magasin archivé | Les deux suivent le magasin gardé (`CourseStoreManager`) |
+| Catalogue | **Renommer un nom usuel décrochait** ses lignes de liste et ses prix du jour : la ligne s'affichait « hors catalogue », sans prix | Ils suivent le nouveau nom (`CourseProductManager::replaceGroup`) |
+| Catalogue | Réunir deux produits perdait prix du jour, nombre d'unités, marque et photo ; le nom usuel vidé gardait des lignes de liste | Tout suit le produit gardé |
+| Catalogue | Corriger seulement une majuscule ou un accent d'un nom usuel restait sans effet | L'écriture est corrigée, la fiche garde son adresse |
+| Catalogue | « Le moins cher » était marqué quand une seule enseigne avait un prix comparable | Marqué à partir de deux enseignes |
+| Catalogue | Le bouton « Fusionner dans ce produit » faisait l'inverse (c'est le produit affiché qui est archivé) | « Fusionner dans le produit choisi » |
+| Catalogue | La photo envoyée à la main était ignorée sur l'évolution des prix et la fiche d'un produit | Elle passe devant l'image d'Open Food Facts, comme ailleurs |
+| Prix | Un simple « X10 » sur le ticket effaçait la contenance en grammes du produit (aucun cas dans ta base aujourd'hui) | La contenance mesurée du produit sert |
+| Tickets | La page d'un long ticket pesait **5,8 Mo** (la liste des 533 produits répétée à chaque ligne) | 233 Ko : la liste est écrite une fois et versée à l'ouverture |
+| Tickets | Sur cette page, une ligne dont le produit est archivé présélectionnait le premier produit de l'alphabet : un clic sur « OK » l'aurait réaffectée | Le produit de la ligne reste sélectionné |
+| Tickets | Saisie perdue sans un mot quand le ticket avait été confirmé entre-temps | Message explicite |
+| Tickets | Un double clic sur « Confirmer » envoyait deux demandes | Une seule part |
+| Tickets | Archiver un ticket déjà archivé refaisait le travail ; « Relire avec Claude » acceptait un ticket archivé ou en cours de lecture | Refus avant tout appel payant |
+| Tickets | L'historique s'arrêtait à 100 tickets en annonçant ce nombre comme le total | Vrai total, pages de 100 |
+| Tickets | Le nombre de « confirmés sans relecture » après une vérification était estimé sur une fenêtre de temps | Compte exact |
+| Lecture | **Un ticket qui faisait planter la lecture bloquait tous les suivants** (`app:courses:read`) | Chaque ticket est isolé ; celui en erreur passe « lecture échouée », rien de lui n'est enregistré à moitié |
+| Lecture | La page d'envoi affirmait « analyse locale » alors que le ticket peut partir chez Claude | Le texte dit ce qui part, selon tes réglages |
+| Lecture | **Un nom de client en capitales (« MME … ») n'était pas masqué** avant l'envoi à Claude, ni l'adresse qui suit | Masqué ; une ligne d'article qui commence comme une civilité (« MR PROPRE 2,49 ») ne l'est plus |
+| Lecture | Lecteur générique : le total était pris sur le **sous-total**, les remises imprimées après étaient perdues | Le sous-total ne sert que faute d'autre total |
+| Lecture | Fichier de plusieurs tickets : un échec laissait un ticket « en cours de lecture » pour toujours | Il passe « lecture échouée » |
+| Lecture | `import-folder` : un ticket refusé pouvait être enregistré à moitié avec le suivant | Rien du ticket refusé n'est gardé |
+| Lecture | Fichier texte ou CSV enregistré par Windows : toutes les lignes accentuées étaient perdues | Converti en UTF-8 |
+| Lecture | Une date impossible rendue par Claude (30 février) devenait le 2 mars | Refusée : la date reste à saisir |
+| Lecture | Une erreur inattendue de la relecture par Claude faisait échouer tout le ticket | La lecture locale reste, avec une remarque |
+| Lecture | CSV : « 1,234.56 » était lu 1,23456 | Lu 1 234,56 |
+| Lecture | Le message d'échec de Tesseract affichait tout le `PATH` du serveur à l'écran | Première ligne de l'erreur seulement |
+| Sécurité | Après l'ajout d'un magasin du secteur, le paramètre `back` pouvait renvoyer vers un autre site | Adresse interne seulement |
+| Sécurité | Le filtre des adresses d'image d'Open Food Facts acceptait d'autres domaines | Domaine vérifié en entier |
+| Sécurité | Un fichier nommé `.heic` partait vers l'outil de conversion sans contrôle de son contenu | Signature du fichier vérifiée avant |
+| Sécurité | Une photo de très grande taille arrêtait PHP net (mémoire) | Les traitements de confort sont sautés quand l'image ne tient pas en mémoire |
+| Sécurité | Sous Linux, la copie temporaire en clair d'un ticket était lisible par les autres comptes de la machine | Droits réservés au serveur |
+
+Nouveaux fichiers : `assets/controllers/course_product_select_controller.js`, `tests/Unit/Course/CourseReadingSafeguardsTest.php` ; un test de plus dans `CourseShopTest`.
+
+### 14.5 Ce qui demande ton choix (rien n'est corrigé)
+
+« Vérifié » : lu par moi dans le code ou constaté sur les données. « Relevé » : signalé par une passe de lecture, pas encore rejoué ; à confirmer avant toute correction.
+
+**Lien avec la Banque**
+
+| N° | Constat | État | Ma recommandation |
+|---|---|---|---|
+| 1 | Relecture : si la liste des opérations de la Banque ne peut pas être lue (réseau, session expirée), l'écran sélectionne « Créer une nouvelle opération » et écrit « Aucune opération de ce montant ». Risque : une dépense en double | Vérifié (`course_receipt_review_controller.js`) | Ne rien présélectionner et écrire « opérations non lues, réessayez » |
+| 2 | Correction d'un ticket confirmé dont le montant change : l'opération qu'il porte n'est plus proposée (elle n'a plus « le bon montant ») ; à l'enregistrement elle est détachée ou supprimée, et une autre est créée | Vérifié dans le code (`CourseBankBridge::candidates`), non rejoué | Toujours proposer l'opération actuelle en tête, avec l'écart affiché |
+| 3 | Archiver un ticket **supprime** l'opération qu'il avait créée (sauf vérifiée ou figée). C'est annoncé dans la fenêtre de confirmation | Vérifié (`CourseBankBridge::release`) | L'archiver dans la Banque au lieu de la supprimer |
+| 4 | Deux tickets de même enseigne et même total à trois jours près : le second n'est jamais confirmé sans relecture (doublon possible) | Vérifié | Garder cette prudence |
+| 5 | `app:courses:remap-categories` ne referait pas les répartitions des opérations | Relevé | À vérifier ensemble avant de s'en resservir |
+
+**Prix, liste, catalogue**
+
+| N° | Constat | État | Ma recommandation |
+|---|---|---|---|
+| 6 | « Dernier prix connu par enseigne » affiche en réalité le prix **le plus bas** parmi les articles du nom usuel | Vérifié | Renommer le libellé ; ne pas changer le calcul |
+| 7 | Un prix de 2025 pèse autant qu'un prix d'hier dans « le moins cher » (il est seulement marqué « ancien ») | Vérifié | Un prix ancien ne gagne pas contre un prix récent d'une autre enseigne |
+| 8 | Un prix du jour trouvé en promotion sur le web serait repris comme prix normal pendant 180 jours | Relevé | Le traiter comme une offre courte |
+| 9 | Liste : « Tout chez X : 18,03 € (1 article sans prix) » s'affiche à côté d'un total complet de 16,21 €. Les deux ne se comparent pas | Vérifié à l'écran | Classer d'abord les magasins qui ont tout ; écrire « + 1 article sans prix » |
+| 10 | Lecture « au moins cher » : cinq magasins pour 1,82 € d'économie | Vérifié à l'écran | Voir proposition C |
+| 11 | « Produits dont le prix a le plus changé » : Haribo + 240 % (1,76 € → 5,99 €). Ce sont des paquets différents rangés sous le même produit, comparés à la pièce | Vérifié sur tes données | Ne comparer que même enseigne et même contenance, ou au kilo ; sinon ne pas afficher d'écart |
+| 12 | Lecteur générique : un retour de consigne (« Pfandrückgabe −0,25 ») est lu comme une remise sur l'article précédent | Vérifié dans le code | En faire une ligne « consigne » négative |
+| 13 | Norma : la lecture s'arrête au premier moyen de paiement ; un ticket payé en deux fois perdrait le second | Vérifié dans le code, pas de vrai ticket pour le montrer | Attendre un vrai ticket payé en deux fois |
+| 14 | « COCA 33CL X6 » serait lu 330 ml et non 1,98 L. Aucun libellé de ta base n'a cette forme ; « X3 900G » (total déjà écrit) est bien lu | Vérifié | Ne rien changer tant qu'un vrai ticket ne le montre pas |
+
+**Claude et coûts**
+
+| N° | Constat | État | Ma recommandation |
+|---|---|---|---|
+| 15 | Le plafond du mois compte des appels (50), pas des dollars ; la relecture à la demande et le rangement n'y entrent pas ; un appel payé peut ne pas être compté si la lecture plante juste après | Vérifié en partie | Un budget unique en dollars (proposition G) |
+| 16 | Deux produits auxquels Claude donne le même code-barres seraient réunis d'office | Relevé | Proposer le rapprochement au lieu de le faire |
+| 17 | Une contenance de confiance « moyenne » serait appliquée d'office par la recherche | Relevé | La proposer, comme le fait déjà le rangement |
+| 18 | Le même fichier envoyé deux fois donne deux tickets, sans avertissement (l'empreinte du fichier est calculée mais jamais comparée) | Vérifié (essai d'envoi) | Avertir à l'envoi : « déjà envoyé le … » |
+
+**Avant toute mise sur internet** (dépasse la partie Courses)
+
+| N° | Constat | État | Ma recommandation |
+|---|---|---|---|
+| 19 | L'inscription est ouverte : n'importe qui peut créer un compte, puis dépenser tes crédits Claude par les boutons à la demande | Relevé | Fermer l'inscription par un réglage |
+| 20 | Aucune limite au nombre d'essais de mot de passe | Relevé | `symfony/rate-limiter` |
+| 21 | Cookie « rester connecté » sans les drapeaux de sûreté, pas d'en-têtes de sécurité, déconnexion par simple lien | Relevé | Lot « mise en ligne » (proposition J) |
+| 22 | Durée de session non réglée ; une fois expirée, chaque geste de la liste échoue sans proposer de se reconnecter | Relevé | Message « session expirée » avec bouton de reconnexion |
+
+**Ta machine et ta base**
+
+| N° | Constat | État |
+|---|---|---|
+| 23 | **Tesseract est introuvable sur ce PC** (ni dans le `PATH`, ni dans les dossiers habituels) : un scan ou une photo envoyés ici finissent en « Échec de l'analyse ». Tes 43 tickets ont tous été chargés le 30/11 entre 20 h 06 et 20 h 13, dont 11 photos lues par le lecteur Lidl : Tesseract était donc disponible ce soir-là, ici ou ailleurs | Vérifié |
+| 24 | La liste « Test » (02/12, 20 h 28, vide) : est-elle de toi ? | Question |
+| 25 | Banque : trois virements prévus (n° 930 à 932, datés des 24/12, 24/01 et 24/02) pointent vers une opération jumelle qui n'existe plus. Antérieur à mon passage, sans lien avec les tickets ; je n'y ai pas touché | Vérifié |
+
+### 14.6 Constats de fond
+
+- **Trois moteurs de prix** vivent côte à côte : celui du catalogue et de la liste (`CourseCatalog`), celui des courbes et des dépenses (`CourseProductPriceAnalyticsService`), et la page d'un produit. Ils ne choisissent pas le « dernier prix » de la même façon ; deux écrans peuvent donc donner deux prix au même article. Chacun relit tous les tickets confirmés à chaque page.
+- **Lenteur à venir** : 420 à 440 requêtes SQL par page sur Mes courses, le catalogue, les dépenses et « À compléter » ; 784 Ko pour l'accueil, 1,7 Mo pour la vue détaillée. Sans gêne sur un PC ; à mesurer sur le Raspberry Pi.
+- **Lecture en arrière-plan** : un processus lancé à la volée, sans file ni verrou. Deux lectures du même ticket peuvent se croiser (« Lire maintenant » pendant la lecture à part) ; sous Linux, un lancement raté n'est pas détecté.
+- **Recherche** : « lait » rend les produits par ordre alphabétique, sans pertinence ni tolérance aux fautes.
+- **Téléphone** : le bandeau et les onglets prennent environ 400 points de haut avant le premier produit.
+- **Tests** : la suite complète monte à 504 Mo pour une limite de 512.
+
+### 14.7 Propositions
+
+Rien n'est construit. Effort : en jours de travail pour moi, essais compris.
+
+**A. La liste utilisable sans réseau, en magasin**
+- Constat : en magasin le réseau coupe ; aujourd'hui une coche hors ligne est simplement annulée.
+- Inspiration : Bring!, AnyList, OurGroceries.
+- Ce que ça change : la liste s'ouvre et se coche sans réseau, tout repart à la reconnexion ; l'application s'installe sur l'écran d'accueil du téléphone.
+- Backend : une route de synchronisation qui accepte des gestes numérotés (rejouables sans doublon) et rend la version de la liste.
+- Frontend : service worker, file d'attente locale (IndexedDB), manifeste, écran maintenu allumé en mode magasin.
+- Librairies : `workbox-webpack-plugin`, `idb` (npm). HTTPS obligatoire.
+- Effort : 4 à 6 jours.
+
+**B. Un seul relevé des prix**
+- Constat : trois moteurs, des écarts entre écrans, 400 requêtes par page (14.6).
+- Inspiration : le modèle d'Open Prices et des comparateurs (Idealo) : une ligne par prix observé, avec sa source, sa date, sa contenance et son prix au kilo.
+- Ce que ça change : le même prix partout, des pages rapides, la fraîcheur et la source toujours disponibles ; socle des propositions C et H.
+- Backend : une table des prix observés, écrite à la confirmation d'un ticket et par les autres sources ; les trois moteurs la lisent. **Touche la structure de la base.**
+- Frontend : rien de visible, sinon la vitesse et un badge de source homogène.
+- Librairies : aucune.
+- Effort : 5 à 8 jours, reprise des données comprise.
+
+**C. Un parcours de courses réaliste**
+- Constat : cinq magasins pour 1,82 € (question 10) ; totaux non comparables (question 9).
+- Inspiration : les comparateurs de drives, les applications de trajet.
+- Ce que ça change : « au plus deux magasins », « un magasin de plus seulement s'il fait gagner 3 € », prix anciens écartés ; trois lectures claires au lieu d'une liste de magasins.
+- Backend : l'optimiseur reçoit un nombre maximal de magasins et un gain minimal ; il compare des paniers de même périmètre.
+- Frontend : un curseur « 1, 2, 3 magasins » et le gain de chaque magasin ajouté.
+- Librairies : aucune.
+- Effort : 2 à 3 jours.
+
+**D. Le code-barres au téléphone**
+- Constat : 261 articles sans contenance ; l'ajout à la liste passe par la recherche.
+- Inspiration : Yuka, Open Food Facts.
+- Ce que ça change : viser un produit dans le placard ou en rayon l'ajoute à la liste, ouvre sa fiche, ou complète sa contenance et sa photo.
+- Backend : une route « code-barres vers fiche » (Open Food Facts est déjà branché).
+- Frontend : lecture par l'appareil photo (`BarcodeDetector` du navigateur, repli sur une librairie).
+- Librairies : `@zxing/browser` (npm). HTTPS obligatoire.
+- Effort : 2 à 3 jours.
+
+**E. Le ticket pris en photo proprement**
+- Constat : une photo de téléphone pèse 3 à 12 Mo, arrive de travers, parfois en HEIC que le serveur ne sait pas toujours convertir.
+- Inspiration : Dext, Expensify.
+- Ce que ça change : bouton « Photographier », image redressée, réduite et convertie en JPEG dans le navigateur avant l'envoi ; envoi direct depuis la galerie du téléphone (« Partager vers »).
+- Backend : presque rien (le serveur reçoit un JPEG léger).
+- Frontend : capture, recadrage, réduction ; cible de partage une fois l'application installée (proposition A).
+- Librairies : aucune obligatoire ; `browser-image-compression` (npm) si l'on veut aller vite.
+- Effort : 2 à 3 jours.
+
+**F. La relecture avec le ticket sous les yeux**
+- Constat : on relit des lignes sans voir le ticket ; un prix mal lu (4,23 € pour 1,42 €) passe si le total tombe juste par compensation.
+- Inspiration : Veryfi, Mindee, Dext.
+- Ce que ça change : l'image à côté des lignes, la ligne en cours surlignée sur l'image ; une alerte quand un prix s'écarte fort du dernier prix connu du produit.
+- Backend : rendre la position des lignes (déjà calculée pour le masquage) ; contrôle de vraisemblance.
+- Frontend : visionneuse à deux volets.
+- Librairies : aucune.
+- Effort : 3 à 4 jours.
+
+**G. Une file de lecture fiable et un budget Claude en dollars**
+- Constat : lecture lancée à la volée (14.6) ; plafond en appels, deux grilles de tarifs dans le code, dépenses à la demande hors plafond (question 15).
+- Inspiration : toute application qui traite des documents en arrière-plan.
+- Ce que ça change : un ticket n'est lu qu'une fois, un échec est repris, tu vois la file ; un seul budget mensuel en dollars pour toutes les fonctions, réservé avant chaque appel.
+- Backend : Symfony Messenger (présent dans `vendor/`, pas encore utilisé par les Courses) avec un verrou par ticket ; un registre unique des dépenses ; à étudier ensuite, le cache de prompt et le traitement par lots d'Anthropic pour le rangement et la recherche.
+- Frontend : l'état de la file sur l'écran des tickets, une jauge de budget dans les réglages.
+- Librairies : `symfony/lock` (composer). Une tâche de fond à lancer sur le Pi.
+- Effort : 3 à 4 jours.
+
+**H. Alertes et tendances sur tes habituels**
+- Constat : les prix sont stockés mais rien ne te prévient.
+- Inspiration : Keepa, les alertes d'Idealo.
+- Ce que ça change : « le café a pris 12 % en trois mois », « le paquet est passé de 500 g à 450 g au même prix », « moins cher chez Lidl depuis octobre ».
+- Backend : calculs sur le relevé unique (proposition B).
+- Frontend : un encart sur Mes courses et sur Dépenses.
+- Librairies : aucune.
+- Effort : 2 à 3 jours, après B.
+
+**I. Une recherche qui trouve, et les rayons dans l'ordre**
+- Constat : recherche alphabétique (14.6) ; en magasin les articles sont rangés par famille, pas dans l'ordre où tu parcours le magasin.
+- Inspiration : Bring!, OurGroceries.
+- Ce que ça change : fautes de frappe tolérées, tes habituels d'abord ; chaque magasin apprend l'ordre de ses rayons à l'ordre de tes coches.
+- Backend : l'ordre des familles par magasin (**structure de la base**).
+- Frontend : recherche locale dans le catalogue déjà chargé.
+- Librairies : `minisearch` ou `fuse.js` (npm).
+- Effort : 2 jours pour la recherche, 2 pour les rayons.
+
+**J. Le lot « mise en ligne »**
+- Constat : questions 19 à 22.
+- Inspiration : les recommandations de l'OWASP et de Symfony.
+- Ce que ça change : l'application peut être ouverte sur internet sans exposer ton compte ni tes crédits.
+- Backend : inscription fermée, limite d'essais, cookies sûrs, proxys de confiance, en-têtes, déconnexion protégée, seconde étape de connexion.
+- Frontend : écran de seconde étape ; message de session expirée.
+- Librairies : `symfony/rate-limiter`, `nelmio/security-bundle`, puis `scheb/2fa-bundle` ou `web-auth/webauthn-symfony-bundle` (composer).
+- Effort : 2 à 3 jours, hors mise en place du HTTPS sur le Pi.
+
+**K. Un jeu de tickets de référence**
+- Constat : chaque retouche d'un lecteur peut en casser un autre ; les tests n'utilisent que des tickets inventés.
+- Inspiration : les jeux d'essai des éditeurs de lecture de documents.
+- Ce que ça change : tes 42 fichiers de `docs/tickets` relus à chaque modification, avec le résultat attendu ; toute régression se voit.
+- Backend : une commande qui rejoue le dossier et compare. Les textes lus restent hors de Git (ce sont de vrais tickets).
+- Frontend : rien.
+- Librairies : aucune. Tesseract nécessaire (question 23).
+- Effort : 1 à 2 jours.
+
+**L. Ce que Claude a changé, et l'annuler**
+- Constat : le rangement a renommé 234 noms usuels et réuni 45 fiches ; la trace est un fichier texte.
+- Inspiration : les suggestions à accepter ou refuser des éditeurs de texte.
+- Ce que ça change : un écran « changements proposés » par lot, à accepter, refuser ou annuler après coup.
+- Backend : journal des changements avec l'état d'avant (**structure de la base**).
+- Frontend : écran de validation.
+- Librairies : aucune.
+- Effort : 3 jours.
+
+### 14.8 Décisions passées que je te propose de rouvrir
+
+| Décision | Ce que j'observe | Ce que je propose |
+|---|---|---|
+| Prix du jour cherchés par Claude sur le web (13.1) | Un prix trouvé sur vingt recherches, environ 0,50 $ par magasin (13.4) ; les drives ne montrent rien sans magasin choisi | Retirer le bouton, ou le garder caché derrière « avancé ». À la place : saisir en deux gestes un prix vu en rayon (proposition D aide), et lire les prix publics d'Open Prices une fois tes magasins reliés à OpenStreetMap |
+| Fichiers des tickets gardés dans la base | La base est passée de 2,8 Mo à 15,5 Mo au chargement des 42 fichiers ; chaque sauvegarde recopie tout (`bdd/` pèse déjà près de 200 Mo) ; sur le Pi, c'est autant d'écriture sur la carte | Les fichiers, toujours chiffrés, dans un dossier à part ou une seconde base ; la base principale ne garde que leur empreinte. **Structure de la base** |
+| Relecture automatique par Claude, modèle le plus cher par défaut | 1,00 $ pour 15 relectures automatiques ; rien ne dit qu'un modèle moins cher lirait moins bien | Mesurer sur le jeu de référence (proposition K) avant de choisir |
+| « Dernier prix » qui est un minimum | Question 6 | Dire ce que l'écran calcule |
+| Fusion d'office par code-barres | Question 16 | Proposer au lieu de faire |
+
+### 14.9 Usage à plusieurs : à étudier plus tard
+
+Tu ne veux pas de plusieurs utilisateurs pour le moment. À reprendre le jour venu : une liste partagée entre deux téléphones (chacun voit les coches de l'autre), un foyer avec plusieurs comptes sur le même catalogue, les droits de chacun sur la Banque. Aujourd'hui tout est rattaché à un seul compte, et deux appareils ouverts sur la même liste ne se voient pas : le dernier qui écrit l'emporte. La proposition A pose une partie du socle (gestes numérotés, version de la liste).
+
+### 14.10 Non vérifié
+
+- **Lecture optique de bout en bout** : l'envoi d'un vrai scan sur une copie a bien lancé la lecture à part et rendu son résultat en neuf secondes, mais elle a échoué faute de Tesseract sur ce PC (question 23). La relecture par Claude n'a donc pas été rejouée : 0 $ dépensé sur les 15 $ accordés.
+- **Les défauts du lien avec la Banque** (questions 1 à 5) sont lus dans le code, pas rejoués au navigateur.
+- Les constats marqués « relevé » en 14.5.
+- Le Raspberry Pi, Safari sur iPhone, une vraie photo HEIC (aucun outil de conversion sur ce PC), un ticket Norma payé en deux fois.
+- La suite Playwright du projet (`npx playwright test`) n'a pas été rejouée.
+- Les corrections de droits de fichier ne valent que sous Linux.
+
+### 14.11 Vérifications
+
+208 tests verts (1 597 vérifications), dont huit nouveaux ; PHPStan sans erreur sur 408 fichiers ; 119 gabarits valides ; compatibilité PHP 8.1 sur 440 fichiers ; conteneur de services valide ; schéma de la base en accord avec le code ; `npm run build` réussi. Au navigateur, sur une copie dont l'isolement a été prouvé : le « + » (trois clics, toujours trois lignes, quantité de 1 à 4), des coches rapides (écran et serveur identiques), la coche annulée hors ligne, la page d'un ticket de 66 lignes (233 Ko, 533 produits versés à l'ouverture, produit conservé), le double clic sur « Enregistrer la correction » (un seul envoi), l'envoi d'un scan.
+
+### 14.12 Tes réponses du 03/12/2026 (après lecture de 14.5 à 14.8)
+
+| Sujet | Décision |
+|---|---|
+| Questions 1 à 13, 16 à 22 | Ma recommandation est retenue |
+| Question 14 (« 33CL X6 ») | À traiter dès maintenant : 6 × 33 cl doit donner 1,98 L, pour un prix au litre juste |
+| Question 15 (budget Claude) | Un budget unique pour toutes les fonctions, réglable **par compte**. À terme ce sera une option payante : l'utilisateur paie le montant choisi, ce qui active l'option et sa limite. Le paiement n'est pas dans ce chantier, mais le code doit le recevoir facilement |
+| Question 23 (Tesseract) | Installé sur ce poste le 03/12 (5.5.3 ; langues `fra`, `eng`, `osd`) |
+| Question 24 (liste « Test ») | Supprimée de la vraie base le 03/12 (sauvegarde `bdd/data.db.backup-20261203-110943`, répétition sur copie avant) |
+| Question 25 (virements) | Détail ci-dessous ; suppression et correction de la cause en attente de ton accord |
+| Propositions A à K | Validées. A, D et J doivent fonctionner et être testées **sans HTTPS** : il sera posé par l'hébergeur au déploiement. G : à vérifier dans l'environnement de développement, avec un guide si besoin |
+| Proposition L | À confirmer (ta réponse porte deux fois la lettre « I ») |
+| 14.8 | Tout est validé sauf le modèle : des essais avaient montré Opus 5.5 meilleur. Opus 5.5 reste le modèle par défaut ; Fable 5.1 et Fable 5.2 s'ajoutent aux choix ; le coût de chaque modèle est affiché |
+| Infobulles | Tippy.js pour alléger les écrans (déjà installé : `tippy.js` 6.3.7, `assets/controllers/tippy_controller.js`) |
+
+**Question 25, le détail.** Trois entrées prévues « Epargne Emeulynn » de 20,00 € sur le compte « Livret Enfant Emeulynn », aux 24/12/2026, 24/01/2027 et 24/02/2027 (n° 930, 931, 932). Elles étaient les jumelles des sorties prévues du Crédit Mutuel produites par la récurrence « Epargne Emeulynn » (20 € par mois). Le 01/12 à 20 h 51 la récurrence a été modifiée (elle tombe désormais le 30) : les sorties du 24 ont été remplacées par celles des 30/12, 30/01 et 28/02, avec de nouvelles jumelles sur le livret, mais les anciennes jumelles sont restées. Constaté dans les sauvegardes de `bdd/` : les sorties n° 551, 630 et 798 existent jusqu'à celle du 30/11 à 21 h 27 et plus dans celle du 02/12. Effet à l'écran : le livret annonce deux entrées de 20 € par mois ; son solde prévu est trop haut de 20 € fin décembre, 40 € fin janvier, 60 € fin février. Le Crédit Mutuel est juste. Lire la jumelle d'une de ces trois opérations lève une erreur (vérifié sur une copie).
+
+### 14.13 Chantier : décisions et avancement (03/12/2026, après-midi)
+
+Le chantier (points 1 à 25, propositions A à L, décisions de 14.8) se fait d'une traite, dans l'ordre : corrections, K, B, G et budget, C et H, F et E, D et I, A, J, L.
+
+**Tes décisions prises en cours de route**
+
+| Sujet | Décision |
+|---|---|
+| Proposition L | Confirmée |
+| Question 25 (virements n° 930 à 932) | Supprimés de la vraie base, cause corrigée (`BankTransactionManager`) |
+| Budget Claude | En dollars, affiché en euros au taux fixe de 1 $ = 0,92 € (réglable dans `config/services.yaml`). Compte ordinaire : trois paliers, 5 $, 10 $ ou 15 $ par mois ; tant que l'option n'est pas choisie et marquée payée par un administrateur, les fonctions de Claude restent fermées. Administrateur : pas de vérification, mais un garde-fou de 100 $ par mois, modifiable, avec le consommé affiché |
+| Administrateur | Rôle gardé en base, donné ou retiré à chaque connexion d'après la variable `ADMIN_ACCOUNT` ; petit panneau d'administration dans le menu de l'utilisateur |
+| Seconde étape de connexion | Facultative, activée par chacun dans son compte, avec codes de secours |
+| Tesseract | `TESSERACT_LANGUAGES=fra,deu` : la ligne fait foi, seules les langues réellement installées sont utilisées |
+| Promotion vue sur le web | Retenue 7 jours après son relevé, puis oubliée (`CoursePriceBook::WEB_PROMO_DAYS`) |
+| Question 16 (code-barres) | Un code-barres n'est sûr que s'il a été lu sur un ticket. Sinon, deux fiches au même code ne sont pas réunies d'office : le rapprochement est proposé |
+| Question 17 (contenance) | Une contenance trouvée avec une confiance moyenne est proposée, pas appliquée |
+| Proposition B, prix au kilo | Il n'est pas gardé en base : il est calculé à la lecture, avec la contenance du ticket ou de la source, sinon celle de la fiche. Corriger une fiche corrige aussitôt tous ses prix |
+| Proposition B, anciennes tables | `course_external_price` et `course_day_price` sont restées en place sans être lues, puis ont été supprimées le 03/12 à 16 h 18 (elles étaient vides) : migration `Version20261203170000`, répétition sur copie, sauvegarde `bdd/data.db.backup-20261203-161813` |
+| Environnement | `LOCK_DSN=flock`, `MESSENGER_TRANSPORT_DSN=doctrine://default?auto_setup=0` et `ADMIN_ACCOUNT=Lynda` sont dans tes fichiers ; `composer require "php:>=8.2"` est fait |
+| Organisation | Deux agents en parallèle, sans fichier commun : le premier finit B puis fait G, C et H, J, L ; le second fait F et E, D et I, A. Le premier seul touche à la base, aux migrations, à `config/` et à la sécurité ; le second seul compile les assets |
+| Tests | Pendant le développement : syntaxe, conteneur de services et tests du fichier modifié seulement. Une phase de test finale clôt le chantier (suite complète, PHPStan, jeu des 42 tickets, contrôle du relevé des prix, tour des écrans) |
+| Budget, précisions du soir | Réservé avant chaque appel au coût maximal, refus si le reste est inférieur ; mois civil, rien ne se reporte ; « marquer payé » et « retirer » dans le panneau d'administration, sans e-mail ; les usages automatiques peuvent consommer tout le palier |
+| Seconde étape, précisions du soir | Code demandé à chaque connexion par mot de passe, pas au retour par « rester connecté » ; dix codes de secours à usage unique, montrés une fois, régénérables ; téléphone perdu : commande serveur et panneau d'administration uniquement ; chacun peut retirer sa seconde étape avec son mot de passe et un code valide |
+| Journal de Claude | Y entrent le rangement du catalogue et la recherche des produits, pas la lecture des tickets. Mode mixte : renommages et réunions de noms usuels existants attendent ton accord (par lot ou un par un) ; compléments simples appliqués et annulables tant que la fiche n'a pas été retouchée ; premier nom d'un article appliqué tout de suite et annulable ; fusions de fiches d'articles : propositions, non annulables une fois acceptées ; une proposition refusée n'est plus présentée |
+| Fichiers des tickets | Vers `bdd/tickets/`, un fichier chiffré par pièce, la base ne garde que l'empreinte ; dossier ajouté à la sauvegarde et au `.gitignore` ; pièces jointes de la Banque non touchées |
+| Prix vu en rayon | Compté comme un prix de ticket |
+
+**Fait et vérifié**
+
+- *Corrections des questions 1 à 18 et 22.* Relecture : plus de « Créer une nouvelle opération » choisie d'office quand la Banque n'a pas pu être lue (message et bouton « Réessayer ») ; l'opération en cours est toujours proposée en premier, avec son écart. Archiver un ticket archive l'opération qu'il avait créée. « 33CL X6 » vaut 1,98 L. Remboursement de consigne : ligne « consigne » négative. « Prix le plus bas connu par enseigne » (le calcul n'a pas changé, le titre dit ce qu'il fait) ; un prix ancien ne passe plus devant un prix récent ; magasins qui ont tout en tête de liste, « + 1 article sans prix » écrit ; écarts de prix comparés dans la même enseigne et le même libellé, sinon au kilo ou au litre. Fichier envoyé deux fois : prévenu, avec le lien vers le premier envoi et « Envoyer quand même ». Session expirée : bandeau « Se reconnecter », et une page restée ouverte reprend seule un jeton neuf.
+- *K, jeu de tickets de référence.* `php bin/console app:courses:corpus` relit `docs/tickets` par l'application seule (ni base, ni Claude) et compare à `docs/tickets/reference.json`, hors de Git. Mesure sur les 42 fichiers : avec `fra` seul, 13 tickets sur 43 tombent juste ; avec `fra+deu`, 23. L'ordre des deux langues ne change rien.
+- *B, relevé unique des prix.* Table `course_price_observation` : une ligne par prix observé (ticket, offre saisie, relevé public, prix du web). Elle se tient à jour seule à chaque enregistrement d'un ticket, d'une ligne ou d'une offre. `CoursePriceBook` est le seul lecteur : le catalogue, la liste, les courbes et la fiche d'un produit affichent le même dernier prix. Règle unique : le plus récent l'emporte ; à date égale le web passe devant le ticket, qui passe devant le relevé public ; une offre valable aujourd'hui passe devant tout. Contrôle et réparation : `php bin/console app:courses:prices` (`--rebuild`). Vraie base : migration `Version20261203150000` appliquée après répétition sur copie (sauvegarde `bdd/data.db.backup-20261203-145444`), 670 prix repris, contrôle sans écart.
+- *Les 400 requêtes par page (14.6)* venaient des noms usuels lus un par un, pas des moteurs de prix : ils arrivent maintenant avec les produits, en une requête.
+
+- *C, parcours de courses (étape 5).* « Où faire ces courses ? » propose un, deux ou trois magasins. Parcours à un magasin : le plus complet, puis le moins cher. Parcours à deux ou trois : la combinaison la moins chère qui couvre tous les articles chiffrés du premier, chaque magasin y prenant au moins un article. Le gain affiché est l'écart avec le parcours à un magasin de moins, à articles égaux ; un article que seul un magasin de plus sait chiffrer s'ajoute au total, jamais au gain. Le parcours conseillé ajoute un magasin tant que le gain atteint ton minimum. Réglages (Courses > Réglages, en base : colonnes `route_max_stores`, `route_min_gain_cents`, `day_prices_enabled` de `course_settings`, migration `Version20261203160000`, sauvegarde `bdd/data.db.backup-20261203-152257`) : 2 magasins au plus et 3,00 € de gain minimal au départ. Un prix plus vieux que ton délai sort des totaux : l'article est listé à part, « prix à vérifier », avec son dernier prix et sa date. « Prix du jour » n'apparaît que si tu coches le mode avancé dans les réglages.
+- *H, alertes sur tes habituels.* Un produit est habituel s'il a été acheté au moins 2 fois en 6 mois. Trois alertes, sur « Mes courses » (les trois premières) et sur Dépenses (toutes) : hausse ou baisse d'au moins 10 % sur 3 mois dans l'enseigne du dernier achat ; paquet réduit (même enseigne, contenance lue en baisse, prix non baissé) ; moins cher ailleurs (prix au kilo ou au litre d'un autre de tes magasins au moins 10 % plus bas, hors offres, promotions et prix anciens). Seuil et période : `app.courses.alert_percent` et `app.courses.alert_months` dans `config/services.yaml`. Limite connue : une fiche qui réunit deux paquets différents sous une même contenance (« Haribo » dans tes données) peut donner une alerte fausse ; c'est la fiche qu'il faut séparer.
+- *F, côté serveur (étape 6).* La relecture reçoit l'image du ticket (`/courses/receipts/{id}/image/{page}`, JPEG, jamais gardée par le navigateur ; les PDF sont rendus page par page par Ghostscript) et la position de chaque ligne sur l'image. Les positions viennent d'une relecture locale par Tesseract, rapprochée des libellés ; elles sont gardées en cache (des nombres, jamais le texte), rien en base. Sans Tesseract, l'image s'affiche sans surbrillance. Mesuré sur quatre de tes tickets : 5 lignes sur 5, 8 sur 9, 23 sur 23 et 67 sur 67 placées ; 2 à 6 s à la première ouverture, immédiat ensuite. Alerte de prix à la relecture : une ligne est signalée quand son prix vaut au moins le double, ou au plus la moitié, du dernier prix normal connu du produit (toutes enseignes, hors offres, promotions et prix anciens ; au kilo ou au litre quand la contenance se lit des deux côtés). Seuils : `app.courses.price_check_high` et `app.courses.price_check_low`. Signalement seul, jamais bloquant ; pas d'alerte à la correction d'un ticket déjà confirmé.
+- *D, côté serveur (étape 7).* `/courses/barcode/{code}` retrouve la fiche d'un code-barres sans rien écrire : « sûre » si le code a été lu sur un ticket confirmé d'une seule fiche ; « proposée » si le code est seulement écrit sur une fiche, ou si Open Food Facts connaît le produit et que des fiches portent un nom proche ; sinon inconnue. Seul le code part vers Open Food Facts, et seulement s'il sert (fiche non sûre, ou sans contenance). Trois gestes complètent une fiche, chacun sur ta demande : rattacher le code (refusé si une autre fiche le porte déjà ; remplacement d'un autre code seulement si tu le confirmes), accepter la contenance d'Open Food Facts (fiche sans contenance seulement), envoyer une photo. La recherche de « Mes courses » reçoit pour chaque fiche ses autres écritures (noms d'articles, marques, libellés des tickets).
+- *Limite des navigateurs, sans HTTPS.* L'appareil photo, la lecture de code-barres en direct, la liste hors ligne, l'écran maintenu allumé et l'installation sur l'écran d'accueil exigent une adresse « sûre » : `http://127.0.0.1` l'est, `http://192.168.x.x` (ton téléphone sur le réseau local) ne l'est pas. Tant que HTTPS n'est pas posé, ces fonctions ne marchent donc que sur le poste lui-même ; sur le téléphone l'écran le dit et propose la saisie à la main ou la photo. Rien à corriger dans le code : c'est la règle des navigateurs.
+- *G, file de lecture (étape 4).* Un ticket envoyé est déposé dans une file gardée en base (`messenger_messages`) ; un ouvrier lancé à la demande (`php bin/console app:courses:work`) la traite puis s'arrête. Tu n'as rien à lancer. Un verrou par ticket empêche deux lectures en même temps, y compris avec « Lire maintenant ». Une lecture qui plante est reprise trois fois au plus, puis le ticket passe en « Échec de l'analyse ». La recherche des produits et les prix du jour passent par la même file, sans jamais être rejoués après une erreur (pas de double paiement). L'écran « Tickets » dit où en est chaque ticket : dans la file, lecture en cours, nouvel essai, lecture non aboutie. Essai sur copie : ticket envoyé, lu par l'ouvrier en 30 s ; pendant ce temps les autres pages répondent en 0,3 s. Guide : `docs/courses-module-setup.md`, section 3 ter.
+- *Tarifs de Claude (étape 4).* Une seule grille (`CourseAiPricing`) au lieu de trois, avec le tarif haut de Haiku au-delà de 100 000 jetons. Fable 5.2 (8 $ / 40 $) et Fable 5.1 (10 $ / 50 $) s'ajoutent aux modèles ; Opus 5.5 reste le modèle par défaut. Le prix de chaque modèle est écrit à côté de son nom dans les réglages.
+- *Administrateur (étape 4).* Le rôle `ROLE_ADMIN` est donné ou retiré à chaque connexion d'après `ADMIN_ACCOUNT` (un login ou plusieurs séparés par des virgules, majuscules comprises), avant l'ouverture de la session. Essai sur copie : Lynda devient administratrice en se connectant. Sur ta vraie base, ce sera écrit à ta prochaine connexion. Le budget par palier et le panneau d'administration sont faits (voir plus bas).
+- *J, mise en ligne (étape 9), hors seconde étape de connexion.* Inscription par l'écran fermée par défaut (`REGISTRATION_OPEN=1` la rouvre) ; les comptes se créent par `php bin/console app:user:create <login>`. Essais de mot de passe : 5 échecs par identifiant et par adresse en 15 minutes, puis refus jusqu'à la fin du délai. Déconnexion par lien à jeton. Cookie « rester connecté » illisible par le JavaScript, `SameSite=Lax`, réservé au HTTPS dès que le site y passe. `TRUSTED_PROXIES` pour le proxy de l'hébergeur. Politique de contenu : la page ne charge que ses propres fichiers, plus les photos de produits en HTTPS. Tout marche en HTTP. Essai sur copie : 72 pages ouvertes, aucune ressource bloquée. Guide : `docs/courses-module-setup.md`, section 3 quater. La seconde étape de connexion est faite (voir plus bas).
+
+- **Hors ligne, rayons, origine du code-barres (côté serveur)** : réponses retenues le 03/12/2026 — conflit hors ligne : le geste le plus récent gagne ; ordre des rayons appris dès 2 passages ; colonne d'origine du code-barres (toi / Claude) ; budget dans les colonnes des réglages, palier payé valable jusqu'au retrait, l'ancien palier reste actif en attendant le paiement du nouveau ; deux colonnes pour la seconde étape de connexion ; table du journal des changements ; fichiers des tickets vers `bdd/tickets/` ; prix vu en rayon compté comme un prix de ticket ; anciens plafonds à supprimer. Migrations 20261203180000 à 180500 appliquées à la vraie base (sauvegarde `bdd/data.db.backup-20261203-164956`). Écrit et testé : `CourseShopListEditor`, `CourseShopSync` (route `/courses/shop/lists/{id}/sync`), `CourseAisles`, origine du code-barres dans `CourseBarcodeLookup` (`CourseShopTest` 13 tests, `CourseBarcodeTest` 1 test). Le reste (budget, panneau d'administration, anciens plafonds, seconde étape de connexion, journal de Claude, prix vu en rayon, fichiers des tickets) est fait : voir les points qui suivent.
+- *A, D et I côté écran (second agent).* Liste hors ligne : les gestes faits sans réseau partent à la reconnexion ; ce qui n'a pas pu être appliqué (ligne retirée entre-temps par un autre appareil, geste plus ancien que celui de l'autre) est affiché jusqu'à « Compris ». Rayons : en mode « Au magasin », chaque coche dit dans quel magasin elle est faite ; après deux passages, les familles du magasin suivent l'ordre dans lequel tu les as parcourues. Lecteur de code-barres : sur un code inconnu, deux boutons, « Ajouter à la liste comme article libre » et « Créer la fiche du produit » (le code lu est déjà dans le formulaire). Essayé au navigateur sur une copie, pas sur un vrai téléphone.
+- *Prix vu en rayon.* Depuis une ligne du mode « Au magasin » (bouton étiquette) ou depuis le lecteur de code-barres quand la fiche est sûre : prix, unité facultative, case « promotion » avec date de fin (7 jours par défaut). Un prix vu compte comme un prix de ticket du même jour (source « vu en rayon », affichée telle quelle dans le catalogue, la liste et le mode magasin) ; une promotion devient une offre valable jusqu'à sa date. Une seconde saisie le même jour pour le même article et le même magasin remplace la première ; à date égale, un prix du web passe devant. Une saisie erronée se retire depuis la fiche du produit.
+- *Budget Claude (étape 4, fin).* Un seul budget par compte et par mois civil, tenu en dollars et affiché en euros (1 $ = 0,92 €, `app.courses.ai_euro_rate` dans `config/services.yaml`). Avant chaque appel, son coût maximal possible est **réservé** ; si ce qui reste du mois ne le couvre pas, l'appel n'a pas lieu et l'écran dit pourquoi. Après l'appel, la réservation est ramenée au coût réel ; une réservation dont l'appel n'a jamais rendu de réponse reste comptée à son montant réservé. Rien ne se reporte d'un mois sur l'autre. Compte ordinaire : tout est fermé (lecture, rangement, recherche des produits, prix du jour, à la main comme en automatique) tant qu'un palier de 5, 10 ou 15 $ n'est pas choisi puis marqué payé ; un palier payé vaut jusqu'à son retrait ; quand tu changes de palier, l'ancien reste actif jusqu'au paiement du nouveau. Administrateur : pas de palier, un garde-fou de 100 $ par mois, modifiable. Les usages automatiques peuvent consommer tout le palier ; leurs interrupteurs restent dans les réglages. Ordres de grandeur réservés : lecture d'un ticket ≈ 0,40 $ ; rangement ≈ 0,70 $ par famille ; recherche des produits ≈ 0,80 à 0,90 $ par lot de 8 ; prix du jour 2 à 3 $ par magasin avec Opus. Les deux anciens plafonds en nombre d'appels sont supprimés (migration `Version20261203190000`, répétition sur copie, sauvegarde `bdd/data.db.backup-20261203-190217`). Écran : Courses > Réglages, « Budget Claude ». Tests : `tests/Functional/CourseAiBudgetTest.php`.
+- *Panneau d'administration.* `/admin`, lien « Administration » dans le menu de l'utilisateur, réservé aux administrateurs. Pour chaque compte : palier choisi, palier payé, consommé du mois, seconde étape active ou non ; gestes « marquer payé », « retirer le palier », « retirer la seconde étape » ; et ton propre garde-fou. Chaque geste demande confirmation et s'inscrit au journal d'audit. Aucun e-mail n'est envoyé.
+- *Seconde étape de connexion (étape 9, fin).* Facultative, activée par chacun dans « Mon compte » : un QR code (ou une clé à recopier) pour une application d'authentification, puis un premier code et le mot de passe pour confirmer. Dix codes de secours à usage unique, montrés une seule fois, régénérables. Le code est demandé à chaque connexion par mot de passe, pas au retour par « rester connecté ». Tant que le code n'est pas donné, aucune page ne s'ouvre et « rester connecté » n'est pas posé. Cinq codes faux en 15 minutes bloquent les codes de ce compte jusqu'à la fin du délai ; un code déjà utilisé est refusé ; l'horloge du téléphone peut avoir 15 secondes d'écart. Téléphone perdu : un code de secours, sinon l'administrateur (panneau, ou `php bin/console app:user:2fa-reset <login>`). Chacun peut retirer sa seconde étape en redonnant son mot de passe et un code valide. Le secret est chiffré en base (clé de la Banque) ; les codes de secours n'y sont que sous forme d'empreintes, liées à `APP_SECRET`. Tests : `tests/Functional/SecondStepTest.php`. Sur ta vraie base, rien ne change tant que personne n'active la seconde étape.
+- *L, journal de Claude (étape 10).* Écran « Journal de Claude » (Courses > Plus), et un bandeau sur les pages des Courses quand quelque chose attend. Y passent le rangement du catalogue et la recherche des produits, pas la lecture des tickets. **Attendent ton accord**, un par un ou par lot : renommer un nom usuel qui existe, réunir deux noms usuels qui existent, rattacher à un autre nom usuel un article qui en a déjà un. **Sont faits tout de suite et s'annulent depuis le journal** : le premier nom usuel d'un article qui n'en avait pas, et les compléments (sous-catégorie, contenance sûre, nombre d'unités, marque, code-barres, photo, unité de comparaison). Un complément ne s'annule que là où la fiche vaut encore ce que Claude avait posé : ce que tu as retouché depuis ne bouge pas. Une proposition refusée n'est plus présentée à l'identique, et le nom usuel concerné garde son nom aux rangements suivants. Un changement accepté peut lui aussi être annulé après coup (une réunion annulée rend au nom retiré ses articles, ses lignes de liste, ses prix relevés et sa photo). Tant qu'un renommage attend, le nom qu'il libérerait n'est donné à personne d'autre. Les fusions de fiches d'articles ne passent pas par le journal : elles restent sur la page des rapprochements et ne s'annulent pas. Le changement de famille d'un produit est noté au journal mais ne s'y annule pas (les tickets confirmés et la Banque le suivent) : il se corrige dans la fiche. Table `course_ai_change` (déjà en place), avant et après chiffrés. Tests : `tests/Functional/CourseAiJournalTest.php`.
+- *Fichiers des tickets hors de la base (étape 10).* Un fichier chiffré par pièce dans `bdd/tickets/` ; la base ne garde que l'empreinte, la taille et le type. Le dossier suit la base : une copie de la base faite ailleurs a son propre dossier `tickets/` à côté d'elle et ne touche jamais aux fichiers de la vraie. Vraie base, le 03/12 à 19 h 39 : 43 fichiers écrits et vérifiés un par un (déchiffrement, empreinte, taille), colonne `content` supprimée, place rendue : **16,8 Mo → 4,2 Mo**. Migration `Version20261203200000` (elle refuse de partir tant qu'un ticket n'a pas son fichier), répétition sur copie, sauvegarde `bdd/data.db.backup-20261203-193920` (elle contient encore les fichiers). Commande `php bin/console app:courses:ticket-files` : contrôle ; `--export` avant la migration sur une autre machine ; `--prune` pour retirer les fichiers que plus rien ne désigne. `app:backup:database` copie désormais aussi ces fichiers (sous-dossier `tickets/` des sauvegardes). `bdd/tickets/` est dans `.gitignore`. Les pièces jointes de la Banque ne sont pas touchées. Tests : `tests/Functional/CourseTicketFilesTest.php`.
+
+**Phase de test finale (03/12/2026, 19 h 40 à 20 h 05)**
+
+| Contrôle | Résultat |
+|---|---|
+| Suite complète de tests | 254 tests, 2 547 vérifications, tous verts, en 3 minutes ; 628 Mo de mémoire (limite à 1 Go dans `phpunit.xml.dist`) |
+| PHPStan | Sans erreur (deux erreurs trouvées et corrigées : un type dans `AdminController`, un commentaire déplacé dans un test) |
+| Gabarits, configuration, conteneur, schéma | 130 gabarits et 26 fichiers YAML valides ; conteneur de services valide ; schéma de la vraie base en accord avec le code |
+| Jeu des 42 tickets (`app:courses:corpus`) | 42 fichiers lus comme la référence ; 23 tickets sur 43 tombent juste, comme avant |
+| Relevé des prix (`app:courses:prices`, vraie base, lecture seule) | Concorde avec les tickets confirmés et les offres |
+| Fichiers des tickets (`app:courses:ticket-files`, vraie base) | 43 pièces, 43 fichiers présents et justes |
+| Tour des écrans au navigateur, sur une copie fraîche avec ses fichiers | 90 pages ouvertes (ordinateur et téléphone) : aucune erreur, aucune ressource bloquée, aucun débordement sur téléphone |
+| Réglages | Formulaire enregistré pour de bon (modèle, lecture automatique) |
+| Envoi d'un ticket | Doublon signalé, « Envoyer quand même », lecture par la file en quelques secondes, image du ticket affichée à la relecture (fichier lu hors de la base) |
+| Lecture par Claude, appels réels | Fable 5.1 : 18 s, 0,06 $. Fable 5.2 : 16 s, 0,07 $, trois lignes qui tombent juste. Chaque réservation ramenée au coût réel |
+| Journal de Claude, appels réels (Haiku, 0,01 $ en tout) | Un rangement réel a noté 13 changements faits d'office et 2 renommages à valider ; à l'écran : bandeau, un accepté, un refusé, un complément annulé, le renommage accepté annulé |
+| Seconde étape de connexion | QR code relu par une bibliothèque indépendante (même clé que celle affichée) ; code faux refusé ; dix codes montrés une seule fois ; après le mot de passe, aucune page ne s'ouvre sans le code ; code de secours valable une fois ; retrait par l'utilisateur ; retrait par la commande |
+| Budget et administration | Compte ordinaire fermé, palier choisi, « marquer payé », ouvert, retrait avec confirmation, fermé ; garde-fou modifié ; `/admin` refusé (403) à un compte ordinaire |
+| Vraie base | Inchangée par tous ces essais (même empreinte avant et après) ; elle n'a reçu aujourd'hui que les migrations |
+
+Dépensé en appels réels : **0,14 $** sur les 15 $ accordés, tout sur la copie.
+
+**Reste non vérifié**
+
+- Sur un vrai téléphone : appareil photo, lecteur de code-barres, écran maintenu allumé, installation sur l'écran d'accueil, liste hors ligne (exigent HTTPS hors du poste) ; Safari sur iPhone ; une vraie application d'authentification (le calcul du code a été fait par un programme, selon la même norme).
+- Derrière un vrai proxy HTTPS : limite d'essais par adresse, cookies réservés au HTTPS.
+- La file : reprise réelle d'une lecture après un plantage, deux ouvriers lancés en même temps (seuls les verrous et le marquage d'échec sont testés).
+- L'alerte de prix sur un vrai ticket « à relire » ; un PDF de plusieurs pages et un ticket en deux morceaux dans la visionneuse.
+- L'arrêt en cours de route d'une recherche de produits quand le budget s'épuise (garde par tour) : testé avec un Claude simulé, pas contre l'API réelle.
+- Après un prix vu en rayon, les cartes du catalogue de l'écran « Préparer » gardent leurs anciens prix jusqu'au rechargement de la page.
+- La suite Playwright du projet (`npx playwright test`) et la liste hors ligne dans `Nounou.exe` n'ont pas été rejouées.
+- La politique de contenu laisse `unsafe-inline` et `unsafe-eval` aux scripts (Alpine.js, et une dizaine de `onchange` en ligne dans les écrans Banque et Gardes) : la resserrer demande de réécrire ces listes déroulantes, non fait.
+
+**À savoir**
+
+- Sur ta vraie base (8080) : l'inscription par l'écran est fermée ; `ROLE_ADMIN` sera écrit à ta prochaine connexion ; la connexion ne change pas tant que tu n'actives pas la seconde étape ; pour la surbrillance des lignes à la relecture, `TESSERACT_BINARY_PATH` doit être lisible par le serveur web.
+- Sauvegardes du jour dans `bdd/` : `…-190217` (avant la suppression des anciens plafonds) et `…-193920` (avant la sortie des fichiers des tickets ; c'est la dernière qui contient encore les fichiers dans la base).
+- Choix faits sans te déranger, faciles à changer : 5 codes faux en 15 minutes ; mot de passe exigé aussi pour activer la seconde étape et pour créer de nouveaux codes ; un code de secours vaut « code valide » pour la retirer ou renouveler les codes ; nom affiché dans l'application d'authentification « KidCare & Bank Manager » ; au journal, un changement accepté peut être annulé après coup (c'est ce que disait la proposition L) et le changement de famille d'un produit y est noté sans pouvoir y être annulé ; sur la liste, le dernier magasin utilisé est proposé d'emblée pour un prix vu en rayon, et les messages de rejet hors ligne restent affichés jusqu'à « Compris ».

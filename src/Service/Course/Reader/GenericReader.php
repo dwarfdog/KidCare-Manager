@@ -97,7 +97,11 @@ final class GenericReader extends AbstractReceiptReader
         $bestScore = -1;
         foreach ($lines as $line) {
             $lower = mb_strtolower($line);
+            // Un sous-total n'est pas le total: les remises imprimees apres lui en sont deja deduites dans le
+            // vrai total. Il ne sert que si aucune autre ligne de total n'est lue.
+            $subtotal = preg_match('/sous[\s-]?total|s\s?\/\s?total|zwischensumme/u', $lower) === 1;
             foreach (self::TOTAL_KEYWORDS as $keyword => $score) {
+                $score = $subtotal ? 10 : $score;
                 if (str_contains($lower, $keyword) && $score > $bestScore && preg_match('/(\d+[.,]\d{2})\s*(?:€|eur)?\s*$/i', $line, $m)) {
                     $best = $this->money($m[1]);
                     $bestScore = $score;
@@ -158,7 +162,13 @@ final class GenericReader extends AbstractReceiptReader
         while ($i < $count) {
             $line = $lines[$i];
             if (($discount = $this->matchDiscount($line)) !== null) {
-                $this->discount($result, $discount['amount'], $discount['label']);
+                if ($this->isDeposit($discount['label'])) {
+                    // Une consigne rendue (« Pfandrückgabe -0,25 ») n'est pas une remise sur l'article
+                    // d'avant: c'est une ligne de consigne a part, negative.
+                    $result[] = $this->deposit($discount['label'], 1.0, -$discount['amount']);
+                } else {
+                    $this->discount($result, $discount['amount'], $discount['label']);
+                }
                 ++$i;
                 continue;
             }
@@ -201,7 +211,12 @@ final class GenericReader extends AbstractReceiptReader
                 continue;
             }
 
-            // Repli: libelle + prix seuls (1 piece supposee).
+            // Repli: libelle + prix seuls (1 piece supposee). Une consigne payee est une ligne de consigne.
+            if ($lead !== null && $this->isDeposit($lead['label'])) {
+                $result[] = $this->deposit($lead['label'], 1.0, $lead['price']);
+                ++$i;
+                continue;
+            }
             if ($lead !== null) {
                 $result[] = new CourseParsedLine($lead['label'], 1.0, CourseProduct::UNIT_PIECE, $lead['price'], $lead['price'], CourseReceiptLine::CONFIDENCE_LOW);
                 ++$i;
@@ -232,6 +247,12 @@ final class GenericReader extends AbstractReceiptReader
         }
 
         return null;
+    }
+
+    /** Libelle d'une consigne, payee ou rendue (France et Allemagne). */
+    private function isDeposit(string $label): bool
+    {
+        return preg_match('/^(pfand|leergut|einweg|mehrweg|consigne|retour\s+consigne|d[ée]consigne)/iu', trim($label)) === 1;
     }
 
     private function isExcluded(string $line): bool

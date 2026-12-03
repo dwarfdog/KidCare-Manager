@@ -21,7 +21,7 @@ final class FakeProductAiClient implements CourseProductAiClientInterface
         return self::$responder !== null || self::$asker !== null;
     }
 
-    public function research(string $model, string $system, string $instruction, array $resultSchema, callable $searchOpenFoodFacts, int $maxWebSearches): array
+    public function research(string $model, string $system, string $instruction, array $resultSchema, callable $searchOpenFoodFacts, int $maxWebSearches, ?float $maxCost = null): array
     {
         self::$calls[] = ['model' => $model, 'instruction' => $instruction, 'maxWebSearches' => $maxWebSearches];
 
@@ -34,7 +34,7 @@ final class FakeProductAiClient implements CourseProductAiClientInterface
     /** @var list<array{tool: string, instruction: string, webSearches: int}> */
     public static array $asked = [];
 
-    public function ask(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, int $maxWebSearches = 0, int $maxTokens = 16000, int $maxWebFetches = 0): array
+    public function ask(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, int $maxWebSearches = 0, int $maxTokens = 16000, int $maxWebFetches = 0, ?float $maxCost = null): array
     {
         self::$asked[] = ['tool' => $resultTool, 'instruction' => $instruction, 'webSearches' => $maxWebSearches];
         $result = self::$asker !== null ? (self::$asker)($resultTool, $instruction, $model) : null;

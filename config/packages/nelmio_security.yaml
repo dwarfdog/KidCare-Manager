@@ -1,0 +1,46 @@
+nelmio_security:
+    # prevents framing of the entire site
+    clickjacking:
+        paths:
+            '^/.*': DENY
+
+    # disables content type sniffing for script resources
+    content_type:
+        nosniff: true
+
+    # Send a full URL in the `Referer` header when performing a same-origin request,
+    # only send the origin of the document to secure destination (HTTPS->HTTPS),
+    # and send no header to a less secure destination (HTTPS->HTTP).
+    # If `strict-origin-when-cross-origin` is not supported, use `no-referrer` policy,
+    # no referrer information is sent along with requests.
+    referrer_policy:
+        enabled: true
+        policies:
+            - 'no-referrer'
+            - 'strict-origin-when-cross-origin'
+
+    # Politique de contenu: la page ne charge que ses propres fichiers. Rien ne vient d'un autre site, sauf les
+    # photos de produits (adresses trouvees sur le web, en HTTPS). 'unsafe-inline' et 'unsafe-eval' restent
+    # permis pour les scripts: Alpine.js evalue les expressions ecrites dans les gabarits, et quelques listes
+    # deroulantes des ecrans Banque et Gardes portent encore un « onchange » en ligne.
+    csp:
+        enabled: true
+        hosts: []
+        content_types: []
+        enforce:
+            level1_fallback: false
+            browser_adaptive:
+                enabled: false
+            default-src: ['self']
+            script-src: ['self', 'unsafe-inline', 'unsafe-eval']
+            style-src: ['self', 'unsafe-inline']
+            img-src: ['self', 'data:', 'blob:', 'https:']
+            font-src: ['self', 'data:']
+            connect-src: ['self']
+            media-src: ['self', 'blob:']
+            worker-src: ['self']
+            manifest-src: ['self']
+            object-src: ['none']
+            base-uri: ['self']
+            form-action: ['self']
+            frame-ancestors: ['none']

@@ -4,16 +4,18 @@ namespace App\Controller;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseShoppingList;
-use App\Entity\CourseShoppingListItem;
-use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductMergeSuggestionRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseReceiptRepository;
+use App\Repository\CourseSettingsRepository;
 use App\Repository\CourseShoppingListRepository;
-use App\Service\BankEncryptionService;
 use App\Service\Course\Ai\CourseDayPriceFinder;
-use App\Service\Course\CourseBackgroundReader;
+use App\Service\Course\CourseAisles;
 use App\Service\Course\CourseCatalog;
+use App\Service\Course\CourseQueue;
+use App\Service\Course\CourseShopListEditor;
+use App\Service\Course\CourseShopSync;
+use App\Service\Course\CoursePriceAlerts;
 use App\Service\Course\CourseShoppingListOptimizer;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -40,8 +42,11 @@ final class CourseShopController extends AbstractController
         private readonly CourseCatalog $catalog,
         private readonly CourseShoppingListOptimizer $optimizer,
         private readonly CourseShoppingListRepository $lists,
-        private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseSettingsRepository $settings,
+        private readonly CoursePriceAlerts $alerts,
+        private readonly CourseShopListEditor $editor,
+        private readonly CourseAisles $aisles,
     ) {
     }
 
@@ -78,9 +83,19 @@ final class CourseShopController extends AbstractController
         return $this->json($this->stateOf($this->listOr404($publicId)));
     }
 
+    /**
+     * Jeton de securite neuf pour les gestes de la liste. La page le demande quand le sien n'a plus cours
+     * (session renouvelee par « rester connecte » pendant qu'elle restait ouverte), puis rejoue le geste.
+     */
+    #[Route('/shop/token', name: 'shop_token', methods: ['GET'])]
+    public function token(): JsonResponse
+    {
+        return $this->json(['token' => $this->container->get('security.csrf.token_manager')->getToken(self::CSRF)->getValue()], 200, ['Cache-Control' => 'no-store']);
+    }
+
     /** Ajoute un nom usuel (ou un article, ou un texte libre) a la liste; cree la liste si aucune n'est en cours. */
     #[Route('/shop/add', name: 'shop_add', methods: ['POST'])]
-    public function add(Request $request, CourseProductGroupRepository $groups, CourseProductRepository $products): JsonResponse
+    public function add(Request $request): JsonResponse
     {
         $data = $this->payload($request);
         $user = $this->getUser();
@@ -94,76 +109,68 @@ final class CourseShopController extends AbstractController
             return $this->json(['error' => 'Cette liste est archivée.'], 422);
         }
 
-        $key = (string) ($data['key'] ?? '');
-        $label = trim((string) ($data['label'] ?? ''));
-        $group = str_starts_with($key, 'g') ? $groups->findOneForUserByPublicId($user, substr($key, 1)) : null;
-        $product = str_starts_with($key, 'p') ? $products->findOneForUserByPublicId($user, substr($key, 1)) : null;
-        $article = trim((string) ($data['article'] ?? '')) !== '' ? $products->findOneForUserByPublicId($user, (string) $data['article']) : null;
-        if ($article !== null && $group !== null && $article->getGroup() !== $group) {
-            $article = null;
+        // Le meme produit deja dans la liste, pas encore pris: sa quantite augmente (CourseShopListEditor).
+        $result = $this->editor->add($user, $list, $data);
+        if ($result['item'] === null) {
+            return $this->json(['error' => $result['error']], 422);
         }
-        if ($group === null && $product === null && $label === '') {
-            return $this->json(['error' => 'Choisissez un produit, ou écrivez le nom d\'un article.'], 422);
-        }
-        $quantity = $this->quantity($data['quantity'] ?? 1);
-        $unit = in_array($data['unit'] ?? null, CourseProduct::UNITS, true) ? (string) $data['unit'] : CourseProduct::UNIT_PIECE;
-
-        // Le meme produit deja dans la liste, pas encore pris: sa quantite augmente.
-        foreach ($list->getItems() as $existing) {
-            if (!$existing->isChecked() && $existing->getUnit() === $unit && ($group !== null || $product !== null)
-                && $existing->getGroup() === $group && $existing->getProduct() === ($group !== null ? $article : $product)) {
-                $existing->setDesiredQuantity($existing->getDesiredQuantity() + $quantity);
-                $this->entityManager->flush();
-
-                return $this->json($this->stateOf($list));
-            }
-        }
-        $item = (new CourseShoppingListItem())
-            ->setGroup($group)
-            ->setProduct($group !== null ? $article : $product)
-            // Un article libre n'est pas au catalogue: il porte son nom, et n'aura pas de prix.
-            ->setEncryptedLabel($group === null && $product === null ? $this->encryption->encrypt(mb_substr($label, 0, 120)) : null)
-            ->setDesiredQuantity($quantity)
-            ->setUnit($unit);
-        $list->addItem($item);
+        $list->touch();
+        $this->editor->log($user, $list, $result['item']->getPublicId(), CourseShopListEditor::OP_ADD);
         $this->entityManager->flush();
 
         return $this->json($this->stateOf($list));
     }
 
-    /** Change une ligne: quantite, unite, article precis, cochee ou non; ou la retire. */
+    /**
+     * Change une ligne: quantite, unite, article precis, cochee ou non; ou la retire. Une coche faite en mode
+     * « Au magasin » porte « store » (identifiant du magasin): elle apprend l'ordre des rayons de ce magasin.
+     */
     #[Route('/shop/lists/{publicId}/items/{itemId}', name: 'shop_item', requirements: ['publicId' => self::ULID, 'itemId' => self::ULID], methods: ['POST'])]
-    public function item(string $publicId, string $itemId, Request $request, CourseProductRepository $products): JsonResponse
+    public function item(string $publicId, string $itemId, Request $request): JsonResponse
     {
         $data = $this->payload($request);
         $list = $this->listOr404($publicId);
-        foreach ($list->getItems() as $item) {
-            if ($item->getPublicId() !== $itemId) {
-                continue;
-            }
-            if (($data['remove'] ?? false) === true) {
-                $list->removeItem($item);
-                $this->entityManager->remove($item);
-                break;
-            }
-            if (array_key_exists('quantity', $data)) {
-                $item->setDesiredQuantity($this->quantity($data['quantity']));
-            }
-            if (in_array($data['unit'] ?? null, CourseProduct::UNITS, true)) {
-                $item->setUnit((string) $data['unit']);
-            }
-            if (array_key_exists('checked', $data)) {
-                $item->setChecked((bool) $data['checked']);
-            }
-            if (array_key_exists('article', $data) && $item->getGroup() !== null) {
-                $article = trim((string) $data['article']) !== '' ? $products->findOneForUserByPublicId($this->getUser(), (string) $data['article']) : null;
-                $item->setProduct($article !== null && $article->getGroup() === $item->getGroup() ? $article : null);
-            }
-            break;
+        if ($list->isArchived()) {
+            return $this->json(['error' => 'Cette liste est archivée.'], 422);
+        }
+        $item = $this->editor->find($list, $itemId);
+        $ops = $item !== null ? $this->editor->change($this->getUser(), $list, $item, $data) : [];
+        foreach ($ops as $op) {
+            $this->editor->log($this->getUser(), $list, $itemId, $op);
+        }
+        if ($ops !== []) {
+            $list->touch();
         }
         $this->entityManager->flush();
 
-        return $this->json($this->stateOf($list));
+        $state = $this->stateOf($list);
+        if (in_array(CourseShopListEditor::OP_CHECK, $ops, true) && is_string($data['store'] ?? null)) {
+            $state = $this->learnAisles($list, [['item' => $itemId, 'store' => $data['store']]], $state);
+        }
+
+        return $this->json($state);
+    }
+
+    /**
+     * Recoit en lot les gestes faits sans reseau (CourseShopSync): un geste deja recu n'est pas refait, le
+     * plus recent l'emporte entre deux appareils. Corps: { base, gestures: [{ id, at, op, item, tempId, key,
+     * label, quantity, unit, article, store }] }. Reponse: { applied, rejected, idMap, state }.
+     */
+    #[Route('/shop/lists/{publicId}/sync', name: 'shop_sync', requirements: ['publicId' => self::ULID], methods: ['POST'])]
+    public function sync(string $publicId, Request $request, CourseShopSync $sync): JsonResponse
+    {
+        $data = $this->payload($request);
+        $list = $this->listOr404($publicId);
+        $result = $sync->sync($this->getUser(), $list, is_array($data['gestures'] ?? null) ? $data['gestures'] : []);
+        $state = $this->learnAisles($list, $result['checks'], $this->stateOf($list));
+
+        return $this->json([
+            'applied' => $result['applied'],
+            'rejected' => $result['rejected'],
+            // Tableau vide rendu comme un objet: l'ecran y cherche par identifiant provisoire.
+            'idMap' => $result['idMap'] !== [] ? $result['idMap'] : new \stdClass(),
+            'state' => $state,
+        ], 200, ['Cache-Control' => 'no-store']);
     }
 
     /** Renomme la liste, la termine ou la rouvre, ou decoche tout pour la reutiliser. */
@@ -172,6 +179,9 @@ final class CourseShopController extends AbstractController
     {
         $data = $this->payload($request);
         $list = $this->listOr404($publicId);
+        if ($list->isArchived()) {
+            return $this->json(['error' => 'Cette liste est archivée.'], 422);
+        }
         if (trim((string) ($data['name'] ?? '')) !== '') {
             $list->setName(mb_substr(trim((string) $data['name']), 0, 120));
         }
@@ -180,17 +190,21 @@ final class CourseShopController extends AbstractController
         }
         if (($data['uncheckAll'] ?? false) === true) {
             foreach ($list->getItems() as $item) {
-                $item->setChecked(false);
+                if ($item->isChecked()) {
+                    $item->setChecked(false);
+                    $this->editor->log($this->getUser(), $list, $item->getPublicId(), CourseShopListEditor::OP_UNCHECK);
+                }
             }
         }
         if (($data['removeChecked'] ?? false) === true) {
             foreach ($list->getItems()->toArray() as $item) {
                 if ($item->isChecked()) {
-                    $list->removeItem($item);
-                    $this->entityManager->remove($item);
+                    $this->editor->change($this->getUser(), $list, $item, ['remove' => true]);
+                    $this->editor->log($this->getUser(), $list, $item->getPublicId(), CourseShopListEditor::OP_REMOVE);
                 }
             }
         }
+        $list->touch();
         $this->entityManager->flush();
 
         return $this->json($this->stateOf($list));
@@ -198,10 +212,16 @@ final class CourseShopController extends AbstractController
 
     /** Lance a part la recherche des prix du jour de la liste dans les magasins choisis (appel payant a Claude). */
     #[Route('/shop/lists/{publicId}/prices', name: 'shop_prices', requirements: ['publicId' => self::ULID], methods: ['POST'])]
-    public function prices(string $publicId, Request $request, CourseDayPriceFinder $finder, CourseBackgroundReader $background): JsonResponse
+    public function prices(string $publicId, Request $request, CourseDayPriceFinder $finder, CourseQueue $queue): JsonResponse
     {
         $data = $this->payload($request);
         $list = $this->listOr404($publicId);
+        if ($list->isArchived()) {
+            return $this->json(['error' => 'Cette liste est archivée.'], 422);
+        }
+        if (!$this->settings->forUser($this->getUser())->isDayPricesEnabled()) {
+            return $this->json(['error' => 'La recherche des prix du jour est réservée au mode avancé : cochez-la dans Courses > Réglages.'], 422);
+        }
         if (!$finder->isConfigured()) {
             return $this->json(['error' => 'La recherche par Claude n\'est pas configurée sur ce serveur (clé CLAUDE_API_KEY absente).'], 422);
         }
@@ -212,13 +232,9 @@ final class CourseShopController extends AbstractController
         if ($stores === []) {
             return $this->json(['error' => 'Choisissez au moins un magasin.'], 422);
         }
-        $list->markPricesRequested();
+        $list->markPricesRequested()->touch();
         $this->entityManager->flush();
-        $arguments = ['app:courses:day-prices', '--list=' . $list->getPublicId()];
-        foreach (array_slice($stores, 0, 6) as $store) {
-            $arguments[] = '--store=' . $store;
-        }
-        if (!$background->launchCommand($arguments)) {
+        if (!$queue->dayPrices($list, array_slice($stores, 0, 6))) {
             $list->markPricesRefreshed('La recherche n\'a pas pu être lancée sur ce serveur.');
             $this->entityManager->flush();
         }
@@ -248,8 +264,14 @@ final class CourseShopController extends AbstractController
             }
         }
 
+        // Ce qui a bouge sur les produits d'habitude: les trois plus forts ecarts, le reste sur l'ecran Depenses.
+        $alerts = $view !== 'catalogue' ? $this->alerts->forUser($user) : [];
+
         return $this->render('courses/prepare.html.twig', $extra + [
             'view' => $view,
+            'alerts' => array_slice($alerts, 0, 3),
+            'alertCount' => count($alerts),
+            'alertRule' => $this->alerts->rule(),
             'list' => $list,
             'otherLists' => $others,
             'attention' => [
@@ -262,10 +284,16 @@ final class CourseShopController extends AbstractController
                 'catalog' => $this->catalog->clientData($user),
                 'stores' => $stores,
                 'state' => $list !== null ? $this->stateOf($list) : null,
+                // Ordre des rayons appris, par magasin: identifiants de famille (aussi dans « state », qui le tient a jour).
+                'aisles' => $this->aislesOf(),
+                // Recherche payante des prix du jour par Claude: montree seulement en mode avance (reglages).
+                'dayPrices' => $this->settings->forUser($user)->isDayPricesEnabled(),
                 'token' => $this->container->get('security.csrf.token_manager')->getToken(self::CSRF)->getValue(),
                 'urls' => [
                     'add' => $this->generateUrl('app_courses_shop_add'),
+                    'token' => $this->generateUrl('app_courses_shop_token'),
                     'list' => $this->generateUrl('app_courses_shop_list', ['publicId' => '00000000000000000000000000']),
+                    'sync' => $this->generateUrl('app_courses_shop_sync', ['publicId' => '00000000000000000000000000']),
                     'card' => $this->generateUrl('app_courses_card', ['key' => 'g00000000000000000000000000']),
                     'compare' => $this->generateUrl('app_courses_analytics'),
                 ],
@@ -292,11 +320,15 @@ final class CourseShopController extends AbstractController
                     'size' => $price['size'],
                     'sizePhrase' => $price['sizePhrase'],
                     'article' => $price['article'],
-                    'old' => $price['old'],
                     'src' => $price['source'],
                     'date' => $price['date']->format('d/m/Y'),
                     'borrowed' => $price['borrowed'],
                 ];
+            }
+            // Prix anciens: jamais comptes, montres « a verifier » (le plus recent d'abord).
+            $olds = [];
+            foreach ($item['olds'] as $id => $price) {
+                $olds[$storeId($id)] = ['sold' => $price['sold'], 'sizePhrase' => $price['sizePhrase'], 'total' => $price['total'], 'date' => $price['date']->format('d/m/Y')];
             }
             $items[] = [
                 'id' => $item['id'],
@@ -310,14 +342,29 @@ final class CourseShopController extends AbstractController
                 'checked' => $item['checked'],
                 'image' => $item['image'],
                 'family' => $item['family'],
+                'familyId' => $item['familyId'],
                 'article' => $item['item']->getGroup() !== null ? $item['item']->getProduct()?->getPublicId() : null,
                 'prices' => $prices,
+                // Tableau vide rendu comme un objet: l'ecran y cherche par identifiant de magasin.
+                'olds' => $olds !== [] ? $olds : new \stdClass(),
                 'best' => $item['best'] !== null ? $storeId($item['best']) : null,
             ];
         }
-        $single = array_map(static fn (array $row): array => $storeRow($row['store']) + ['total' => $row['total'], 'covered' => $row['covered'], 'missing' => $row['missing'], 'old' => $row['old'], 'borrowed' => $row['borrowed']], $plan['single']);
-        $split = $plan['split'];
-        $split['stores'] = array_map(static fn (array $row): array => $storeRow($row['store']) + ['total' => $row['total'], 'items' => $row['items']], $split['stores']);
+        $single = array_map(static fn (array $row): array => $storeRow($row['store']) + ['total' => $row['total'], 'covered' => $row['covered'], 'missing' => $row['missing'], 'elsewhere' => $row['elsewhere'], 'old' => $row['old'], 'borrowed' => $row['borrowed']], $plan['single']);
+        $routes = array_map(static fn (array $route): array => [
+            'count' => $route['count'],
+            'stores' => array_map(static fn (array $row): array => $storeRow($row['store']) + ['total' => $row['total'], 'items' => $row['items']], $route['stores']),
+            'assign' => array_map($storeId, $route['assign']),
+            'total' => $route['total'],
+            'same' => $route['same'],
+            'extra' => $route['extra'],
+            'extraTotal' => $route['extraTotal'],
+            'missing' => $route['missing'],
+            'elsewhere' => $route['elsewhere'],
+            'gain' => $route['gain'],
+            'saving' => $route['saving'],
+        ], $plan['routes']);
+        $stale = array_map(static fn (array $row): array => ['id' => $row['id'], 'name' => $row['name'], 'store' => $row['store'], 'sold' => $row['sold'], 'sizePhrase' => $row['sizePhrase'], 'total' => $row['total'], 'date' => $row['date']->format('d/m/Y')], $plan['stale']);
 
         return [
             'list' => [
@@ -331,10 +378,48 @@ final class CourseShopController extends AbstractController
             ],
             'items' => $items,
             'single' => $single,
-            'split' => $split,
+            'routes' => $routes,
+            'advised' => $plan['advised'],
+            'maxStores' => $plan['maxStores'],
+            'minGain' => $plan['minGain'],
+            'stale' => $stale,
+            'unpriced' => $plan['unpriced'],
             'count' => $plan['count'],
             'checked' => $plan['checked'],
+            // Compteur de la liste: avance a chaque changement. L'appareil le renvoie dans « base ».
+            'version' => $list->getVersion(),
+            'aisles' => $this->aislesOf(),
         ];
+    }
+
+    /** @return array<string, list<string>>|\stdClass un objet vide quand rien n'est appris: l'ecran y cherche par magasin */
+    private function aislesOf(): array|\stdClass
+    {
+        $orders = $this->aisles->orders($this->getUser());
+
+        return $orders !== [] ? $orders : new \stdClass();
+    }
+
+    /**
+     * Les coches faites en magasin apprennent l'ordre de ses rayons: la famille de chaque ligne cochee est lue
+     * dans l'etat de la liste.
+     *
+     * @param list<array{item: string, store: string}> $checks
+     * @param array<string, mixed>                     $state
+     * @return array<string, mixed>
+     */
+    private function learnAisles(CourseShoppingList $list, array $checks, array $state): array
+    {
+        $families = array_column($state['items'], 'familyId', 'id');
+        $learned = false;
+        foreach ($checks as $check) {
+            $learned = $this->aisles->learn($this->getUser(), $list, $check['store'], $families[$check['item']] ?? null) || $learned;
+        }
+        if ($learned) {
+            $state['aisles'] = $this->aislesOf();
+        }
+
+        return $state;
     }
 
     /** La liste en cours: la plus recente qui n'est ni terminee ni archivee. */
@@ -368,10 +453,4 @@ final class CourseShopController extends AbstractController
         }
     }
 
-    private function quantity(mixed $value): float
-    {
-        $quantity = (float) str_replace(',', '.', (string) (is_scalar($value) ? $value : 1));
-
-        return $quantity > 0 ? min(round($quantity, 3), 9999.0) : 1.0;
-    }
 }

@@ -6,7 +6,7 @@ use App\Entity\BankAccount;
 use App\Entity\BankCategory;
 use App\Entity\CourseAiUsage;
 use App\Entity\CourseCategory;
-use App\Entity\CourseDayPrice;
+use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
 use App\Entity\CourseProductGroup;
 use App\Entity\CourseReceipt;
@@ -18,7 +18,7 @@ use App\Entity\User;
 use App\Repository\CourseAiUsageRepository;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseChainRepository;
-use App\Repository\CourseDayPriceRepository;
+use App\Repository\CoursePriceObservationRepository;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseShoppingListRepository;
@@ -30,7 +30,9 @@ use App\Service\Course\Ai\CourseDayPriceFinder;
 use App\Service\Course\CourseCatalog;
 use App\Service\Course\CourseCategorySeeder;
 use App\Service\Course\CourseChains;
+use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseStoreDeduplicator;
+use App\Service\Course\CourseStoreManager;
 use App\Service\Course\CourseStoreMatcher;
 use App\Service\Course\CourseSubcategorySeeder;
 use App\Service\Course\CourseUnits;
@@ -162,10 +164,28 @@ final class CourseShopTest extends WebTestCase
         $single = array_column($state['single'], null, 'name');
         self::assertArrayNotHasKey('Lidl Autreville', $single);
         self::assertSame([3.58, 2, ['Bougies d\'anniversaire']], [$single['Lidl Exempleville']['total'], $single['Lidl Exempleville']['covered'], $single['Lidl Exempleville']['missing']]);
-        // Lecture "au moins cher": coquillettes au Drive (1,58 €), œufs chez Lidl (1,80 €; Auchan 3,00 €).
-        self::assertSame(3.38, $state['split']['total']);
-        self::assertSame(['Bougies d\'anniversaire'], $state['split']['unpriced']);
-        self::assertSame(0.2, $state['split']['saving']);
+        // Parcours en un magasin: le plus complet puis le moins cher, Lidl (3,58 €). En deux magasins, sur les memes
+        // articles: coquillettes au Drive (1,58 €), œufs chez Lidl (1,80 €), soit 0,20 € de moins. Pas de troisieme magasin utile.
+        self::assertSame([1, 2], array_column($state['routes'], 'count'));
+        self::assertSame(['Lidl Exempleville', 3.58, null], [$state['routes'][0]['stores'][0]['name'], $state['routes'][0]['total'], $state['routes'][0]['gain']]);
+        self::assertSame([3.38, 0.2, 0.2, 0], [$state['routes'][1]['total'], $state['routes'][1]['gain'], $state['routes'][1]['saving'], $state['routes'][1]['extra']]);
+        self::assertSame([$ids['Auchan Drive Exempleville'], $ids['Lidl Exempleville']], [$state['routes'][1]['assign'][$byName['Coquillettes']['id']], $state['routes'][1]['assign'][$byName['Œufs']['id']]]);
+        self::assertSame(['Bougies d\'anniversaire'], $state['routes'][1]['missing']);
+        self::assertSame(['Bougies d\'anniversaire'], $state['unpriced']);
+        // 0,20 € de gain ne justifie pas un second magasin (reglage: 3,00 €): le parcours conseille reste en un magasin.
+        self::assertSame([1, 2, 3.0], [$state['advised'], $state['maxStores'], (float) $state['minGain']]);
+        // Des que le gain minimal est abaisse, le second magasin est conseille; jamais plus que le nombre de magasins des reglages.
+        $tune = static function (callable $change) use ($user): void {
+            // Le noyau a redemarre entre deux requetes: les reglages se changent par le gestionnaire en cours.
+            $manager = static::getContainer()->get(EntityManagerInterface::class);
+            $change(static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($manager->getRepository(\App\Entity\User::class)->find($user->getId())));
+            $manager->flush();
+        };
+        $tune(static fn (\App\Entity\CourseSettings $settings) => $settings->setRouteMinGain(0.2));
+        self::assertSame(2, $post('/courses/shop/lists/' . $listId, [])['advised']);
+        $tune(static fn (\App\Entity\CourseSettings $settings) => $settings->setRouteMaxStores(1));
+        self::assertSame(1, $post('/courses/shop/lists/' . $listId, [])['advised']);
+        $tune(static fn (\App\Entity\CourseSettings $settings) => $settings->setRouteMaxStores(2)->setRouteMinGain(3));
 
         // Le meme produit ajoute deux fois augmente la quantite; au kilo, le Drive (contenance inconnue) n'est plus chiffre.
         $state = $post('/courses/shop/add', ['list' => $listId, 'key' => 'g' . $pasta->getPublicId()]);
@@ -197,7 +217,12 @@ final class CourseShopTest extends WebTestCase
         self::assertNull(json_decode($crawler->filter('#course-shop-config')->text(), true)['state']);
         $this->client->request('GET', '/courses/shopping-lists/' . $listId);
         self::assertResponseIsSuccessful();
-        // La recherche des prix du jour ne part pas sans cle Claude.
+        // La recherche des prix du jour est reservee au mode avance des reglages; activee, elle ne part pas sans cle Claude.
+        self::assertFalse($config['dayPrices']);
+        $state = $post('/courses/shop/lists/' . $listId . '/prices', ['stores' => [$ids['Lidl Exempleville']]]);
+        self::assertResponseStatusCodeSame(422);
+        self::assertStringContainsString('mode avancé', $state['error']);
+        $tune(static fn (\App\Entity\CourseSettings $settings) => $settings->setDayPricesEnabled(true));
         $state = $post('/courses/shop/lists/' . $listId . '/prices', ['stores' => [$ids['Lidl Exempleville']]]);
         self::assertResponseStatusCodeSame(422);
         self::assertStringContainsString('configurée', $state['error']);
@@ -354,14 +379,27 @@ final class CourseShopTest extends WebTestCase
         self::assertStringNotContainsString('Exempleville', $sent);
         self::assertStringNotContainsString('Compte courant', $sent);
 
-        self::assertSame([1, 5, 5, 2, 1, 5, 1], [$summary['families'], $summary['groups'], $summary['articles'], $summary['renamed'], $summary['merged'], $summary['filed'], $summary['contents']]);
-        self::assertContains('renommé : Coquillettes 500 g -> Coquillettes', $journal);
-        self::assertContains('réuni : Coquillettes Panzani 1 kg -> Coquillettes', $journal);
+        // Renommer un nom usuel existant et en reunir deux attendent l'accord de l'utilisateur.
+        self::assertSame([1, 5, 5, 3, 5, 1], [$summary['families'], $summary['groups'], $summary['articles'], $summary['awaiting'], $summary['filed'], $summary['contents']]);
+        self::assertContains('à valider : renommer Coquillettes 500 g -> Coquillettes', $journal);
+        self::assertContains('à valider : réunir Coquillettes Panzani 1 kg -> Coquillettes', $journal);
         self::assertContains('contenance : PANZANI COQUIL. -> 1 kg', $journal);
 
         $this->entityManager->clear();
         $products = static::getContainer()->get(CourseProductRepository::class);
         $name = fn (?CourseProductGroup $group): ?string => $group !== null ? $this->encryption->decrypt($group->getEncryptedName()) : null;
+        // Rien n'a bouge du cote des noms tant que l'utilisateur n'a rien dit.
+        self::assertSame(['Coquillettes 500 g', 'Coquillettes Panzani 1 kg'], [$name($products->find($a->getId())->getGroup()), $name($products->find($b->getId())->getGroup())]);
+        $this->client->loginUser($this->entityManager->getRepository(User::class)->findOneBy(['username' => 'rangement']));
+        $page = $this->client->request('GET', '/courses/journal');
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Renommer le nom usuel « Coquillettes 500 g » en « Coquillettes »', $page->filter('#journal-attente')->closest('section')->text());
+        self::assertStringContainsString('Réunir le nom usuel « Coquillettes Panzani 1 kg » avec « Coquillettes 500 g »', $page->filter('#journal-attente')->closest('section')->text());
+        // Tout le lot est accepte d'un geste (rien de coche).
+        $form = $page->filter('#journal-attente')->closest('section')->filter('form')->first();
+        $this->client->request('POST', '/courses/journal/decide', ['_token' => $form->filter('input[name="_token"]')->attr('value'), 'batch' => $form->filter('input[name="batch"]')->attr('value'), 'action' => 'accept']);
+        self::assertResponseRedirects('/courses/journal');
+        $this->entityManager->clear();
         $pastaA = $products->find($a->getId());
         $pastaB = $products->find($b->getId());
         // Deux tailles, un seul nom usuel, compare au kilo; la contenance sûre est posee, et dite deduite.
@@ -503,9 +541,9 @@ final class CourseShopTest extends WebTestCase
         self::assertStringNotContainsString('prix@', $sent);
         self::assertGreaterThan(0, FakeProductAiClient::$asked[0]['webSearches']);
 
-        $saved = static::getContainer()->get(CourseDayPriceRepository::class)->findForUser($user);
+        $saved = static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB);
         self::assertCount(1, $saved);
-        self::assertSame([0.75, 'https://www.lidl.example/coquillettes', 'Lidl', CourseDayPrice::SOURCE_WEB], [$saved[0]->getPrice(), $saved[0]->getSourceUrl(), $saved[0]->getChain(), $saved[0]->getSource()]);
+        self::assertSame([0.75, 'https://www.lidl.example/coquillettes', $stores['Lidl Autreville'], CoursePriceObservation::SOURCE_WEB], [$saved[0]->getUnitPrice(), $saved[0]->getSourceUrl(), $saved[0]->getStore(), $saved[0]->getSource()]);
         self::assertSame(CourseAiUsage::PURPOSE_PRICES, static::getContainer()->get(CourseAiUsageRepository::class)->findOneBy(['user' => $user])->getPurpose());
 
         // Le prix du jour (0,75 € les 500 g, soit 1,50 € le kilo) passe devant le ticket de l'enseigne, avec sa source.
@@ -516,10 +554,506 @@ final class CourseShopTest extends WebTestCase
         self::assertSame(['Lidl', '1,50 € / kg', 'web', 'https://www.lidl.example/coquillettes'], [$row['chain']['name'], $row['text'], $row['source'], $row['url']]);
         // Une seconde recherche remplace le prix du jour au lieu d'en empiler un autre.
         $finder->refresh($user, $list, [$stores['Lidl Autreville']->getPublicId()]);
-        self::assertCount(1, static::getContainer()->get(CourseDayPriceRepository::class)->findForUser($user));
+        self::assertCount(1, static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB));
         $this->client->loginUser($user);
         $crawler = $this->client->request('GET', '/courses/card/g' . $pasta->getPublicId(), [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         self::assertStringContainsString('trouvé sur le web', $crawler->text());
+    }
+
+    public function testARenamedOrMergedNameKeepsItsListLinesAndAnArchivedListIsClosed(): void
+    {
+        [$user, $pasta, $eggs, $articles, $stores] = $this->catalogueFixture('suivi');
+        $dairy = $articles['eggs6']->getCategory();
+        self::assertNotNull($dairy);
+        $bioGroup = $this->group($user, 'Œufs bio');
+        $bio = $this->product($user, 'OEUFS BIO X6', $dairy, $bioGroup)->setUnitCount(6)->setEncryptedBrand($this->encryption->encrypt('Ferme Exemple'));
+        $list = (new CourseShoppingList())->setUser($user)->setName('Samedi');
+        $pastaLine = (new CourseShoppingListItem())->setGroup($pasta)->setDesiredQuantity(1)->setUnit('piece');
+        $bioLine = (new CourseShoppingListItem())->setGroup($bioGroup)->setDesiredQuantity(1)->setUnit('piece');
+        $list->addItem($pastaLine);
+        $list->addItem($bioLine);
+        $day = (new CoursePriceObservation())->setUser($user)->setGroup($pasta)->setStore($stores['Lidl Autreville'])->setSource(CoursePriceObservation::SOURCE_WEB)->setSourceLabel('Coquillettes 500 g')->setUnitPrice(0.75)->setUnit('piece')->setContent(500, 'g')->setSourceUrl('https://www.lidl.example/coquillettes')->setConfidence('high')->setObservedOn(new \DateTime('today'));
+        $stores['Lidl Autreville']->setUsual(true);
+        $this->entityManager->persist($list);
+        $this->entityManager->persist($day);
+        $this->entityManager->flush();
+        $listId = $list->getPublicId();
+
+        // Deux fiches du meme article reunies: la ligne de liste qui designait le nom usuel devenu vide suit la fiche gardee.
+        $articles['eggs6']->setEncryptedBrand(null);
+        static::getContainer()->get(CourseProductManager::class)->merge($user, $bio, $articles['eggs6']);
+        $this->entityManager->flush();
+        $this->entityManager->refresh($bioLine);
+        $this->entityManager->refresh($bioGroup);
+        self::assertSame($eggs->getPublicId(), $bioLine->getGroup()?->getPublicId());
+        self::assertTrue($bioGroup->isArchived());
+        self::assertTrue($bio->isArchived());
+        self::assertSame('Ferme Exemple', $this->encryption->decrypt((string) $articles['eggs6']->getEncryptedBrand()));
+
+        // Deux magasins reunis: le magasin garde reste « habituel », et le prix du jour releve dans l'autre le suit.
+        static::getContainer()->get(CourseStoreManager::class)->merge($user, $stores['Lidl Autreville'], $stores['Lidl Exempleville']);
+        $this->entityManager->flush();
+        $this->entityManager->refresh($day);
+        self::assertTrue($stores['Lidl Exempleville']->isUsual());
+        self::assertSame($stores['Lidl Exempleville']->getPublicId(), $day->getStore()?->getPublicId());
+
+        // Un nom usuel renomme: la ligne de la liste en cours et le prix du jour suivent le nouveau nom.
+        $this->client->loginUser($user);
+        $key = 'g' . $pasta->getPublicId();
+        $xhr = ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+        $token = $this->client->request('GET', '/courses/card/' . $key, [], [], $xhr)->filter('input[name="_token"]')->first()->attr('value');
+        $this->client->request('POST', '/courses/card/' . $key . '/settings', ['_token' => $token, 'name' => 'Pâtes coquillettes'], [], $xhr);
+        $answer = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertNotSame($key, $answer['key']);
+        $state = json_decode($this->client->request('GET', '/courses')->filter('#course-shop-config')->text(), true)['state'];
+        $lines = array_column($state['items'], null, 'name');
+        self::assertArrayHasKey('Pâtes coquillettes', $lines);
+        self::assertNotSame([], $lines['Pâtes coquillettes']['prices']);
+        self::assertArrayHasKey('Œufs', $lines);
+        self::assertNotSame([], $lines['Œufs']['prices']);
+        $saved = static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB);
+        self::assertSame(substr($answer['key'], 1), $saved[0]->getGroup()?->getPublicId());
+
+        // Une majuscule corrigee: meme fiche, meme adresse, et le nom s'ecrit comme demande.
+        $this->client->request('POST', '/courses/card/' . $answer['key'] . '/settings', ['_token' => $token, 'name' => 'Pâtes Coquillettes'], [], $xhr);
+        self::assertSame(['ok' => true, 'key' => $answer['key']], json_decode((string) $this->client->getResponse()->getContent(), true));
+        $this->client->request('GET', '/courses/card/' . $answer['key'], [], [], $xhr);
+        self::assertSelectorTextContains('h2', 'Pâtes Coquillettes');
+
+        // La liste s'archive depuis l'ecran des listes; archivee, elle n'accepte plus rien.
+        $crawler = $this->client->request('GET', '/courses/shopping-lists');
+        $form = $crawler->filter('form[action$="/shopping-lists/' . $listId . '/archive"]');
+        self::assertCount(1, $form);
+        $this->client->request('POST', '/courses/shopping-lists/' . $listId . '/archive', ['_token' => $form->filter('input[name="_token"]')->attr('value')]);
+        self::assertResponseRedirects('/courses/shopping-lists');
+        $shopToken = json_decode($this->client->request('GET', '/courses')->filter('#course-shop-config')->text(), true)['token'];
+        foreach ([['/courses/shop/add', ['list' => $listId, 'label' => 'Pain']], ['/courses/shop/lists/' . $listId, ['name' => 'Autre nom']]] as [$url, $body]) {
+            $this->client->request('POST', $url, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $shopToken], (string) json_encode($body));
+            self::assertResponseStatusCodeSame(422, $url);
+            self::assertStringContainsString('archivée', (string) (json_decode((string) $this->client->getResponse()->getContent(), true)['error'] ?? ''));
+        }
+    }
+
+    public function testWithoutASessionABackgroundRequestIsToldSoAndAStaleTokenIsRenewed(): void
+    {
+        [$user, $pasta] = $this->catalogueFixture('session');
+        $background = ['CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+        $body = (string) json_encode(['key' => 'g' . $pasta->getPublicId()]);
+
+        // Session expiree: le geste recoit 401 en JSON (et non la page de connexion a la place des donnees).
+        $this->client->request('POST', '/courses/shop/add', [], [], $background, $body);
+        self::assertResponseStatusCodeSame(401);
+        self::assertTrue(json_decode((string) $this->client->getResponse()->getContent(), true)['sessionExpired']);
+        $this->client->request('GET', '/courses/shop/token', [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseStatusCodeSame(401);
+        // Une page, elle, renvoie toujours vers la connexion.
+        $this->client->request('GET', '/courses');
+        self::assertResponseRedirects('/login');
+
+        // Session renouvelee: le jeton de la page n'a plus cours. Le serveur le dit, donne un jeton neuf, et le geste passe.
+        $this->client->loginUser($user);
+        $this->client->request('POST', '/courses/shop/add', [], [], $background + ['HTTP_X_CSRF_TOKEN' => 'jeton-perime'], $body);
+        self::assertResponseStatusCodeSame(403);
+        $answer = json_decode((string) $this->client->getResponse()->getContent(), true);
+        self::assertTrue($answer['stale']);
+        self::assertStringContainsString('rechargez', $answer['error']);
+        $this->client->request('GET', '/courses/shop/token', [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseIsSuccessful();
+        $token = json_decode((string) $this->client->getResponse()->getContent(), true)['token'];
+        $this->client->request('POST', '/courses/shop/add', [], [], $background + ['HTTP_X_CSRF_TOKEN' => $token], $body);
+        self::assertResponseIsSuccessful();
+        self::assertSame(1, json_decode((string) $this->client->getResponse()->getContent(), true)['count']);
+    }
+
+    public function testARememberedUserWhosePageIsStaleGetsANewTokenNotTheLoginPage(): void
+    {
+        [$user, $pasta] = $this->catalogueFixture('souvenir');
+        $user->setPassword(static::getContainer()->get(\Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface::class)->hashPassword($user, 'mot-de-passe-test'));
+        $this->entityManager->flush();
+        $crawler = $this->client->request('GET', '/login');
+        $this->client->submit($crawler->filter('input[name="_username"]')->closest('form')->form(['_username' => 'souvenir', '_password' => 'mot-de-passe-test']));
+        self::assertResponseRedirects();
+        $jar = $this->client->getCookieJar();
+        self::assertNotNull($jar->get('REMEMBERME'));
+        $session = $jar->get('MOCKSESSID');
+        self::assertNotNull($session);
+
+        // La page de la liste est ouverte, puis la session s'eteint: seul « rester connecte » demeure.
+        $jar->expire('MOCKSESSID');
+        $background = ['CONTENT_TYPE' => 'application/json', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'];
+        $body = (string) json_encode(['key' => 'g' . $pasta->getPublicId()]);
+        $this->client->request('POST', '/courses/shop/add', [], [], $background + ['HTTP_X_CSRF_TOKEN' => 'jeton-de-la-page-ouverte'], $body);
+        // Ni 401 ni page de connexion: l'utilisateur est reconnu, c'est le jeton qui n'a plus cours.
+        self::assertResponseStatusCodeSame(403);
+        self::assertTrue(json_decode((string) $this->client->getResponse()->getContent(), true)['stale']);
+        self::assertNotSame($session->getValue(), $jar->get('MOCKSESSID')?->getValue());
+        $this->client->request('GET', '/courses/shop/token', [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseIsSuccessful();
+        $token = json_decode((string) $this->client->getResponse()->getContent(), true)['token'];
+        $this->client->request('POST', '/courses/shop/add', [], [], $background + ['HTTP_X_CSRF_TOKEN' => $token], $body);
+        self::assertResponseIsSuccessful();
+        self::assertSame(1, json_decode((string) $this->client->getResponse()->getContent(), true)['count']);
+    }
+
+    public function testAlertsFlagRisesSmallerPacksAndCheaperShopsOnHabitualProductsOnly(): void
+    {
+        [$user] = $this->fixture('alertes');
+        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        self::assertNotNull($salty);
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $auchan = $this->store($user, 'Auchan Exempleville', 'Auchan', 'FR');
+        $coffee = $this->product($user, 'Café', $salty, null);
+        $chocolate = $this->product($user, 'Chocolat', $salty, null);
+        $milk = $this->product($user, 'Lait', $salty, null);
+        $rice = $this->product($user, 'Riz', $salty, null);
+        $bread = $this->product($user, 'Pain', $salty, null);
+        $sweets = $this->product($user, 'Haribo', $salty, null);
+        $day = static fn (int $ago): string => (new \DateTimeImmutable('today'))->modify('-' . $ago . ' days')->format('Y-m-d');
+        // Cafe: meme article chez Lidl, 2,00 € puis 2,30 € (+ 15 %). Chocolat: 200 g puis 180 g au meme prix.
+        // Riz: achete deux fois au meme prix. Pain: achete une seule fois, donc pas un habituel.
+        $this->receipt($user, $lidl, $day(80), [['CAFE MOULU 250G', $coffee, 2.00], ['CHOCOLAT NOIR 200G', $chocolate, 1.50], ['RIZ 1KG', $rice, 1.80]]);
+        $this->receipt($user, $lidl, $day(10), [['CAFE MOULU 250G', $coffee, 2.30], ['CHOCOLAT NOIR 180G', $chocolate, 1.50], ['RIZ 1KG', $rice, 1.80], ['PAIN', $bread, 9.00]]);
+        // Lait: 1,00 € chez Lidl, puis achete 1,20 € chez Auchan: le meme article est moins cher chez Lidl.
+        // Haribo: deux paquets differents sous le meme produit, sans contenance lisible: ils ne se comparent pas.
+        $this->receipt($user, $lidl, $day(20), [['LAIT UHT 1L', $milk, 1.00], ['HARIBO', $sweets, 1.60]]);
+        $this->receipt($user, $auchan, $day(5), [['LAIT UHT 1L', $milk, 1.20], ['HARIBO MAXI', $sweets, 5.99]]);
+        $this->entityManager->flush();
+
+        $alerts = static::getContainer()->get(\App\Service\Course\CoursePriceAlerts::class)->forUser($user);
+        $seen = [];
+        foreach ($alerts as $alert) {
+            $seen[$alert['name']][$alert['kind']] = $alert;
+        }
+        ksort($seen);
+        self::assertSame(['Café', 'Chocolat', 'Lait'], array_keys($seen));
+        self::assertSame(['rise'], array_keys($seen['Café']));
+        self::assertSame(15.0, $seen['Café']['rise']['percent']);
+        self::assertSame('Café : + 15 %', $seen['Café']['rise']['title']);
+        self::assertStringContainsString('2,00 € → 2,30 € chez Lidl Exempleville', $seen['Café']['rise']['detail']);
+        // Le paquet reduit se dit, et la hausse au kilo qui va avec aussi (7,50 € puis 8,33 € le kilo).
+        self::assertSame('Chocolat : le paquet est passé de 200 g à 180 g', $seen['Chocolat']['shrink']['title']);
+        self::assertStringStartsWith('Au même prix, 1,50 €', $seen['Chocolat']['shrink']['detail']);
+        self::assertSame(11.1, $seen['Chocolat']['rise']['percent']);
+        // Moins cher ailleurs: 1,00 € le litre chez Lidl contre 1,20 € la ou il vient d'etre achete. Avoir change de
+        // magasin n'est pas une hausse: une seule alerte.
+        self::assertSame(['elsewhere'], array_keys($seen['Lait']));
+        self::assertStringContainsString('1,00 € / l (ticket du', $seen['Lait']['elsewhere']['detail']);
+        self::assertSame(16.7, $seen['Lait']['elsewhere']['percent']);
+        self::assertSame('Lait : 17 % de moins chez Lidl Exempleville', $seen['Lait']['elsewhere']['title']);
+        // Les plus forts ecarts d'abord.
+        self::assertSame(['Lait', 'Café'], [$alerts[0]['name'], $alerts[1]['name']]);
+
+        // L'encart est sur « Mes courses » (trois alertes au plus) et sur « Depenses » (toutes).
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses');
+        self::assertResponseIsSuccessful();
+        self::assertSame(3, $crawler->filter('#alertes li')->count());
+        self::assertStringContainsString('Les 4 alertes', $crawler->filter('#alertes')->text());
+        $crawler = $this->client->request('GET', '/courses/analytics');
+        self::assertResponseIsSuccessful();
+        self::assertSame(4, $crawler->filter('#alertes li')->count());
+        self::assertStringContainsString('Lait : 17 % de moins chez Lidl Exempleville', $crawler->filter('#alertes')->text());
+    }
+
+    public function testAPriceReadFarFromTheLastKnownPriceIsFlaggedAtReview(): void
+    {
+        [$user] = $this->fixture('prixlu');
+        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        self::assertNotNull($salty);
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $ham = $this->product($user, 'Jambon', $salty, null);
+        $cheese = $this->product($user, 'Comté', $salty, null);
+        $old = $this->product($user, 'Moutarde', $salty, null);
+        $day = static fn (int $ago): string => (new \DateTimeImmutable('today'))->modify('-' . $ago . ' days')->format('Y-m-d');
+        $receipt = $this->receipt($user, $lidl, $day(20), [['JAMBON SUP', $ham, 1.42]]);
+        // Un prix plus vieux que le delai des reglages ne sert pas de repere.
+        $this->receipt($user, $lidl, $day(400), [['MOUTARDE', $old, 1.00]]);
+        $this->entityManager->flush();
+
+        $check = static::getContainer()->get(\App\Service\Course\CourseReceiptPriceCheck::class);
+        // « 3 x 1,41 » lu comme un prix a l'unite: pres de trois fois le dernier prix connu.
+        $high = $check->check($user, $ham, 4.23, 'piece', 'JAMBON SUP');
+        self::assertSame([true, true, 'high', 2.98, '1.42', $day(20), 'Lidl Exempleville', 'ticket'], [$high['known'], $high['alert'], $high['kind'], $high['ratio'], $high['last'], $high['lastDate'], $high['lastStore'], $high['lastSource']]);
+        self::assertSame([true, 'low'], [$check->check($user, $ham, 0.60, 'piece')['alert'], $check->check($user, $ham, 0.60, 'piece')['kind']]);
+        // Une hausse ordinaire n'est pas signalee; un produit sans prix connu, ou vendu dans une autre unite, non plus.
+        self::assertSame([true, false], [$check->check($user, $ham, 1.99, 'piece')['known'], $check->check($user, $ham, 1.99, 'piece')['alert']]);
+        self::assertSame(['known' => false, 'alert' => false], $check->check($user, $cheese, 25.0, 'kg'));
+        self::assertSame(['known' => false, 'alert' => false], $check->check($user, $ham, 14.2, 'kg'));
+        self::assertSame(['known' => false, 'alert' => false], $check->check($user, $old, 5.0, 'piece'));
+
+        // Les deux routes de l'ecran de relecture: elles n'ecrivent rien, et ne repondent que pour ses propres tickets.
+        $this->client->loginUser($user);
+        $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/price-check', ['product' => $ham->getPublicId(), 'unitPrice' => '4,23', 'unit' => 'piece']);
+        self::assertResponseIsSuccessful();
+        // Un ticket confirme est deja dans le releve des prix: il ne se compare pas a lui-meme.
+        self::assertSame(['known' => false, 'alert' => false], json_decode((string) $this->client->getResponse()->getContent(), true));
+        $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/image/1');
+        self::assertResponseStatusCodeSame(404);
+        $this->client->request('GET', '/courses/receipts/01ARZ3NDEKTSV4RRFFQ69G5FAV/price-check');
+        self::assertResponseStatusCodeSame(404);
+        // La correction d'un ticket s'affiche avec ou sans image.
+        $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/edit');
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testAnOldPriceDoesNotWinAWebPromotionIsShortAndGapsCompareTheSameArticle(): void
+    {
+        [$user] = $this->fixture('prixjustes');
+        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        self::assertNotNull($salty);
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $auchan = $this->store($user, 'Auchan Exempleville', 'Auchan', 'FR');
+        $norma = $this->store($user, 'Norma Exempelstadt', 'Norma', 'DE');
+        $flour = $this->group($user, 'Farine')->setCompare('kg');
+        $cheap = $this->product($user, 'FARINE T45 1KG', $salty, $flour);
+        $dear = $this->product($user, 'FARINE FLUIDE 1KG', $salty, $flour);
+        $sweets = $this->product($user, 'Bonbons', $salty, null);
+        $bread = $this->product($user, 'Pain', $salty, null);
+        $milk = $this->product($user, 'Lait', $salty, null);
+        $socks = $this->product($user, 'Chaussettes', $salty, null);
+        $day = static fn (int $ago): string => (new \DateTimeImmutable('today'))->modify('-' . $ago . ' days')->format('Y-m-d');
+        // Farine: 0,50 € chez Lidl il y a plus d'un an, 0,80 € chez Auchan la semaine derniere.
+        $this->receipt($user, $lidl, $day(400), [['FARINE T45 1KG', $cheap, 0.50]]);
+        $this->receipt($user, $auchan, $day(5), [['FARINE FLUIDE 1KG', $dear, 0.80]]);
+        // Bonbons: deux paquets differents ranges sous le meme produit. Pain: deux enseignes, aucune contenance. Lait: meme article.
+        $this->receipt($user, $lidl, $day(60), [['HARIBO 100G', $sweets, 1.00], ['PAIN', $bread, 1.00], ['LAIT', $milk, 1.00]]);
+        $this->receipt($user, $auchan, $day(30), [['PAIN', $bread, 1.50]]);
+        $this->receipt($user, $lidl, $day(10), [['HARIBO 1KG', $sweets, 6.00], ['LAIT', $milk, 1.10], ['SOCKEN', $socks, 3.99], ['SOCKEN', $socks, 4.99]]);
+        $list = (new CourseShoppingList())->setUser($user)->setName('Samedi');
+        $list->addItem((new CourseShoppingListItem())->setGroup($flour)->setDesiredQuantity(1)->setUnit('piece'));
+        $this->entityManager->persist($list);
+        $this->entityManager->flush();
+
+        // Le prix ancien reste lisible et signale, mais ce n'est pas lui « le moins cher ».
+        $catalog = static::getContainer()->get(CourseCatalog::class);
+        $entry = $catalog->entry($user, 'g' . $flour->getPublicId());
+        self::assertNotNull($entry);
+        $rows = [];
+        foreach ($catalog->chainPrices($user, $entry) as $row) {
+            $rows[] = [$row['chain']['name'], $row['text'], $row['old']];
+        }
+        self::assertSame([['Auchan', '0,80 € / kg', false], ['Lidl', '0,50 € / kg', true]], $rows);
+        self::assertSame(CourseChains::fold('Auchan'), $entry['best']);
+        $plan = static::getContainer()->get(\App\Service\Course\CourseShoppingListOptimizer::class)->plan($user, $list);
+        self::assertSame((int) $auchan->getId(), $plan['items'][0]['best']);
+        self::assertSame([[(int) $auchan->getId()]], array_map(static fn (array $route): array => array_column($route['stores'], 'storeId'), $plan['routes']));
+        // Le prix ancien ne chiffre rien: Lidl n'a pas de total, et son prix reste lisible « a verifier ».
+        self::assertSame([(int) $auchan->getId() => 0.8], array_column($plan['single'], 'total', 'storeId'));
+        self::assertSame([(int) $lidl->getId()], array_keys($plan['items'][0]['olds']));
+        self::assertSame([], $plan['stale']);
+
+        // Une promotion vue sur le web il y a dix jours n'a plus cours: Norma reste sans prix.
+        $promo = (new CoursePriceObservation())->setUser($user)->setGroup($flour)->setStore($norma)->setSource(CoursePriceObservation::SOURCE_WEB)->setSourceLabel('Mehl 1 kg')->setUnitPrice(0.39)->setUnit('piece')->setContent(1, 'kg')->setConfidence('high')->setDiscounted(true)->setObservedOn(new \DateTime($day(10)));
+        $this->entityManager->persist($promo);
+        $this->entityManager->flush();
+        $catalog->reset();
+        self::assertArrayNotHasKey((int) $norma->getId(), $catalog->entry($user, 'g' . $flour->getPublicId())['byStore']);
+        // Vue avant-hier, elle vaut une semaine a compter de son releve, et elle est alors la moins chere.
+        $promo->setObservedOn(new \DateTime($day(2)));
+        $this->entityManager->flush();
+        $catalog->reset();
+        $entry = $catalog->entry($user, 'g' . $flour->getPublicId());
+        self::assertSame(CourseChains::fold('Norma'), $entry['best']);
+        self::assertSame((new \DateTimeImmutable($day(2)))->modify('+' . CourseCatalog::WEB_PROMO_DAYS . ' days')->format('Y-m-d'), $entry['byStore'][(int) $norma->getId()]['until']->format('Y-m-d'));
+        // Le meme prix du jour, hors promotion, reste retenu comme un prix normal.
+        $promo->setDiscounted(false)->setObservedOn(new \DateTime($day(10)));
+        $this->entityManager->flush();
+        $catalog->reset();
+        self::assertNull($catalog->entry($user, 'g' . $flour->getPublicId())['byStore'][(int) $norma->getId()]['until']);
+
+        // Ecarts de prix: les bonbons se comparent au kilo (10 € puis 6 €), pas a la piece (1 € puis 6 €);
+        // le lait, meme enseigne et meme libelle, tel que vendu; le pain (deux enseignes, pas de contenance) n'a pas d'ecart,
+        // ni les chaussettes (deux lignes du meme ticket).
+        $changes = [];
+        foreach (static::getContainer()->get(\App\Service\Course\CourseProductPriceAnalyticsService::class)->priceChanges($user) as $change) {
+            $changes[$change['name']] = [$change['basis'], $change['unit'], $change['first'], $change['last'], $change['percent']];
+        }
+        ksort($changes);
+        self::assertSame(['Bonbons' => ['reference', 'kg', 10.0, 6.0, -40.0], 'Lait' => ['article', 'piece', 1.0, 1.1, 10.0]], $changes);
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses/analytics');
+        self::assertResponseIsSuccessful();
+        $text = $crawler->filter('main')->text();
+        self::assertStringContainsString('Bonbons', $text);
+        self::assertStringNotContainsString('500,0 %', $text);
+    }
+
+    public function testGesturesMadeWithoutNetworkAreReplayedOnceTheLatestWinsAndAislesAreLearned(): void
+    {
+        [$user, $pasta, $eggs, , $stores] = $this->catalogueFixture('horsligne');
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses');
+        $config = json_decode($crawler->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([], $config['aisles']);
+        $token = $config['token'];
+        $post = function (string $url, array $body) use ($token): array {
+            $this->client->request('POST', $url, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $token], (string) json_encode($body));
+
+            return json_decode((string) $this->client->getResponse()->getContent(), true) ?? [];
+        };
+        $lidl = $stores['Lidl Exempleville']->getPublicId();
+        $at = static fn (int $seconds): string => gmdate('Y-m-d\TH:i:s', time() + $seconds) . '.000Z';
+
+        $state = $post('/courses/shop/add', ['key' => 'g' . $pasta->getPublicId()]);
+        $listId = $state['list']['id'];
+        $sync = '/courses/shop/lists/' . $listId . '/sync';
+        self::assertSame(1, $state['version']);
+        $pastaLine = $state['items'][0]['id'];
+        $salty = $state['items'][0]['familyId'];
+        self::assertNotNull($salty);
+
+        // Un lot de gestes faits sans reseau: un ajout (identifiant provisoire), sa coche en magasin, une quantite,
+        // une ligne inconnue et un geste incompris.
+        $batch = ['base' => $state['version'], 'gestures' => [
+            ['id' => 'g-1', 'at' => $at(-50), 'op' => 'add', 'tempId' => 'tmp-1', 'key' => 'g' . $eggs->getPublicId(), 'quantity' => 2],
+            ['id' => 'g-2', 'at' => $at(-40), 'op' => 'check', 'item' => 'tmp-1', 'store' => $lidl],
+            ['id' => 'g-3', 'at' => $at(-30), 'op' => 'qty', 'item' => $pastaLine, 'quantity' => 3],
+            ['id' => 'g-4', 'at' => $at(-20), 'op' => 'check', 'item' => '01INCONNU00000000000000000'],
+            ['id' => 'g-5', 'at' => $at(-10), 'op' => 'danse'],
+        ]];
+        $result = $post($sync, $batch);
+        self::assertResponseIsSuccessful();
+        self::assertSame(['g-1', 'g-2', 'g-3'], $result['applied']);
+        self::assertSame([['g-4', 'missing'], ['g-5', 'invalid']], array_map(static fn (array $row): array => [$row['id'], $row['reason']], $result['rejected']));
+        $eggLine = $result['idMap']['tmp-1'];
+        $byId = array_column($result['state']['items'], null, 'id');
+        self::assertTrue($byId[$eggLine]['checked']);
+        self::assertEquals(2, $byId[$eggLine]['qty']);
+        self::assertEquals(3, $byId[$pastaLine]['qty']);
+        $dairy = $byId[$eggLine]['familyId'];
+        self::assertGreaterThan($state['version'], $result['state']['version']);
+
+        // Le meme lot renvoye apres une coupure: rien n'est refait, l'identifiant provisoire mene a la meme ligne.
+        $again = $post($sync, $batch);
+        self::assertSame(['g-1', 'g-2', 'g-3'], $again['applied']);
+        self::assertSame($eggLine, $again['idMap']['tmp-1']);
+        self::assertCount(2, $again['state']['items']);
+        self::assertEquals(2, array_column($again['state']['items'], null, 'id')[$eggLine]['qty']);
+        self::assertSame($result['state']['version'], $again['state']['version']);
+
+        // La quantite change en ligne depuis un autre appareil. Un geste plus ancien, envoye apres, est refuse; une
+        // coche de la meme heure, que rien n'a contredite, passe.
+        $post('/courses/shop/lists/' . $listId . '/items/' . $pastaLine, ['quantity' => 5]);
+        $late = $post($sync, ['gestures' => [
+            ['id' => 'g-6', 'at' => $at(-3600), 'op' => 'qty', 'item' => $pastaLine, 'quantity' => 9],
+            ['id' => 'g-7', 'at' => $at(-3600), 'op' => 'check', 'item' => $pastaLine, 'store' => $lidl],
+        ]]);
+        self::assertSame(['g-7'], $late['applied']);
+        self::assertSame([['g-6', 'conflict']], array_map(static fn (array $row): array => [$row['id'], $row['reason']], $late['rejected']));
+        $byId = array_column($late['state']['items'], null, 'id');
+        self::assertEquals(5, $byId[$pastaLine]['qty']);
+        self::assertTrue($byId[$pastaLine]['checked']);
+
+        // Une ligne retiree ailleurs, puis decochee sans reseau: le geste est ignore, et l'ecran saura pourquoi.
+        $post('/courses/shop/lists/' . $listId . '/items/' . $eggLine, ['remove' => true]);
+        $gone = $post($sync, ['gestures' => [['id' => 'g-8', 'at' => $at(0), 'op' => 'uncheck', 'item' => $eggLine]]]);
+        self::assertSame([], $gone['applied']);
+        self::assertSame('missing', $gone['rejected'][0]['reason']);
+        self::assertStringContainsString('retiré', $gone['rejected'][0]['message']);
+
+        // Rayons: un seul passage chez Lidl (œufs puis coquillettes) n'apprend encore rien.
+        self::assertSame([], $gone['state']['aisles']);
+        // Second passage, sur une nouvelle liste, dans le meme ordre: l'ordre du magasin est appris.
+        $post('/courses/shop/lists/' . $listId, ['completed' => true]);
+        $second = $post('/courses/shop/add', ['key' => 'g' . $eggs->getPublicId()]);
+        self::assertNotSame($listId, $second['list']['id']);
+        $second = $post('/courses/shop/add', ['list' => $second['list']['id'], 'key' => 'g' . $pasta->getPublicId()]);
+        $lines = array_column($second['items'], 'id', 'familyId');
+        $items = '/courses/shop/lists/' . $second['list']['id'] . '/items/';
+        $state = $post($items . $lines[$dairy], ['checked' => true, 'store' => $lidl, 'at' => $at(0)]);
+        // Une seule famille a deux passages: elle seule est rangee.
+        self::assertSame([$lidl => [$dairy]], $state['aisles']);
+        $state = $post($items . $lines[$salty], ['checked' => true, 'store' => $lidl, 'at' => $at(0)]);
+        self::assertSame([$lidl => [$dairy, $salty]], $state['aisles']);
+        // Decocher puis recocher pendant le meme passage ne compte pas deux fois.
+        $post($items . $lines[$salty], ['checked' => false]);
+        $state = $post($items . $lines[$salty], ['checked' => true, 'store' => $lidl]);
+        self::assertSame([$lidl => [$dairy, $salty]], $state['aisles']);
+        self::assertSame(2, static::getContainer()->get(\App\Repository\CourseStoreAisleRepository::class)->findOneBy(['store' => $stores['Lidl Exempleville']->getId(), 'passes' => 2]) !== null ? 2 : 0);
+        // Une coche faite ailleurs qu'en magasin (sans « store ») n'apprend rien; un magasin d'un autre compte non plus.
+        self::assertCount(2, static::getContainer()->get(\App\Repository\CourseStoreAisleRepository::class)->findAll());
+    }
+
+    public function testAShelfPriceCountsLikeATicketPriceAndAPromotionBecomesAnOffer(): void
+    {
+        [$user, $pasta, , $articles, $stores] = $this->catalogueFixture('rayon');
+        [$other] = $this->fixture('rayon-autre');
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses');
+        $token = json_decode($crawler->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR)['token'];
+        $post = function (string $url, array $body, ?string $with = null) use ($token): array {
+            $this->client->request('POST', $url, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $with ?? $token], (string) json_encode($body));
+
+            return [$this->client->getResponse()->getStatusCode(), json_decode((string) $this->client->getResponse()->getContent(), true) ?? []];
+        };
+        $book = static::getContainer()->get(\App\Service\Course\CoursePriceBook::class);
+        $latest = function (CourseProduct $product, CourseStore $store) use ($book, $user): ?array {
+            $book->reset();
+            $this->entityManager->clear();
+            $fresh = $this->entityManager->getRepository(User::class)->find($user->getId());
+
+            return $book->latest($fresh)['products'][(int) $product->getId()][(int) $store->getId()] ?? null;
+        };
+        $lidl = $stores['Lidl Exempleville'];
+        $auchan = $stores['Auchan Exempleville'];
+        $url = '/courses/products/' . $articles['lidl']->getPublicId() . '/shelf-price';
+        $bank = (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM bank_transaction');
+
+        // Sans jeton, sans magasin, sans prix: rien n'est ecrit.
+        self::assertSame(403, $post($url, ['store' => $auchan->getPublicId(), 'price' => '0,75'], 'jeton-faux')[0]);
+        self::assertSame(422, $post($url, ['price' => '0,75'])[0]);
+        self::assertSame(422, $post($url, ['store' => $auchan->getPublicId(), 'price' => 'cher'])[0]);
+        self::assertNull($latest($articles['lidl'], $auchan));
+
+        // Vu chez Auchan, ou cet article n'a jamais ete achete: il y a maintenant un prix, date d'aujourd'hui.
+        [$status, $done] = $post($url, ['store' => $auchan->getPublicId(), 'price' => '0,75', 'unit' => 'piece']);
+        self::assertSame([200, true, 'shelf'], [$status, $done['ok'], $done['kind']]);
+        $price = $latest($articles['lidl'], $auchan);
+        self::assertSame(['shelf', 0.75, date('Y-m-d')], [$price['source'], $price['unitPrice'], $price['date']->format('Y-m-d')]);
+        // Ramene au kilo comme un prix de ticket (paquet de 500 g).
+        self::assertSame(1.5, $price['referencePrice']);
+        // Une seconde saisie le meme jour corrige la premiere.
+        $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.8]);
+        self::assertSame(0.8, $latest($articles['lidl'], $auchan)['unitPrice']);
+        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne("SELECT COUNT(*) FROM course_price_observation WHERE source = 'shelf'"));
+
+        // Chez Lidl, plus recent que le ticket d'octobre: il passe devant. Ce n'est pas un achat.
+        $post($url, ['store' => $lidl->getPublicId(), 'price' => 0.99]);
+        self::assertSame(['shelf', 0.99], [$latest($articles['lidl'], $lidl)['source'], $latest($articles['lidl'], $lidl)['unitPrice']]);
+        $fresh = $this->entityManager->getRepository(User::class)->find($user->getId());
+        self::assertCount(5, $book->points($fresh));
+        // Un ticket du meme jour dans le meme magasin passe devant le prix vu en rayon.
+        $this->receipt($fresh, $this->entityManager->getRepository(CourseStore::class)->find($lidl->getId()), date('Y-m-d'), [['COQUILLETTES 500G', $this->entityManager->getRepository(CourseProduct::class)->find($articles['lidl']->getId()), 0.95]]);
+        $this->entityManager->flush();
+        self::assertSame(['ticket', 0.95], [$latest($articles['lidl'], $lidl)['source'], $latest($articles['lidl'], $lidl)['unitPrice']]);
+
+        // Promotion: rangee avec les offres, jusqu'a la date donnee; une date passee est refusee.
+        self::assertSame(422, $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.5, 'promo' => true, 'until' => '2020-01-01'])[0]);
+        $until = date('Y-m-d', strtotime('+3 days'));
+        [$status, $promo] = $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.5, 'promo' => true, 'until' => $until]);
+        self::assertSame([200, 'offer', $until], [$status, $promo['kind'], $promo['until']]);
+        $offer = $latest($articles['lidl'], $auchan);
+        self::assertSame(['offer', 0.5, $until], [$offer['source'], $offer['unitPrice'], $offer['until']->format('Y-m-d')]);
+        // Sans date: sept jours.
+        [, $week] = $post('/courses/products/' . $articles['panzani']->getPublicId() . '/shelf-price', ['store' => $lidl->getPublicId(), 'price' => 1.5, 'promo' => true]);
+        self::assertSame(date('Y-m-d', strtotime('+7 days')), $week['until']);
+
+        // La fiche montre la saisie et permet de la retirer; celle d'un autre compte n'existe pas.
+        $this->client->request('GET', '/courses/card/g' . $pasta->getPublicId(), [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseIsSuccessful();
+        self::assertStringContainsString('Prix vus en rayon', (string) $this->client->getResponse()->getContent());
+        self::assertStringContainsString('J\'ai vu son prix en rayon', (string) $this->client->getResponse()->getContent());
+        $ids = $this->entityManager->getConnection()->fetchFirstColumn("SELECT id FROM course_price_observation WHERE source = 'shelf' ORDER BY id");
+        self::assertCount(2, $ids);
+        self::assertSame(200, $post('/courses/shelf-prices/' . $ids[0] . '/remove', [])[0]);
+        self::assertSame(404, $post('/courses/shelf-prices/' . $ids[0] . '/remove', [])[0]);
+        $this->client->loginUser($this->entityManager->getRepository(User::class)->find($other->getId()));
+        $this->client->request('GET', '/courses/shop/token', [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $otherToken = (string) json_decode((string) $this->client->getResponse()->getContent(), true)['token'];
+        self::assertSame(404, $post('/courses/shelf-prices/' . $ids[1] . '/remove', [], $otherToken)[0]);
+        self::assertSame(404, $post($url, ['store' => $auchan->getPublicId(), 'price' => 1], $otherToken)[0]);
+        // Rien dans la Banque.
+        self::assertSame($bank, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM bank_transaction'));
     }
 
     /**
@@ -568,6 +1102,9 @@ final class CourseShopTest extends WebTestCase
         }
         $this->entityManager->flush();
         static::getContainer()->get(CourseCategorySeeder::class)->ensureForUser($user);
+        // Le compte a un palier de budget Claude paye: sans lui, aucune demande a Claude ne part.
+        static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($user)->setAiPlanChosen(15)->setAiPlanPaid(15);
+        $this->entityManager->flush();
 
         return [$user, $account];
     }

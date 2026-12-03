@@ -1,0 +1,9 @@
+{# Ce qui attend l'utilisateur, sans prendre la place des courses (bandeau « A voir » de l'ecran de liste). #}
+{% if attention.receipts > 0 or attention.missing > 0 or attention.suggestions > 0 %}
+    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600">
+        <span class="font-semibold text-slate-700"><i class="fa-regular fa-bell"></i> À voir</span>
+        {% if attention.receipts > 0 %}<a href="{{ path('app_courses_receipts') }}" class="font-medium text-teal-700 hover:underline">{{ attention.receipts }} ticket{{ attention.receipts > 1 ? 's' : '' }} à relire</a>{% endif %}
+        {% if attention.missing > 0 %}<a href="{{ path('app_courses_complete') }}" class="font-medium text-teal-700 hover:underline">{{ attention.missing }} article{{ attention.missing > 1 ? 's' : '' }} à compléter pour comparer leur prix</a>{% endif %}
+        {% if attention.suggestions > 0 %}<a href="{{ path('app_courses_product_suggestions') }}" class="font-medium text-teal-700 hover:underline">{{ attention.suggestions }} rapprochement{{ attention.suggestions > 1 ? 's' : '' }} proposé{{ attention.suggestions > 1 ? 's' : '' }}</a>{% endif %}
+    </div>
+{% endif %}

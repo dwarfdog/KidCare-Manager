@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { sessionExpired, showSessionExpired } from '../lib/session';
 
 // Fenetre de la fiche d'un produit (App\Controller\CourseCardController). Elle est posee une fois par
 // page (templates/courses/_card_modal.html.twig) et s'ouvre depuis n'importe quel lien portant
@@ -45,6 +46,7 @@ export default class extends Controller {
     async load() {
         try {
             const response = await fetch(this.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+            if (sessionExpired(response)) showSessionExpired(false);
             if (!response.ok) throw new Error(String(response.status));
             this.bodyTarget.innerHTML = await response.text();
         } catch (error) {
@@ -80,6 +82,7 @@ export default class extends Controller {
         try {
             const response = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             const data = await response.json().catch(() => ({}));
+            if (sessionExpired(response)) showSessionExpired();
             if (!response.ok) {
                 if (message) {
                     message.textContent = data.error || 'Cet enregistrement a échoué.';
@@ -119,6 +122,7 @@ export default class extends Controller {
                 headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': button.dataset.token, 'X-Requested-With': 'XMLHttpRequest' },
                 body: JSON.stringify({ key: button.dataset.key, article: button.dataset.article || '', quantity: 1, unit: button.dataset.unit || 'piece' }),
             });
+            if (sessionExpired(response)) showSessionExpired();
             if (!response.ok) throw new Error(String(response.status));
             this.changed = true;
             button.innerHTML = '<i class="fa-solid fa-check"></i> Ajouté à ma liste';

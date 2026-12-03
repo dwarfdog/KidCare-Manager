@@ -24,22 +24,10 @@ use Doctrine\ORM\EntityManagerInterface;
  * passe ensuite, comme toute lecture, par l'ecran de relecture.
  *
  * Chaque appel est compte (App\Entity\CourseAiUsage): nombre, jetons, cout estime. Les lectures
- * automatiques s'arretent au plafond mensuel regle par l'utilisateur.
+ * automatiques s'arretent quand le budget Claude du compte est ferme ou epuise (CourseAiBudget).
  */
 final class CourseAiReader
 {
-    /**
-     * Tarifs publics en dollars par million de jetons (entree, sortie), releves le 03/11/2026. Ils ne
-     * servent qu'a l'estimation affichee: la facture d'Anthropic fait foi.
-     */
-    private const PRICES = [
-        'claude-opus-5-5' => [4.00, 20.00],
-        'claude-sonnet-5-5' => [2.00, 10.00],
-        'claude-haiku-5-5' => [0.10, 0.50],
-        'claude-opus-4-8' => [5.00, 25.00],
-        'claude-sonnet-5' => [2.00, 10.00],
-    ];
-
     private const SYSTEM = <<<'TEXT'
         You read a shop receipt from France or Germany and return what it says as structured data. The result pre-fills a review screen in a household budgeting application: a person compares each line with the paper receipt, corrects it if needed, then the amounts go into their accounts. Accuracy on amounts matters more than anything else, because a wrong digit becomes a wrong expense.
 
@@ -73,6 +61,7 @@ final class CourseAiReader
         private readonly CourseSettingsRepository $settings,
         private readonly CourseAiUsageRepository $usages,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseAiBudget $budget,
     ) {
     }
 
@@ -81,7 +70,7 @@ final class CourseAiReader
         return $this->client->isConfigured();
     }
 
-    /** Vrai quand un ticket peut etre relu sans le demander: cle posee, reglage actif, plafond du mois non atteint. */
+    /** Vrai quand un ticket peut etre relu sans le demander: cle posee, reglage actif, budget du compte ouvert. */
     public function canReadAutomatically(User $user): bool
     {
         if (!$this->isConfigured()) {
@@ -89,20 +78,19 @@ final class CourseAiReader
         }
         $settings = $this->settings->forUser($user);
 
-        return $settings->isAiAutoEnabled() && $this->usages->monthSummary($user, new \DateTimeImmutable())['auto'] < $settings->getAiMonthlyCap();
+        return $settings->isAiAutoEnabled() && $this->budget->isOpen($user);
     }
 
     /**
      * Compteur du mois pour l'ecran des reglages.
      *
-     * @return array{calls:int, auto:int, inputTokens:int, outputTokens:int, cost:float, cap:int, model:string, autoEnabled:bool, configured:bool}
+     * @return array{calls:int, auto:int, inputTokens:int, outputTokens:int, cost:float, model:string, autoEnabled:bool, configured:bool}
      */
     public function monthSummary(User $user): array
     {
         $settings = $this->settings->forUser($user);
 
         return $this->usages->monthSummary($user, new \DateTimeImmutable()) + [
-            'cap' => $settings->getAiMonthlyCap(),
             'model' => $settings->getAiModel(),
             'autoEnabled' => $settings->isAiAutoEnabled(),
             'configured' => $this->isConfigured(),
@@ -110,7 +98,8 @@ final class CourseAiReader
     }
 
     /**
-     * Demande a Claude de lire le ticket. L'appel est compte, qu'il reussisse ou non.
+     * Demande a Claude de lire le ticket. Le cout maximal de la lecture est d'abord reserve sur le budget du
+     * compte (CourseAiBudget): sans budget, rien ne part. L'appel est compte, qu'il reussisse ou non.
      *
      * @param string      $rawText  texte lu localement (lecture optique ou texte du PDF)
      * @param string|null $filePath fichier du ticket, quand il existe encore, pour en tirer l'image masquee
@@ -122,13 +111,6 @@ final class CourseAiReader
     {
         $settings = $this->settings->forUser($user);
         $model = $settings->getAiModel();
-        $usage = (new CourseAiUsage())
-            ->setUser($user)
-            ->setReceipt($receipt !== null && $receipt->getId() !== null ? $receipt : null)
-            ->setModel($model)
-            ->setTrigger($trigger)
-            ->setStatus(CourseAiUsage::STATUS_ERROR);
-        $this->entityManager->persist($usage);
         $this->lastUsage = null;
 
         $images = [];
@@ -151,27 +133,39 @@ final class CourseAiReader
             . ($focus !== null ? $focus . "\n\n" : '')
             . "Text read from the receipt by the OCR engine (personal lines removed):\n<ocr_text>\n" . ($cleanText !== '' ? $cleanText : '(nothing was read)') . "\n</ocr_text>";
 
-        $response = $this->client->send($model, self::SYSTEM, $instruction, $images, self::schema());
-        $usage
-            ->setModel($response['model'] !== '' ? $response['model'] : $model)
-            ->setInputTokens($response['inputTokens'])
-            ->setOutputTokens($response['outputTokens'])
-            ->setEstimatedCost($this->cost($usage->getModel(), $response['inputTokens'], $response['outputTokens']));
+        $estimate = CourseAiPricing::ceiling(
+            $model,
+            CourseAiPricing::tokens(self::SYSTEM . json_encode(self::schema()) . $instruction) + count($images) * CourseAiPricing::IMAGE_TOKENS,
+            AnthropicReceiptClient::MAX_TOKENS
+        );
+        $usage = $this->budget->reserve($user, $model, CourseAiUsage::PURPOSE_READING, $trigger, $estimate, 0, $receipt !== null && $receipt->getId() !== null ? $receipt : null);
+        try {
+            $response = $this->client->send($model, self::SYSTEM, $instruction, $images, self::schema());
+            $usage
+                ->setModel($response['model'] !== '' ? $response['model'] : $model)
+                ->setInputTokens($response['inputTokens'])
+                ->setOutputTokens($response['outputTokens'])
+                ->setStatus(CourseAiUsage::STATUS_ERROR)
+                ->setEstimatedCost(CourseAiPricing::cost(['model' => $usage->getModel(), 'inputTokens' => $response['inputTokens'], 'outputTokens' => $response['outputTokens']]));
 
-        if ($response['stopReason'] === 'refusal') {
-            $usage->setStatus(CourseAiUsage::STATUS_REFUSED);
+            if ($response['stopReason'] === 'refusal') {
+                $usage->setStatus(CourseAiUsage::STATUS_REFUSED);
 
-            throw new CourseAiException('Claude a décliné la lecture de ce ticket.');
+                throw new CourseAiException('Claude a décliné la lecture de ce ticket.');
+            }
+            $data = $response['json'] !== null ? json_decode($response['json'], true) : null;
+            if (!is_array($data) || $response['stopReason'] === 'max_tokens') {
+                throw new CourseAiException('La réponse de Claude est incomplète ou illisible : la lecture locale est gardée.');
+            }
+
+            $usage->setStatus(CourseAiUsage::STATUS_OK);
+            $this->lastUsage = $usage;
+
+            return $this->toParsedReceipt($data, $usage->getModel());
+        } finally {
+            // Le cout reel remplace la somme reservee, quelle que soit l'issue.
+            $this->budget->settle($usage);
         }
-        $data = $response['json'] !== null ? json_decode($response['json'], true) : null;
-        if (!is_array($data) || $response['stopReason'] === 'max_tokens') {
-            throw new CourseAiException('La réponse de Claude est incomplète ou illisible : la lecture locale est gardée.');
-        }
-
-        $usage->setStatus(CourseAiUsage::STATUS_OK);
-        $this->lastUsage = $usage;
-
-        return $this->toParsedReceipt($data, $usage->getModel());
     }
 
     /** Note que la derniere lecture reussie a remplace la lecture locale. */
@@ -188,13 +182,6 @@ final class CourseAiReader
         $model = substr($format, 7);
 
         return CourseSettings::AI_MODELS[$model] ?? $model;
-    }
-
-    private function cost(string $model, int $inputTokens, int $outputTokens): float
-    {
-        [$input, $output] = self::PRICES[$model] ?? self::PRICES[CourseSettings::DEFAULT_AI_MODEL];
-
-        return round(($inputTokens * $input + $outputTokens * $output) / 1_000_000, 4);
     }
 
     /**
@@ -249,7 +236,8 @@ final class CourseAiReader
         $date = null;
         if (is_string($data['purchase_date'] ?? null)) {
             $parsed = \DateTimeImmutable::createFromFormat('!Y-m-d', $data['purchase_date']);
-            $date = $parsed instanceof \DateTimeImmutable && $parsed <= new \DateTimeImmutable('+1 day') && $parsed->format('Y') >= '2000' ? $parsed : null;
+            // Une date qui n'existe pas (30 fevrier) n'est pas decalee en silence au mois suivant: elle est refusee.
+            $date = $parsed instanceof \DateTimeImmutable && $parsed->format('Y-m-d') === $data['purchase_date'] && $parsed <= new \DateTimeImmutable('+1 day') && $parsed->format('Y') >= '2000' ? $parsed : null;
         }
         $country = is_string($data['country'] ?? null) && preg_match('/^[A-Za-z]{2}$/', $data['country']) === 1 ? strtoupper($data['country']) : null;
         $notes = trim((string) ($data['notes'] ?? ''));

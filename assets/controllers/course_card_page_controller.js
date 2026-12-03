@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { sessionExpired, showSessionExpired } from '../lib/session';
 
 // Fiche d'un produit en page complete: ses formulaires (photo, contenance, nom, unite) sont envoyes sans
 // quitter la page, qui est relue ensuite. Meme contrat que la fenetre (course_card_controller.js).
@@ -11,6 +12,7 @@ export default class extends Controller {
         try {
             const response = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'X-Requested-With': 'XMLHttpRequest' } });
             const data = await response.json().catch(() => ({}));
+            if (sessionExpired(response)) showSessionExpired();
             if (!response.ok) {
                 if (message) {
                     message.textContent = data.error || 'Cet enregistrement a échoué.';

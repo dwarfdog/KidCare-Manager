@@ -3,8 +3,10 @@
 namespace App\Command;
 
 use App\Entity\CourseReceipt;
+use App\Entity\User;
 use App\Repository\CourseReceiptRepository;
 use App\Service\Course\Ai\CourseProductResearchLauncher;
+use App\Service\Course\CourseQueue;
 use App\Service\Course\CourseReceiptImportService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -27,6 +29,7 @@ final class CourseReadCommand extends Command
         private readonly CourseReceiptImportService $importService,
         private readonly CourseProductResearchLauncher $researchLauncher,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseQueue $queue,
     ) {
         parent::__construct();
     }
@@ -45,24 +48,61 @@ final class CourseReadCommand extends Command
             : $this->receipts->findBy(['status' => CourseReceipt::STATUS_PROCESSING, 'archivedAt' => null], ['id' => 'ASC']);
 
         $read = 0;
-        $users = [];
-        foreach ($pending as $receipt) {
-            if ($receipt->getStatus() !== CourseReceipt::STATUS_PROCESSING) {
+        $failed = 0;
+        $userIds = [];
+        // Chaque ticket est repris par son numero: apres un echec, tout ce qui etait en cours est abandonne
+        // (voir plus bas), et les tickets suivants doivent etre relus depuis la base.
+        $ids = array_map(static fn (CourseReceipt $receipt): int => (int) $receipt->getId(), array_values($pending));
+        foreach ($ids as $id) {
+            $receipt = $this->receipts->find($id);
+            if (!$receipt instanceof CourseReceipt || $receipt->getStatus() !== CourseReceipt::STATUS_PROCESSING) {
                 continue;
             }
-            $this->importService->readPending($receipt);
-            $this->entityManager->flush();
+            $publicId = $receipt->getPublicId();
+            // Le meme verrou que la file: un ticket en cours de lecture ailleurs est laisse.
+            $lock = $this->queue->receiptLock($publicId);
+            if (!$lock->acquire()) {
+                $io->writeln(sprintf('Ticket %s : déjà en cours de lecture, laissé.', $publicId));
+                continue;
+            }
+            try {
+                $this->importService->readPending($receipt);
+                $this->entityManager->flush();
+            } catch (\Throwable $exception) {
+                $lock->release();
+                // Un ticket qui fait echouer la lecture ne doit pas bloquer les suivants. Rien de ce qui etait
+                // en cours pour lui n'est enregistre (ni lignes, ni ecriture a moitie faite): seul son etat
+                // « lecture echouee » l'est, pour qu'il sorte de la file et puisse etre saisi a la main.
+                ++$failed;
+                $io->writeln(sprintf('Ticket %s : erreur inattendue (%s) %s', $publicId, $exception::class, $exception->getMessage()));
+                if (!$this->entityManager->isOpen()) {
+                    $io->error('L\'enregistrement a échoué : la commande s\'arrête ici.');
+
+                    return Command::FAILURE;
+                }
+                $this->entityManager->clear();
+                $again = $this->receipts->find($id);
+                if ($again instanceof CourseReceipt && $again->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+                    $again->setStatus(CourseReceipt::STATUS_FAILED)->setProcessingErrors(['La lecture de ce ticket s\'est arrêtée sur une erreur inattendue. Vous pouvez saisir ses lignes à la main, ou renvoyer le fichier.']);
+                    $this->entityManager->flush();
+                }
+                continue;
+            }
+            $lock->release();
             ++$read;
             if ($receipt->getUser() !== null) {
-                $users[(int) $receipt->getUser()->getId()] = $receipt->getUser();
+                $userIds[(int) $receipt->getUser()->getId()] = true;
             }
-            $io->writeln(sprintf('Ticket %s : %s, %d ligne(s).', $receipt->getPublicId(), $receipt->getStatus() === CourseReceipt::STATUS_FAILED ? 'lecture échouée' : 'lu', $receipt->getLines()->count()));
+            $io->writeln(sprintf('Ticket %s : %s, %d ligne(s).', $publicId, $receipt->getStatus() === CourseReceipt::STATUS_FAILED ? 'lecture échouée' : 'lu', $receipt->getLines()->count()));
         }
         // Les produits crees par un ticket confirme sans relecture sont recherches a leur tour, si c'est active.
-        foreach ($users as $user) {
-            $this->researchLauncher->launchIfDue($user);
+        foreach (array_keys($userIds) as $userId) {
+            $user = $this->entityManager->find(User::class, $userId);
+            if ($user instanceof User) {
+                $this->researchLauncher->launchIfDue($user);
+            }
         }
-        $io->success(sprintf('%d ticket(s) lu(s).', $read));
+        $io->success(sprintf('%d ticket(s) lu(s)%s.', $read, $failed > 0 ? sprintf(', %d en erreur', $failed) : ''));
 
         return Command::SUCCESS;
     }

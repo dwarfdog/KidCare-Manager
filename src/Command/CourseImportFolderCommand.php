@@ -41,7 +41,8 @@ final class CourseImportFolderCommand extends Command
             ->addArgument('folder', InputArgument::REQUIRED, 'Dossier des tickets.')
             ->addOption('user', null, InputOption::VALUE_REQUIRED, 'Identifiant (numéro) de l\'utilisateur ; inutile s\'il n\'y en a qu\'un.')
             ->addOption('confirm-sure', null, InputOption::VALUE_NONE, 'Confirmer sans relecture les tickets sûrs, quel que soit le réglage.')
-            ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Ne charger que les fichiers dont le nom contient ce texte.');
+            ->addOption('only', null, InputOption::VALUE_REQUIRED, 'Ne charger que les fichiers dont le nom contient ce texte.')
+            ->addOption('force', null, InputOption::VALUE_NONE, 'Charger aussi un fichier déjà envoyé (le même fichier, porté par un ticket non archivé).');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -71,9 +72,17 @@ final class CourseImportFolderCommand extends Command
         }
         sort($files);
 
+        $userKey = (int) $user->getId();
         $counts = ['confirmed' => 0, 'pending' => 0, 'failed' => 0];
+        $skipped = 0;
         foreach ($files as $path) {
             $name = basename($path);
+            // Un fichier deja envoye n'est pas charge une seconde fois: le meme achat compterait deux fois.
+            if (!$input->getOption('force') && ($previous = $this->importService->sentBefore($user, new UploadedFile($path, $name, null, null, true))) !== null) {
+                ++$skipped;
+                $io->writeln(sprintf('%-40s DEJA ENVOYE le %s (--force pour le charger quand même)', mb_substr($name, 0, 40), $previous->getCreatedAt()->format('d/m/Y')));
+                continue;
+            }
             try {
                 $receipt = $this->importService->import($user, new UploadedFile($path, $name, null, null, true), null, null, false, $input->getOption('confirm-sure') ? true : null);
                 $this->entityManager->flush();
@@ -83,6 +92,12 @@ final class CourseImportFolderCommand extends Command
                 if (!$this->entityManager->isOpen()) {
                     $io->error('L\'enregistrement a échoué : la commande s\'arrête ici. Les tickets précédents sont gardés.');
 
+                    return Command::FAILURE;
+                }
+                // Rien du ticket refuse ne doit etre enregistre avec le suivant.
+                $this->entityManager->clear();
+                $user = $this->users->find($userKey);
+                if ($user === null) {
                     return Command::FAILURE;
                 }
                 continue;
@@ -110,7 +125,7 @@ final class CourseImportFolderCommand extends Command
             $this->entityManager->clear();
             $user = $this->users->find($user->getId());
         }
-        $io->success(sprintf('%d fichier(s) : %d ticket(s) confirmé(s), %d à relire, %d en échec.', count($files), $counts['confirmed'], $counts['pending'], $counts['failed']));
+        $io->success(sprintf('%d fichier(s) : %d ticket(s) confirmé(s), %d à relire, %d en échec%s.', count($files), $counts['confirmed'], $counts['pending'], $counts['failed'], $skipped > 0 ? sprintf(', %d déjà envoyé(s) et laissé(s) de côté', $skipped) : ''));
 
         return Command::SUCCESS;
     }

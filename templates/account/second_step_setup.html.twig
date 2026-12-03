@@ -1,0 +1,45 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Activer la seconde étape{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-2xl space-y-5">
+    <div>
+        <a href="{{ path('app_account_profile') }}" class="text-sm text-slate-500 hover:text-slate-700"><i class="fa-solid fa-arrow-left text-xs"></i> Compte</a>
+        <h1 class="mt-1 text-2xl font-semibold">Activer la seconde étape de connexion</h1>
+        <p class="mt-1 text-sm text-slate-500">Après votre mot de passe, l'application demandera un code à six chiffres donné par votre téléphone. Rien n'est activé tant que vous n'avez pas validé en bas de cette page.</p>
+    </div>
+
+    <section class="space-y-4 rounded-lg border border-slate-200 bg-white p-5 text-sm">
+        <h2 class="text-base font-semibold">1. Ajoutez ce compte dans votre application d'authentification</h2>
+        <p class="text-slate-600">Google Authenticator, Microsoft Authenticator, Aegis, 2FAS, FreeOTP… Ouvrez-la, choisissez « ajouter un compte », puis scannez ce QR code.</p>
+        <div class="flex flex-wrap items-start gap-5">
+            <div class="rounded-md border border-slate-200 bg-white p-2" role="img" aria-label="QR code à scanner avec l'application d'authentification">{{ qr|raw }}</div>
+            <div class="min-w-0 flex-1">
+                <p class="text-xs text-slate-500">Impossible de scanner ? Choisissez « saisir une clé » dans l'application et recopiez celle-ci (type : basé sur l'heure) :</p>
+                <p class="mt-2 select-all break-all rounded-md bg-slate-100 px-3 py-2 font-mono text-sm tracking-wide text-slate-900">{{ secret }}</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+        <h2 class="text-base font-semibold">2. Validez avec votre mot de passe et un premier code</h2>
+        <form method="post" action="{{ path('app_account_second_step_enable') }}" class="mt-4 space-y-4">
+            <input type="hidden" name="_token" value="{{ csrf_token('second_step_enable') }}">
+            <div>
+                <label for="setup-password" class="text-xs text-slate-500">Mot de passe actuel</label>
+                <input type="password" id="setup-password" name="password" required autocomplete="current-password" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+            </div>
+            <div>
+                <label for="setup-code" class="text-xs text-slate-500">Code à six chiffres affiché par l'application</label>
+                <input type="text" id="setup-code" name="code" required autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm tracking-widest">
+            </div>
+            <div class="flex flex-wrap gap-2">
+                <button class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Activer la seconde étape</button>
+                <a href="{{ path('app_account_profile') }}" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Annuler</a>
+            </div>
+        </form>
+        <p class="mt-4 text-xs text-slate-500">Juste après, dix codes de secours vous seront montrés une seule fois : ils servent si le téléphone est perdu ou en panne.</p>
+    </section>
+</div>
+{% endblock %}

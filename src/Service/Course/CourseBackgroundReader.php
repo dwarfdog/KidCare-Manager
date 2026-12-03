@@ -21,6 +21,12 @@ final class CourseBackgroundReader
     ) {
     }
 
+    /** Vrai quand cette machine sait lancer une commande a part (jamais en test: les tests font le travail eux-memes). */
+    public function canLaunch(): bool
+    {
+        return $this->environment !== 'test' && (new PhpExecutableFinder())->find(false) !== false;
+    }
+
     /** @return bool faux quand la lecture n'a pas pu etre lancee */
     public function launch(CourseReceipt $receipt): bool
     {

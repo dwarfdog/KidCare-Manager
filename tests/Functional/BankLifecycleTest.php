@@ -165,6 +165,51 @@ final class BankLifecycleTest extends KernelTestCase
         self::assertCount($real, array_filter($left, static fn (BankTransaction $t): bool => $t->isReal()));
     }
 
+    /**
+     * Une recurrence « virement » cree deux jambes par occurrence: la sortie sur le compte de la regle et
+     * l'entree sur le compte cible. Modifier ou desactiver la regle doit retirer les deux, sinon l'entree
+     * reste seule sur le compte cible, fausse sa prevision et pointe vers une operation disparue.
+     */
+    public function testEditingOrDeactivatingATransferRuleLeavesNoOrphanLeg(): void
+    {
+        $savings = (new BankAccount())->setUser($this->user)->setEncryptedName($this->encrypt('Livret'))->setType(BankAccount::TYPE_CURRENT)->setInitialBalance(0);
+        $this->entityManager->persist($savings);
+        $this->entityManager->flush();
+        $start = $this->today->modify('+3 days');
+        $rule = $this->ruleManager()->create($this->user, [
+            'account' => $this->account,
+            'category' => $this->category,
+            'type' => BankTransaction::TYPE_EXPENSE,
+            'label' => 'Epargne',
+            'amount' => 20.0,
+            'frequency' => BankRecurringRule::FREQUENCY_MONTHLY,
+            'startDate' => $start,
+            'endDate' => null,
+            'transferAccount' => $savings,
+            'isSalaryReference' => false,
+            'periodAttachment' => BankRecurringRule::ATTACHMENT_CURRENT,
+        ], false)['rule'];
+        $planned = count($this->occurrences($rule));
+        self::assertGreaterThanOrEqual(2, $planned);
+        self::assertSame($planned, $this->plannedLegsOn($savings), 'Chaque occurrence a sa jambe entrante.');
+
+        // Le jour de la regle change: toutes les previsions sont remplacees.
+        $this->ruleManager()->update($this->user, $rule, $this->ruleData($rule, ['startDate' => $start->modify('+6 days'), 'transferAccount' => $savings]));
+        $this->entityManager->clear();
+        $this->user = $this->entityManager->find(User::class, $this->user->getId());
+        $rule = $this->entityManager->find(BankRecurringRule::class, $rule->getId());
+        $savings = $this->entityManager->find(BankAccount::class, $savings->getId());
+
+        self::assertSame(count($this->occurrences($rule)), $this->plannedLegsOn($savings), 'Aucune ancienne jambe entrante ne reste sur le compte cible.');
+        self::assertSame(0, $this->brokenMirrors(), 'Aucune operation ne pointe vers une jambe disparue.');
+
+        $this->ruleManager()->deactivate($this->user, $rule);
+        $this->entityManager->flush();
+
+        self::assertSame(0, $this->plannedLegsOn($savings), 'La desactivation retire aussi les jambes entrantes prevues.');
+        self::assertSame(0, $this->brokenMirrors());
+    }
+
     public function testTheLivingPeriodFollowsTheChosenSalaryDate(): void
     {
         $rule = $this->rule(2000, $this->today->modify('+10 days'));
@@ -467,6 +512,22 @@ final class BankLifecycleTest extends KernelTestCase
         return self::getContainer()->get(BankTransactionRepository::class)->createQueryBuilder('t')
             ->andWhere('t.loanAccount = :loan')->andWhere('t.archivedAt IS NULL')->andWhere('t.status = :status')
             ->setParameter('loan', $loan)->setParameter('status', BankTransaction::STATUS_PLANNED)->orderBy('t.date', 'ASC')->getQuery()->getResult();
+    }
+
+    private function plannedLegsOn(BankAccount $account): int
+    {
+        return (int) $this->entityManager->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM bank_transaction WHERE account_id = :account AND status = :status AND archived_at IS NULL',
+            ['account' => $account->getId(), 'status' => BankTransaction::STATUS_PLANNED],
+        );
+    }
+
+    private function brokenMirrors(): int
+    {
+        return (int) $this->entityManager->getConnection()->fetchOne(
+            'SELECT COUNT(*) FROM bank_transaction t LEFT JOIN bank_transaction m ON m.id = t.mirror_transaction_id
+              WHERE t.mirror_transaction_id IS NOT NULL AND (m.id IS NULL OR m.mirror_transaction_id IS NOT t.id)',
+        );
     }
 
     private function synchronize(): void

@@ -44,7 +44,7 @@
 
     {# ---------- Prix par enseigne ---------- #}
     <section class="mt-5">
-        <h3 class="text-sm font-semibold text-slate-900">Dernier prix connu par enseigne</h3>
+        <h3 class="text-sm font-semibold text-slate-900">Prix le plus bas connu par enseigne <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" data-tippy-content="Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai."></i></h3>
         {% if prices|length %}
             <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {% for row in prices %}
@@ -66,8 +66,9 @@
                             {% endif %}
                             <p class="text-xs text-slate-500">
                                 {% if row.source == 'offer' %}offre jusqu'au {{ row.until|date('d/m/Y') }}
-                                {% elseif row.source == 'web' %}{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer" class="underline">trouvé sur le web</a>{% else %}trouvé sur le web{% endif %} le {{ row.date|date('d/m/Y') }}
+                                {% elseif row.source == 'web' %}{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer" class="underline">trouvé sur le web</a>{% else %}trouvé sur le web{% endif %} le {{ row.date|date('d/m/Y') }}{% if row.until %} · en promotion, retenu jusqu'au {{ row.until|date('d/m/Y') }}{% endif %}
                                 {% elseif row.source == 'public' %}relevé public du {{ row.date|date('d/m/Y') }}
+                                {% elseif row.source == 'shelf' %}vu en rayon le {{ row.date|date('d/m/Y') }}
                                 {% else %}ticket du {{ row.date|date('d/m/Y') }}{% endif %}
                                 {% if row.old %}<span class="text-amber-800"> · ancien</span>{% endif %}
                             </p>
@@ -79,6 +80,25 @@
             <p class="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">Aucun prix connu : ce produit n'apparaît sur aucun ticket confirmé.</p>
         {% endif %}
     </section>
+
+    {# ---------- Prix vus en rayon: les saisies, pour retirer une erreur ---------- #}
+    {% if shelf|length %}
+        <section class="mt-5">
+            <h3 class="text-sm font-semibold text-slate-900">Prix vus en rayon <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" data-tippy-content="Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant."></i></h3>
+            <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+                {% for seen in shelf %}
+                    <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+                        <span class="min-w-0 flex-1 truncate">{{ seen.store }} <span class="text-slate-500">· {{ seen.article }} · le {{ seen.date|date('d/m/Y') }}</span></span>
+                        <span class="font-semibold tabular-nums">{{ seen.sold }}</span>
+                        <form method="post" action="{{ path('app_courses_shelf_price_remove', {id: seen.id}) }}" data-card-form data-card-key="{{ entry.key }}">
+                            <input type="hidden" name="_token" value="{{ token }}">
+                            <button type="submit" class="text-xs text-slate-500 hover:text-rose-700 hover:underline">Retirer</button>
+                        </form>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
 
     {# ---------- Evolution ---------- #}
     {# Une courbe demande au moins deux achats: un point seul ne dit rien d'une evolution. #}
@@ -140,6 +160,20 @@
                             <button type="submit" class="rounded-md bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800">{{ article.proposedContent or article.proposedCount ? 'Confirmer' : 'Enregistrer' }}</button>
                             {% if article.proposedContent or article.proposedCount %}<span class="text-slate-600"><i class="fa-solid fa-wand-magic-sparkles"></i> Proposé par Claude : à vérifier</span>{% endif %}
                         </form>
+                    {% endif %}
+                    {% if shelfStores|length %}
+                        <details class="mt-2 text-xs">
+                            <summary class="cursor-pointer text-teal-800 hover:underline"><i class="fa-solid fa-tag"></i> J'ai vu son prix en rayon</summary>
+                            <form method="post" action="{{ path('app_courses_product_shelf_price', {publicId: article.id}) }}" data-card-form data-card-key="{{ entry.key }}" class="mt-2 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+                                <input type="hidden" name="_token" value="{{ token }}">
+                                <label class="block">Magasin<select name="store" required class="mt-0.5 block max-w-[14rem] rounded border border-slate-300 px-2 py-1.5">{% for store in shelfStores %}<option value="{{ store.id }}">{{ store.name }}</option>{% endfor %}</select></label>
+                                <label class="block">Prix<input type="text" inputmode="decimal" name="price" required class="mt-0.5 block w-20 rounded border border-slate-300 px-2 py-1.5" placeholder="1,89"></label>
+                                <label class="block">Pour<select name="unit" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5">{% for u, l in {piece: 'la pièce', kg: 'le kg', l: 'le litre'} %}<option value="{{ u }}" {{ article.product.defaultUnit == u ? 'selected' : '' }}>{{ l }}</option>{% endfor %}</select></label>
+                                <label class="flex items-center gap-1.5 py-1.5"><input type="checkbox" name="promo" value="1" class="rounded border-slate-300"> C'est une promotion</label>
+                                <label class="block">Si promotion, jusqu'au<input type="date" name="until" value="{{ shelfUntil }}" min="{{ 'today'|date('Y-m-d') }}" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5"></label>
+                                <button type="submit" class="rounded-md bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800">Enregistrer</button>
+                            </form>
+                        </details>
                     {% endif %}
                 </li>
             {% endfor %}

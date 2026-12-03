@@ -13,9 +13,11 @@
             Suivez les gardes, appliquez des semaines types, rattachez une nounou existante et gardez des totaux mensuels recalculés avec les tarifs historiques.
         </p>
         <div class="mt-7 flex flex-col gap-3 sm:flex-row">
+            {% if registration_open %}
             <a href="{{ path('app_register') }}" class="inline-flex items-center justify-center rounded-md bg-sky-700 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-sky-800">
                 Créer un compte
             </a>
+            {% endif %}
             <a href="{{ path('app_login') }}" class="inline-flex items-center justify-center rounded-md border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-white">
                 Se connecter
             </a>

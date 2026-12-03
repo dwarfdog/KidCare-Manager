@@ -11,8 +11,9 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
- * Fichier d'un ticket, garde dans la base: chiffre avec la cle des documents de l'application, et
- * pour une image, ramene a une version legere une fois le ticket lu (l'original n'est pas garde).
+ * Fichier d'un ticket: chiffre avec la cle des documents de l'application et garde hors de la base (un
+ * fichier par piece, voir CourseAttachmentStorage; la base n'en garde que l'empreinte). Pour une image,
+ * il est ramene a une version legere une fois le ticket lu (l'original n'est pas garde).
  */
 final class CourseAttachmentManager
 {
@@ -39,6 +40,7 @@ final class CourseAttachmentManager
         private readonly CourseReceiptFilePreparer $preparer,
         private readonly EntityManagerInterface $entityManager,
         private readonly CourseAuditLogger $auditLogger,
+        private readonly CourseAttachmentStorage $storage,
     ) {
     }
 
@@ -72,7 +74,9 @@ final class CourseAttachmentManager
             ->setUser($user)
             ->setReceipt($receipt)
             ->setEncryptedOriginalName($this->encryption->encrypt($file->getClientOriginalName()) ?? '')
-            ->setMimeType($mimeType);
+            ->setMimeType($mimeType)
+            // Empreinte de l'envoi lui-meme (avant conversion du HEIC, avant allegement de l'image).
+            ->setOriginalHash(hash_file('sha256', $file->getPathname()) ?: null);
         $this->store($attachment, (string) file_get_contents($path));
 
         $this->entityManager->persist($attachment);
@@ -94,7 +98,8 @@ final class CourseAttachmentManager
             ->setUser($source->getUser())
             ->setReceipt($target)
             ->setEncryptedOriginalName($source->getEncryptedOriginalName())
-            ->setMimeType($source->getMimeType());
+            ->setMimeType($source->getMimeType())
+            ->setOriginalHash($source->getOriginalHash());
         $this->store($copy, $this->content($source));
         $this->entityManager->persist($copy);
 
@@ -104,9 +109,7 @@ final class CourseAttachmentManager
     /** Contenu en clair du fichier. */
     public function content(CourseAttachment $attachment): string
     {
-        $content = $attachment->getContent();
-
-        return $attachment->isEncrypted() ? $this->documentEncryption->decrypt($content) : $content;
+        return $this->documentEncryption->decrypt($this->storage->read($attachment->getPublicId(), $attachment->getContentHash()));
     }
 
     /**
@@ -120,6 +123,10 @@ final class CourseAttachmentManager
         }
         @unlink($path);
         $path .= '.' . $this->extension($attachment);
+        // Le ticket en clair n'est lisible que par le compte du serveur, des sa creation.
+        if (@touch($path)) {
+            @chmod($path, 0600);
+        }
         file_put_contents($path, $this->content($attachment));
 
         return $path;
@@ -160,12 +167,15 @@ final class CourseAttachmentManager
 
     private function store(CourseAttachment $attachment, string $content): void
     {
-        // setContent calcule la taille et l'empreinte: on les veut sur le contenu en clair.
-        $attachment->setContent($content);
-        $size = $attachment->getSizeBytes();
-        $hash = $attachment->getContentHash();
-        $attachment->setContent($this->documentEncryption->encrypt($content));
-        $attachment->setEncrypted(true)->restoreMeasures($size, $hash);
+        // La taille et l'empreinte gardees dans la base sont celles du contenu en clair.
+        $previous = $attachment->getContentHash();
+        $hash = hash('sha256', $content);
+        $this->storage->write($attachment->getPublicId(), $hash, $this->documentEncryption->encrypt($content));
+        if ($previous !== '' && $previous !== $hash) {
+            // Contenu remplace (image allegee): l'ancien fichier part une fois la base enregistree.
+            $this->storage->discard($attachment->getPublicId(), $previous);
+        }
+        $attachment->setEncrypted(true)->setMeasures(strlen($content), $hash);
     }
 
     /**

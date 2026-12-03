@@ -12,6 +12,10 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(columns: ['user_id', 'category_id'], name: 'IDX_COURSE_PRODUCT_USER_CATEGORY')]
 class CourseProduct
 {
+    /** Origine d'un code-barres: pose ou confirme par l'utilisateur, ou trouve par la recherche de Claude. */
+    public const BARCODE_SOURCE_USER = 'user';
+    public const BARCODE_SOURCE_AI = 'ai';
+
     public const UNIT_PIECE = 'piece';
     public const UNIT_KG = 'kg';
     public const UNIT_G = 'g';
@@ -53,6 +57,10 @@ class CourseProduct
     /** Code-barres (EAN) du produit, lu sur un ticket ou saisi. */
     #[ORM\Column(length: 14, nullable: true)]
     private ?string $barcode = null;
+
+    /** Qui a pose le code-barres: BARCODE_SOURCE_USER, BARCODE_SOURCE_AI, ou null quand on ne sait pas. */
+    #[ORM\Column(length: 8, nullable: true)]
+    private ?string $barcodeSource = null;
 
     /** Nom du produit en allemand (saisi, ou lu dans Open Food Facts). */
     #[ORM\Column(length: 2048, nullable: true)]
@@ -432,6 +440,18 @@ class CourseProduct
     public function proposeCount(?float $count): static
     {
         $this->proposedCount = $count !== null && $count > 0 ? number_format($count, 3, '.', '') : null;
+
+        return $this;
+    }
+
+    public function getBarcodeSource(): ?string
+    {
+        return $this->barcode !== null ? $this->barcodeSource : null;
+    }
+
+    public function setBarcodeSource(?string $barcodeSource): static
+    {
+        $this->barcodeSource = in_array($barcodeSource, [self::BARCODE_SOURCE_USER, self::BARCODE_SOURCE_AI], true) ? $barcodeSource : null;
 
         return $this;
     }

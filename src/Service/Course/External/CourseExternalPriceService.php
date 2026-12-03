@@ -2,10 +2,10 @@
 
 namespace App\Service\Course\External;
 
-use App\Entity\CourseExternalPrice;
+use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
 use App\Entity\User;
-use App\Repository\CourseExternalPriceRepository;
+use App\Repository\CoursePriceObservationRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
 use App\Service\Course\CourseContentParser;
@@ -13,7 +13,7 @@ use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Complements venus de l'exterieur pour un produit qui a un code-barres:
- *  - prix publics d'Open Prices, gardes en copie locale (App\Entity\CourseExternalPrice): ceux releves
+ *  - prix publics d'Open Prices, gardes en copie locale dans le releve des prix (App\Entity\CoursePriceObservation, source « public »): ceux releves
  *    dans les magasins de l'utilisateur relies a OpenStreetMap, et les derniers releves ailleurs en
  *    France et en Allemagne;
  *  - nom allemand et contenance d'Open Food Facts, pour completer une fiche qui ne les a pas.
@@ -24,7 +24,7 @@ final class CourseExternalPriceService
     public function __construct(
         private readonly CourseOpenPricesClient $openPrices,
         private readonly CourseOpenFoodFactsClient $openFoodFacts,
-        private readonly CourseExternalPriceRepository $prices,
+        private readonly CoursePriceObservationRepository $prices,
         private readonly CourseStoreRepository $stores,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
@@ -63,17 +63,20 @@ final class CourseExternalPriceService
             if ($price['currency'] !== 'EUR' || ($store === null && !in_array($price['country'], ['FR', 'DE'], true))) {
                 continue;
             }
-            $existing = $this->prices->findOneBySource($user, CourseExternalPrice::SOURCE_OPEN_PRICES, $price['id']);
+            $existing = $this->prices->findOneByOrigin($user, CoursePriceObservation::ORIGIN_OPEN_PRICES, (string) $price['id']);
             if ($existing !== null) {
                 $existing->setStore($store)->touch();
                 continue;
             }
-            $entity = (new CourseExternalPrice())
+            // Un prix public est un prix observe comme un autre: il entre dans le releve des prix, avec sa source.
+            $entity = (new CoursePriceObservation())
                 ->setUser($user)
                 ->setProduct($product)
                 ->setStore($store)
-                ->setSourceId($price['id'])
-                ->setPrice($price['price'])
+                ->setSource(CoursePriceObservation::SOURCE_PUBLIC)
+                ->setOrigin(CoursePriceObservation::ORIGIN_OPEN_PRICES, (string) $price['id'])
+                ->setUnit(CourseProduct::UNIT_PIECE)
+                ->setUnitPrice($price['price'])
                 ->setCurrency($price['currency'])
                 ->setDiscounted($price['discounted'])
                 ->setObservedOn(\DateTime::createFromImmutable($price['date']))
@@ -83,7 +86,7 @@ final class CourseExternalPriceService
         }
         $this->entityManager->flush();
 
-        return ['stores' => count($linked), 'added' => $added, 'total' => count($this->prices->findForProduct($user, $product))];
+        return ['stores' => count($linked), 'added' => $added, 'total' => count($this->prices->findPublicForProduct($user, $product))];
     }
 
     /**

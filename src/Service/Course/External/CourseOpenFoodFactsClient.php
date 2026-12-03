@@ -42,7 +42,7 @@ final class CourseOpenFoodFactsClient
     /** Adresse d'une photo, seulement si elle est bien servie par Open Food Facts en https. */
     private static function image(mixed $url): ?string
     {
-        return is_string($url) && preg_match('#^https://[a-z0-9.-]*open(food|beauty|petfood|products)facts\.org/#', $url) === 1 && strlen($url) <= 500 ? $url : null;
+        return is_string($url) && preg_match('#^https://(?:[a-z0-9-]+\.)*open(food|beauty|petfood|products)facts\.org/#', $url) === 1 && strlen($url) <= 500 ? $url : null;
     }
 
     /**

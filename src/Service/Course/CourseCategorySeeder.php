@@ -65,8 +65,11 @@ final class CourseCategorySeeder
         'Sport' => ['Sport', '#0369a1', 'person-running'],
     ];
 
-    /** @var array<string, BankCategory> categories de la Banque creees pendant l'appel en cours, par nom */
+    /** @var array<string, BankCategory> categories de la Banque creees et pas encore relisibles par nom, par utilisateur et nom */
     private array $created = [];
+
+    /** Nombre de categories de la Banque creees depuis le debut: dit a remap() si un rattachement en a cree une. */
+    private int $createdCount = 0;
 
     public function __construct(
         private readonly CourseCategoryRepository $categoryRepository,
@@ -121,12 +124,12 @@ final class CourseCategorySeeder
             if (self::bankTarget($category->getName()) === null) {
                 continue;
             }
-            $before = count($this->created);
+            $before = $this->createdCount;
             $parent = $this->bankParent($user, $category->getName(), $fallback);
             if ($category->getParentCategory() === $parent) {
                 continue;
             }
-            $changes[] = ['category' => $category->getName(), 'from' => (string) $category->getParentCategory()?->getName(), 'to' => $parent->getName(), 'created' => count($this->created) > $before];
+            $changes[] = ['category' => $category->getName(), 'from' => (string) $category->getParentCategory()?->getName(), 'to' => $parent->getName(), 'created' => $this->createdCount > $before];
             $category->setParentCategory($parent);
         }
         $this->entityManager->flush();
@@ -160,14 +163,24 @@ final class CourseCategorySeeder
             return $fallback;
         }
         [$name, $color, $icon] = $target;
-        $existing = $this->created[$name] ?? $this->bankCategoryRepository->findOneByName($user, $name);
+        // Une categorie creee mais pas encore ecrite en base n'est pas retrouvee par son nom: elle est
+        // gardee ici, par utilisateur. Elle n'est reprise que si Doctrine la suit toujours: apres un
+        // clear(), l'objet garde ne vaut plus rien et la categorie se relit en base.
+        $key = spl_object_id($user) . '|' . $name;
+        $cached = $this->created[$key] ?? null;
+        if ($cached !== null && (!$this->entityManager->contains($cached) || $cached->getUser() !== $user)) {
+            unset($this->created[$key]);
+            $cached = null;
+        }
+        $existing = $cached ?? $this->bankCategoryRepository->findOneByName($user, $name);
         if ($existing !== null) {
             return $existing;
         }
         $category = (new BankCategory())->setUser($user)->setName($name)->setType(BankCategory::TYPE_EXPENSE)->setColor($color)->setIcon($icon);
         $this->entityManager->persist($category);
+        ++$this->createdCount;
 
-        return $this->created[$name] = $category;
+        return $this->created[$key] = $category;
     }
 
     /**

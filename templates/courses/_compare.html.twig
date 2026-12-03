@@ -4,7 +4,7 @@
 {% else %}
     <div class="overflow-x-auto">
         <table class="min-w-full text-sm">
-            <caption class="sr-only">Dernier prix connu de chaque produit dans chaque enseigne</caption>
+            <caption class="sr-only">Prix le plus bas connu de chaque produit dans chaque enseigne</caption>
             <thead>
                 <tr class="border-b border-slate-200 bg-slate-50 text-left align-bottom">
                     <th scope="col" class="px-5 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Enseigne</th>
@@ -24,9 +24,9 @@
                             {% set cell = cells[chain.key][key]|default(null) %}
                             <td class="px-4 py-2.5 text-right">
                                 {% if cell %}
-                                    {% set cheapest = cell.comparable and best[key] is defined and cell.value == best[key] and chains|length > 1 %}
+                                    {% set cheapest = cell.comparable and best[key] is defined and cell.value == best[key] and cell.old == bestOld[key] and (rivals[key]|default(0)) > 1 %}
                                     <span class="tabular-nums {{ cheapest ? 'font-semibold text-teal-700' : 'text-slate-900' }}">{{ cell.text }}{% if cheapest %} <i class="fa-solid fa-arrow-down text-[10px]" aria-hidden="true"></i><span class="sr-only">(le moins cher)</span>{% endif %}</span>
-                                    <span class="block text-xs text-slate-500">{{ cell.sold }}{% if cell.sizePhrase %} {{ cell.sizePhrase }}{% endif %} · {{ cell.source == 'web' ? 'web, ' : (cell.source == 'offer' ? 'offre, ' : '') }}{{ cell.date|date('d/m/Y') }}{% if cell.old %} · ancien{% endif %}</span>
+                                    <span class="block text-xs text-slate-500">{{ cell.sold }}{% if cell.sizePhrase %} {{ cell.sizePhrase }}{% endif %} · {{ cell.source == 'web' ? 'web, ' : (cell.source == 'offer' ? 'offre, ' : (cell.source == 'shelf' ? 'vu en rayon, ' : '')) }}{{ cell.date|date('d/m/Y') }}{% if cell.old %} · ancien{% endif %}</span>
                                     {% if not cell.comparable %}<span class="block text-xs text-amber-800">contenance à compléter</span>{% endif %}
                                 {% else %}
                                     <span class="text-slate-400">—</span>

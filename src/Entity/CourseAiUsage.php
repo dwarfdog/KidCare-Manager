@@ -9,7 +9,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 /**
  * Un appel a Claude, pour relire un ticket ou pour rechercher des produits: sert au compteur du mois,
- * au cout estime et aux plafonds. Aucun contenu de ticket ni de produit n'est garde ici.
+ * au cout estime et au budget du compte. Aucun contenu de ticket ni de produit n'est garde ici.
  */
 #[ORM\Entity(repositoryClass: CourseAiUsageRepository::class)]
 #[ORM\Index(columns: ['user_id', 'created_at'], name: 'IDX_COURSE_AI_USAGE_USER_DATE')]
@@ -33,6 +33,8 @@ class CourseAiUsage
     public const STATUS_OK = 'ok';
     public const STATUS_REFUSED = 'refused';
     public const STATUS_ERROR = 'error';
+    /** Somme reservee avant l'appel (CourseAiBudget): remplacee par le cout reel des que la reponse arrive. */
+    public const STATUS_RESERVED = 'reserved';
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]

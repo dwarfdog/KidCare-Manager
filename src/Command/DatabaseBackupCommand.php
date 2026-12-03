@@ -2,6 +2,7 @@
 
 namespace App\Command;
 
+use App\Service\Course\CourseAttachmentStorage;
 use Doctrine\DBAL\Connection;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -16,12 +17,17 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  *
  * La copie est faite par SQLite lui-meme (VACUUM INTO): elle est coherente meme si l'application
  * ecrit pendant ce temps. A lancer chaque jour par une tache planifiee (voir docs/commands.md).
+ *
+ * Les fichiers des tickets de caisse vivent hors de la base (dossier « tickets » voisin de la base): ils
+ * sont copies dans le sous-dossier tickets/ des sauvegardes. Un fichier ne change jamais de contenu: seuls
+ * les nouveaux sont copies, et aucun n'est retire (une sauvegarde plus ancienne peut encore le designer).
  */
 #[AsCommand(name: 'app:backup:database', description: 'Sauvegarde la base de donnees et ne garde que les sauvegardes les plus recentes.')]
 final class DatabaseBackupCommand extends Command
 {
     public function __construct(
         private readonly Connection $connection,
+        private readonly CourseAttachmentStorage $tickets,
         #[Autowire('%kernel.project_dir%/var/backups')] private readonly string $defaultDirectory,
     ) {
         parent::__construct();
@@ -58,6 +64,31 @@ final class DatabaseBackupCommand extends Command
 
             return Command::FAILURE;
         }
+
+        // Fichiers des tickets: une base sauvegardee sans eux ne saurait plus les montrer.
+        $copied = 0;
+        $ticketFiles = $this->tickets->files();
+        $mirror = $directory . '/tickets';
+        if ($ticketFiles !== [] && !is_dir($mirror) && !mkdir($mirror, 0700, true) && !is_dir($mirror)) {
+            $io->error(sprintf('Le dossier "%s" ne peut pas etre cree.', $mirror));
+
+            return Command::FAILURE;
+        }
+        foreach ($ticketFiles as $file) {
+            $from = $this->tickets->directory() . '/' . $file;
+            $to = $mirror . '/' . $file;
+            if (is_file($to) && filesize($to) === filesize($from)) {
+                continue;
+            }
+            if (!@copy($from, $to) || filesize($to) !== filesize($from)) {
+                $io->error(sprintf('Le fichier de ticket "%s" n\'a pas pu etre copie.', $file));
+
+                return Command::FAILURE;
+            }
+            @chmod($to, 0600);
+            ++$copied;
+        }
+        $io->writeln(sprintf('Fichiers des tickets: %d present(s), %d copie(s) a l\'instant dans %s.', count($ticketFiles), $copied, $mirror));
 
         // Rotation: les noms sont dates, l'ordre alphabetique est donc l'ordre chronologique.
         $backups = glob($directory . '/data-*.db') ?: [];

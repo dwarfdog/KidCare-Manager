@@ -2,6 +2,9 @@ twig:
     file_name_pattern: '*.twig'
     form_themes:
         - 'form/tailwind_theme.html.twig'
+    globals:
+        # Vrai quand l'inscription par l'ecran est ouverte (REGISTRATION_OPEN=1): les liens « Inscription » s'affichent.
+        registration_open: '%app.registration_open%'
 
 when@test:
     twig:

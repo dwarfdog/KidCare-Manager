@@ -10,6 +10,7 @@ use App\Entity\User;
 use App\Repository\BankTransactionRepository;
 use App\Repository\BankTransactionSplitRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\EntityNotFoundException;
 
 final class BankTransactionManager
 {
@@ -159,24 +160,52 @@ final class BankTransactionManager
      * Retire une operation prevue devenue sans objet (regle modifiee ou desactivee, pret solde ou cloture).
      * Une prevision jamais retouchee n'a aucune valeur d'historique: elle est supprimee. Une prevision
      * retouchee a la main, ou qui porte une ventilation ou une piece jointe, est archivee.
+     *
+     * La jambe miroir d'un virement interne prevu suit le meme sort que l'operation. Sans cela, l'entree
+     * restait seule sur le compte cible: elle faussait sa prevision et pointait vers une operation disparue.
      */
     public function discardPlanned(BankTransaction $transaction): void
     {
         if ($transaction->getStatus() !== BankTransaction::STATUS_PLANNED) {
             return;
         }
+        $mirror = $this->plannedMirror($transaction);
         if ($transaction->getId() === null) {
             $this->entityManager->detach($transaction);
+            if ($mirror !== null && $mirror->getId() === null) {
+                $this->entityManager->detach($mirror);
+            }
 
             return;
         }
-        if ($transaction->isManuallyEdited() || $this->transactionRepository->hasDependents($transaction)) {
+        $keep = $transaction->isManuallyEdited() || $this->transactionRepository->hasDependents($transaction)
+            || ($mirror !== null && ($mirror->isManuallyEdited() || $this->transactionRepository->hasDependents($mirror)));
+        if ($keep) {
             $transaction->archive();
+            if ($mirror !== null && !$mirror->isArchived()) {
+                $mirror->archive();
+            }
 
             return;
         }
 
+        if ($mirror !== null) {
+            $this->entityManager->remove($mirror);
+        }
         $this->entityManager->remove($transaction);
+    }
+
+    /** Jambe miroir encore prevue d'un virement interne, ou null (pas de miroir, miroir deja realise ou disparu). */
+    private function plannedMirror(BankTransaction $transaction): ?BankTransaction
+    {
+        try {
+            $mirror = $transaction->getMirrorTransaction();
+
+            return $mirror !== null && $mirror->getStatus() === BankTransaction::STATUS_PLANNED ? $mirror : null;
+        } catch (EntityNotFoundException) {
+            // Le miroir a deja disparu de la base (donnees anterieures au correctif).
+            return null;
+        }
     }
 
     /** Retire les operations prevues d'une recurrence. Avec $keepEdited, celles retouchees a la main sont conservees. */

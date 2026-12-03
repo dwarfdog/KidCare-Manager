@@ -392,6 +392,29 @@ final class CourseExperienceTest extends WebTestCase
         self::assertSame(['Lait demi ecreme 1L', 'Bananes vrac'], $crawler->filter('[data-review-row] input[name$="[rawLabel]"]')->each(static fn ($input): string => (string) $input->attr('value')));
         self::assertSame(['3', '0.845'], $crawler->filter('[data-review-row] input[name$="[quantity]"]')->each(static fn ($input): string => (string) $input->attr('value')));
 
+        // Le meme fichier envoye une seconde fois: rien n'est enregistre, l'ecran renvoie au premier ticket.
+        $countReceipts = fn (): int => (int) static::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM course_receipt');
+        self::assertSame(1, $countReceipts());
+        $firstId = explode('/', $this->client->getRequest()->getPathInfo())[3];
+        $crawler = $this->client->request('GET', '/courses/upload');
+        $form = $crawler->filter('main form')->form();
+        $this->fileField($form)->upload($directory . '/drive.csv');
+        $crawler = $this->client->submit($form);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $crawler->filter('[data-duplicate-upload]'));
+        self::assertStringContainsString('Ce fichier a déjà été envoyé le', $crawler->filter('[data-duplicate-upload]')->text());
+        self::assertCount(1, $crawler->filter('[data-duplicate-upload] a[href="/courses/receipts/' . $firstId . '"]'));
+        self::assertSame(1, $countReceipts(), 'Aucun second ticket sans que l\'utilisateur le demande.');
+
+        // « Envoyer quand meme »: le fichier garde en attente est repris sans etre choisi a nouveau.
+        $this->client->submit($crawler->filter('[data-duplicate-upload] form')->form());
+        self::assertResponseRedirects();
+        self::assertSame(2, $countReceipts());
+        // Le jeton ne sert qu'une fois.
+        $this->client->submit($crawler->filter('[data-duplicate-upload] form')->form());
+        self::assertResponseRedirects('/courses/upload');
+        self::assertSame(2, $countReceipts());
+
         $crawler = $this->client->request('GET', '/courses/upload');
         $form = $crawler->filter('main form')->form();
         $this->fileField($form)->upload($directory . '/vide.txt');
@@ -567,7 +590,7 @@ final class CourseExperienceTest extends WebTestCase
 
     /**
      * Un ticket confirme se corrige: l'operation creee par le ticket suit le nouveau montant; archive,
-     * le ticket retire son operation de la Banque. Un ticket se saisit aussi sans fichier.
+     * le ticket archive son operation dans la Banque. Un ticket se saisit aussi sans fichier.
      */
     public function testAConfirmedReceiptCanBeCorrectedAndAManualReceiptNeedsNoFile(): void
     {
@@ -608,6 +631,22 @@ final class CourseExperienceTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/receipts/' . $publicId . '/edit');
         self::assertResponseIsSuccessful();
         self::assertSame($created->getPublicId(), $crawler->filter('[data-payment-row]')->attr('data-selected-operation'));
+
+        // L'ecran demande les operations pour le nouveau montant: l'operation actuelle du ticket reste
+        // proposee, avec son ecart, au lieu de disparaitre de la liste (elle n'a plus « le bon montant »).
+        $this->client->request('GET', '/courses/receipts/' . $publicId . '/bank-candidates', ['amount' => '1.35', 'date' => '2026-08-10', 'current' => $created->getPublicId()]);
+        self::assertResponseIsSuccessful();
+        $offered = json_decode((string) $this->client->getResponse()->getContent(), true)['candidates'];
+        self::assertCount(1, $offered);
+        self::assertSame($created->getPublicId(), $offered[0]['id']);
+        self::assertTrue($offered[0]['current']);
+        self::assertSame('−0,15', $offered[0]['difference']);
+        self::assertTrue($offered[0]['editable'], 'Creee par le ticket et non figee: elle prendra le nouveau montant.');
+        // Au meme montant, aucun ecart n'est annonce.
+        $this->client->request('GET', '/courses/receipts/' . $publicId . '/bank-candidates', ['amount' => '1.20', 'date' => '2026-08-10', 'current' => $created->getPublicId()]);
+        $same = json_decode((string) $this->client->getResponse()->getContent(), true)['candidates'];
+        self::assertCount(1, $same);
+        self::assertNull($same[0]['difference']);
         $payload['_token'] = (string) $crawler->filter('input[name="_token"]')->attr('value');
         $payload['totalToPay'] = '1.35';
         $payload['lines'][0]['lineTotal'] = '1.35';
@@ -619,12 +658,63 @@ final class CourseExperienceTest extends WebTestCase
         self::assertSame(-1.35, $updated->getAmount());
         self::assertSame(1.35, $receipts()->findOneForUserByPublicId($user, $publicId)->getTotalAmount());
 
-        // Archivage: l'operation creee par le ticket quitte la Banque.
+        // Archivage: l'operation creee par le ticket est archivee dans la Banque, pas supprimee. Elle ne
+        // compte plus (absente des operations courantes) mais existe toujours.
         $shown = $this->client->request('GET', '/courses/receipts/' . $publicId);
+        self::assertStringContainsString('est archivée', (string) $shown->filter('form[action$="/archive"]')->attr('data-confirm-text-value'));
         $this->client->request('POST', '/courses/receipts/' . $publicId . '/archive', ['_token' => (string) $shown->filter('form[action$="/archive"] input[name="_token"]')->attr('value')]);
         self::assertResponseRedirects();
-                self::assertCount(0, $transactions()->findRecentForUser($user, 10));
-        self::assertTrue($receipts()->findOneForUserByPublicId($user, $publicId)->isArchived());
+        self::assertCount(0, $transactions()->findRecentForUser($user, 10));
+        $archivedOperation = $transactions()->findOneBy(['publicId' => $created->getPublicId()]);
+        self::assertNotNull($archivedOperation, 'L\'operation existe toujours dans la Banque.');
+        self::assertTrue($archivedOperation->isArchived());
+        self::assertSame(-1.35, $archivedOperation->getAmount());
+        $archivedReceipt = $receipts()->findOneForUserByPublicId($user, $publicId);
+        self::assertTrue($archivedReceipt->isArchived());
+        self::assertNull($archivedReceipt->getPayments()->first()->getBankTransaction(), 'Le ticket archive ne porte plus l\'operation.');
+    }
+
+    /**
+     * app:courses:remap-categories rattache une categorie de Courses a sa categorie de la Banque: les
+     * operations des tickets deja confirmes doivent suivre, sinon tout le passe reste dans l'ancienne.
+     */
+    public function testRemappingCourseCategoriesRedoesTheDistributionOfConfirmedReceipts(): void
+    {
+        [$user, $account, $foodCategory] = $this->baseFixture('remap');
+        // Etat d'avant decembre 2026: « Animalerie » pointe vers « Alimentation ».
+        $pets = $this->courseCategory($user, $foodCategory, 'Animalerie');
+        $store = $this->store($user, 'Lidl Exempleville');
+        $kibble = $this->product($user, 'Croquettes', $pets);
+        $this->client->loginUser($user);
+
+        $list = $this->client->request('GET', '/courses/receipts');
+        $this->client->request('POST', '/courses/receipts/new', ['_token' => (string) $list->filter('form[action="/courses/receipts/new"] input[name="_token"]')->attr('value')]);
+        $crawler = $this->client->followRedirect();
+        $reviewUrl = $this->client->getRequest()->getPathInfo();
+        $publicId = explode('/', $reviewUrl)[3];
+        $this->client->request('POST', $reviewUrl, [
+            '_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'),
+            'purchaseDate' => '2026-08-10',
+            'store' => $store->getPublicId(),
+            'newStoreName' => '',
+            'totalToPay' => '12.00',
+            'lines' => [['kind' => 'product', 'rawLabel' => 'Croquettes', 'product' => $kibble->getPublicId(), 'category' => $pets->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '12.00']],
+            'payments' => [['kind' => 'card', 'amount' => '12.00', 'account' => $account->getPublicId(), 'operation' => 'new']],
+        ]);
+        self::assertResponseRedirects('/courses/receipts/' . $publicId);
+        $operation = fn (): BankTransaction => $this->transactionOf(static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $publicId));
+        self::assertSame('Alimentation', $operation()->getCategory()?->getName());
+
+        $tester = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application($this->client->getKernel()))->find('app:courses:remap-categories'));
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Animalerie : « Alimentation » -> « Animaux »', $tester->getDisplay());
+        self::assertStringContainsString('1 ticket(s) confirmé(s)', $tester->getDisplay());
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+        self::assertSame('Animaux', $operation()->getCategory()?->getName(), 'L\'operation deja ecrite suit le nouveau rattachement.');
+
+        // Une seconde passe ne change plus rien.
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Aucun rattachement à changer', $tester->getDisplay());
     }
 
     /** @return array{User, BankAccount, BankCategory} */

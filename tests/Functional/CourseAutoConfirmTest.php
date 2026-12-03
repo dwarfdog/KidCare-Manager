@@ -123,8 +123,9 @@ final class CourseAutoConfirmTest extends WebTestCase
         $weighed = array_values(array_filter($receipt->getLines()->toArray(), static fn (CourseReceiptLine $line): bool => $line->getUnit() === CourseProduct::UNIT_KG));
         self::assertSame([0.845, 1.99, 1.68], [$weighed[0]->getQuantity(), $weighed[0]->getUnitPrice(), $weighed[0]->getLineTotal()]);
 
-        // Le meme fichier envoye une seconde fois: doublon possible, il reste a relire.
-        $crawler = $this->upload('lidl-bis.txt', sprintf(self::LIDL, 'Carte', '05.09.26'));
+        // Le meme fichier envoye une seconde fois: l'ecran previent d'abord (« deja envoye »). Envoye quand
+        // meme, il reste a relire: doublon possible.
+        $crawler = $this->upload('lidl-bis.txt', sprintf(self::LIDL, 'Carte', '05.09.26'), true);
         $text = $crawler->filter('main')->text();
         self::assertStringContainsString('Relecture du ticket', $text);
         self::assertStringContainsString('doublon possible', $text);
@@ -541,7 +542,8 @@ final class CourseAutoConfirmTest extends WebTestCase
     }
 
     /** Envoie un ticket texte par l'ecran d'import et suit la redirection. */
-    private function upload(string $name, string $content): \Symfony\Component\DomCrawler\Crawler
+    /** @param bool $sentBefore le meme fichier a deja ete envoye: l'avertissement est attendu, puis « Envoyer quand meme » */
+    private function upload(string $name, string $content, bool $sentBefore = false): \Symfony\Component\DomCrawler\Crawler
     {
         // Le texte du heredoc est indente: chaque ligne est ramenee a gauche, comme sur un vrai ticket.
         file_put_contents($this->directory . '/' . $name, implode("\n", array_map('trim', explode("\n", $content))) . "\n");
@@ -550,7 +552,12 @@ final class CourseAutoConfirmTest extends WebTestCase
         $field = $form->get('course_receipt_upload[file]');
         self::assertInstanceOf(\Symfony\Component\DomCrawler\Field\FileFormField::class, $field);
         $field->upload($this->directory . '/' . $name);
-        $this->client->submit($form);
+        $crawler = $this->client->submit($form);
+        if ($sentBefore) {
+            self::assertResponseIsSuccessful();
+            self::assertStringContainsString('Ce fichier a déjà été envoyé', $crawler->filter('[data-duplicate-upload]')->text());
+            $this->client->submit($crawler->filter('[data-duplicate-upload] form')->form());
+        }
         self::assertResponseRedirects();
 
         return $this->client->followRedirect();

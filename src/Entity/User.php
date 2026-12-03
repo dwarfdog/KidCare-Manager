@@ -65,6 +65,14 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(options: ['default' => false])]
     private bool $alsaceMoselle = false;
 
+    /** Secret de l'application d'authentification (seconde etape de connexion), chiffre; null: pas activee. */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $totpSecret = null;
+
+    /** Codes de secours de la seconde etape, haches, en JSON; chacun ne sert qu'une fois. */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $backupCodes = null;
+
     /** @var Collection<int, NannyAssignment> */
     #[ORM\OneToMany(targetEntity: NannyAssignment::class, mappedBy: 'user', orphanRemoval: true)]
     private Collection $nannyAssignments;
@@ -342,6 +350,34 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setAlsaceMoselle(bool $alsaceMoselle): static
     {
         $this->alsaceMoselle = $alsaceMoselle;
+
+        return $this;
+    }
+
+    public function getTotpSecret(): ?string
+    {
+        return $this->totpSecret;
+    }
+
+    public function setTotpSecret(?string $totpSecret): static
+    {
+        $this->totpSecret = $totpSecret;
+
+        return $this;
+    }
+
+    /** @return list<string> empreintes des codes de secours encore utilisables */
+    public function getBackupCodeHashes(): array
+    {
+        $codes = $this->backupCodes !== null ? json_decode($this->backupCodes, true) : null;
+
+        return is_array($codes) ? array_values(array_filter($codes, 'is_string')) : [];
+    }
+
+    /** @param list<string> $hashes */
+    public function setBackupCodeHashes(array $hashes): static
+    {
+        $this->backupCodes = $hashes === [] ? null : json_encode(array_values($hashes), \JSON_THROW_ON_ERROR);
 
         return $this;
     }

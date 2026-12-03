@@ -8,11 +8,7 @@ use App\Entity\CourseProductGroup;
 use App\Entity\CourseStore;
 use App\Entity\User;
 use App\Repository\CourseCategoryRepository;
-use App\Repository\CourseDayPriceRepository;
-use App\Repository\CourseExternalPriceRepository;
-use App\Repository\CourseOfferRepository;
 use App\Repository\CourseProductRepository;
-use App\Repository\CourseReceiptLineRepository;
 use App\Repository\CourseSettingsRepository;
 use App\Repository\CourseStoreRepository;
 use App\Repository\CourseSubcategoryRepository;
@@ -28,21 +24,25 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * jour trouve sur le web, d'un ticket confirme, ou d'un releve public (Open Prices). Sa source et sa date
  * le suivent partout.
  *
- * Tout est calcule en une passe sur les lignes de ticket, une fois par requete.
+ * Les prix viennent tous du releve des prix (App\Service\Course\CoursePriceBook), lu une fois par requete.
  */
 final class CourseCatalog
 {
+    /**
+     * Un prix du jour trouve EN PROMOTION sur le web vaut comme une offre courte: il est retenu ce nombre
+     * de jours apres son releve, puis oublie (le prix du dernier ticket revient). Sans cela, un prix de
+     * promotion passait pour le prix normal jusqu'a devenir « ancien ».
+     */
+    public const WEB_PROMO_DAYS = CoursePriceBook::WEB_PROMO_DAYS;
+
     /** @var array<int, array<string, mixed>> */
     private array $built = [];
 
     public function __construct(
         private readonly CourseProductRepository $products,
-        private readonly CourseReceiptLineRepository $lines,
+        private readonly CoursePriceBook $book,
         private readonly CourseCategoryRepository $categories,
         private readonly CourseSubcategoryRepository $subcategories,
-        private readonly CourseOfferRepository $offers,
-        private readonly CourseDayPriceRepository $dayPrices,
-        private readonly CourseExternalPriceRepository $publicPrices,
         private readonly CourseStoreRepository $stores,
         private readonly CourseSettingsRepository $settings,
         private readonly CourseChainRegistry $chains,
@@ -56,6 +56,7 @@ final class CourseCatalog
     public function reset(): void
     {
         $this->built = [];
+        $this->book->reset();
     }
 
     /**
@@ -85,17 +86,12 @@ final class CourseCatalog
             $chains[$key]['usual'] = $chains[$key]['usual'] || $store->isUsual();
         }
 
-        // Dernier prix de chaque article dans chaque magasin, et libelles de ticket par enseigne.
-        $prices = [];
+        // Achats de chaque article (nombre, date du dernier, libelles de ticket par enseigne).
         $stats = [];
-        foreach ($this->lines->findConfirmedForUser($user) as $line) {
-            $product = $line->getProduct();
-            if ($product === null || $product->getArchivedAt() !== null) {
-                continue;
-            }
-            $point = $this->analytics->point($line, $product);
-            $storeId = $point !== null && $point['store'] !== null ? (int) $point['store']->getId() : null;
-            if ($point === null || $storeId === null || !isset($stores[$storeId])) {
+        foreach ($this->book->points($user) as $point) {
+            $product = $point['product'];
+            $storeId = $point['store'] !== null ? (int) $point['store']->getId() : null;
+            if ($product->getArchivedAt() !== null || $storeId === null || !isset($stores[$storeId])) {
                 continue;
             }
             $productId = (int) $product->getId();
@@ -108,61 +104,14 @@ final class CourseCatalog
                 $stats[$productId]['lastDate'] = $point['date'];
             }
             $stats[$productId]['labels'][$stores[$storeId]['chainKey']][trim($point['label'])] = true;
-            if (!isset($prices[$productId][$storeId]) || $point['date'] >= $prices[$productId][$storeId]['date']) {
-                $prices[$productId][$storeId] = [
-                    'storeId' => $storeId,
-                    'unitPrice' => $point['unitPrice'],
-                    'unit' => $point['unit'],
-                    'content' => $point['content'],
-                    'count' => $product->getUnitCount(),
-                    'date' => $point['date'],
-                    'source' => 'ticket',
-                    'promo' => $point['discounted'] ? $point['paidUnitPrice'] : null,
-                    'until' => null,
-                    'label' => trim($point['label']),
-                    'url' => null,
-                ];
-            }
         }
-        $content = fn (CourseProduct $product): ?array => $this->analytics->productContent($product);
-        foreach ($this->publicPrices->findBy(['user' => $user], ['observedOn' => 'ASC']) as $public) {
-            $product = $public->getProduct();
-            $storeId = $public->getStore() !== null ? (int) $public->getStore()->getId() : null;
-            if ($product === null || $storeId === null || !isset($stores[$storeId]) || $public->isDiscounted()) {
-                continue;
-            }
-            $existing = $prices[(int) $product->getId()][$storeId] ?? null;
-            if ($existing === null || $public->getObservedOn() > $existing['date']) {
-                $prices[(int) $product->getId()][$storeId] = ['storeId' => $storeId, 'unitPrice' => $public->getPrice(), 'unit' => CourseProduct::UNIT_PIECE, 'content' => $content($product), 'count' => $product->getUnitCount(), 'date' => $public->getObservedOn(), 'source' => 'public', 'promo' => null, 'until' => null, 'label' => '', 'url' => null];
-            }
-        }
-        $groupPrices = [];
-        foreach (array_reverse($this->dayPrices->findForUser($user)) as $day) {
-            $storeId = $day->getStore() !== null ? (int) $day->getStore()->getId() : null;
-            if ($storeId === null || !isset($stores[$storeId])) {
-                continue;
-            }
-            $entry = ['storeId' => $storeId, 'unitPrice' => $day->getPrice(), 'unit' => $day->getUnit(), 'content' => $day->getContent(), 'count' => $day->getUnitCount(), 'date' => $day->getObservedOn(), 'source' => 'web', 'promo' => null, 'until' => null, 'label' => $day->getLabel(), 'url' => $day->getSourceUrl(), 'discounted' => $day->isDiscounted()];
-            $product = $day->getProduct();
-            if ($product !== null) {
-                $entry['content'] ??= $content($product);
-                $entry['count'] ??= $product->getUnitCount();
-                $existing = $prices[(int) $product->getId()][$storeId] ?? null;
-                if ($existing === null || $day->getObservedOn() >= $existing['date']) {
-                    $prices[(int) $product->getId()][$storeId] = $entry;
-                }
-            } elseif ($day->getGroup() !== null) {
-                $groupPrices[(int) $day->getGroup()->getId()][$storeId] = $entry;
-            }
-        }
-        foreach ($this->offers->findActiveOn($user, $today) as $offer) {
-            $product = $offer->getProduct();
-            $storeId = $offer->getStore() !== null ? (int) $offer->getStore()->getId() : null;
-            if ($product === null || $storeId === null || !isset($stores[$storeId])) {
-                continue;
-            }
-            $prices[(int) $product->getId()][$storeId] = ['storeId' => $storeId, 'unitPrice' => $offer->getUnitPrice(), 'unit' => $offer->getUnit(), 'content' => $content($product), 'count' => $product->getUnitCount(), 'date' => $offer->getStartsOn(), 'source' => 'offer', 'promo' => null, 'until' => $offer->getEndsOn(), 'label' => '', 'url' => null];
-        }
+        // Dernier prix de chaque article dans chaque magasin: celui du releve des prix, le meme sur tous
+        // les ecrans (ticket, offre saisie, prix du web, releve public: voir CoursePriceBook::latest()).
+        $latest = $this->book->latest($user);
+        $active = static fn (array $byStore): array => array_filter($byStore, static fn (int $storeId): bool => isset($stores[$storeId]), ARRAY_FILTER_USE_KEY);
+        $prices = array_map($active, $latest['products']);
+        $groupPrices = array_map($active, $latest['groups']);
+        $content = static fn (CourseProduct $product): ?array => CoursePriceBook::productContent($product);
 
         // Familles et sous-categories.
         $families = [];
@@ -291,6 +240,10 @@ final class CourseCatalog
                 if ($comparable !== $currentComparable) {
                     return $comparable;
                 }
+                // Un prix ancien ne l'emporte pas sur un prix recent, meme plus bas: il n'est peut-etre plus vrai.
+                if ($candidate['old'] !== $current['old']) {
+                    return !$candidate['old'];
+                }
 
                 return $comparable ? $candidate['compare']['price'] < $current['compare']['price'] : $candidate['date'] > $current['date'];
             };
@@ -307,7 +260,8 @@ final class CourseCatalog
                     $byChain[$chainKey] = $offer;
                 }
             }
-            uasort($byChain, static fn (array $a, array $b): int => [!$a['comparable'], $a['comparable'] ? $a['compare']['price'] : $a['unitPrice']] <=> [!$b['comparable'], $b['comparable'] ? $b['compare']['price'] : $b['unitPrice']]);
+            // Les prix recents d'abord: une enseigne dont le seul prix est ancien ne passe pas pour la moins chere.
+            uasort($byChain, static fn (array $a, array $b): int => [!$a['comparable'], $a['old'], $a['comparable'] ? $a['compare']['price'] : $a['unitPrice']] <=> [!$b['comparable'], $b['old'], $b['comparable'] ? $b['compare']['price'] : $b['unitPrice']]);
 
             $purchases = array_sum(array_column($entry['articles'], 'purchases'));
             $recent = array_sum(array_column($entry['articles'], 'recent'));
@@ -439,11 +393,10 @@ final class CourseCatalog
         $series = [];
         $rows = [];
         $skipped = 0;
-        foreach ($this->lines->findConfirmedForProducts($user, $products) as $line) {
-            $product = $line->getProduct();
-            $point = $product !== null ? $this->analytics->point($line, $product) : null;
-            $storeId = $point !== null && $point['store'] !== null ? (int) $point['store']->getId() : null;
-            if ($product === null || $point === null || $storeId === null) {
+        foreach ($this->book->points($user, $products) as $point) {
+            $product = $point['product'];
+            $storeId = $point['store'] !== null ? (int) $point['store']->getId() : null;
+            if ($storeId === null) {
                 continue;
             }
             $store = $catalog['stores'][$storeId] ?? ['name' => (string) $point['storeName'], 'chain' => CourseChains::of($point['store'], (string) $point['storeName']), 'chainKey' => '', 'country' => $point['store']->getCountry()];
@@ -466,8 +419,8 @@ final class CourseCatalog
                 'compare' => $compare !== null ? CourseUnits::price($compare['price'], $compare['label']) : null,
                 'plotted' => $plotted,
                 'discounted' => $point['discounted'],
-                'paid' => $line->getPaidAmount(),
-                'quantity' => CourseUnits::quantity($line->getQuantity(), $line->getUnit()),
+                'paid' => $point['paid'],
+                'quantity' => CourseUnits::quantity($point['quantity'], $point['unit']),
             ];
         }
         foreach ($series as &$one) {
@@ -516,12 +469,22 @@ final class CourseCatalog
                 $chains[] = ['k' => $chainKey, 't' => $row['text'], 'c' => $row['comparable'], 'old' => $row['old'], 'src' => $row['source'], 'd' => $row['date']->format('d/m/Y')];
             }
             $articles = [];
+            // Autres ecritures du meme produit (noms des articles, libelles lus sur les tickets): la recherche de
+            // l'ecran s'en sert pour retrouver « lait » en tapant ce qui est imprime sur le ticket.
+            $aliases = [];
             foreach ($entry['articles'] as $article) {
                 $articles[] = ['id' => $article['id'], 'name' => trim(($article['brand'] ?? '') . ' ' . $article['contentText']) ?: $article['name'], 'label' => $article['name']];
+                foreach ([$article['name'], (string) $article['brand'], ...array_merge([], ...array_values($article['labels']))] as $alias) {
+                    $alias = mb_substr(trim((string) $alias), 0, 60);
+                    if ($alias !== '' && CourseChains::fold($alias) !== CourseChains::fold($entry['name'])) {
+                        $aliases[CourseChains::fold($alias)] ??= $alias;
+                    }
+                }
             }
             $items[] = [
                 'key' => $entry['key'],
                 'name' => $entry['name'],
+                'aliases' => array_slice(array_values($aliases), 0, 12),
                 'fold' => CourseChains::fold($entry['name'] . ' ' . implode(' ', array_map(static fn (array $article): string => (string) $article['brand'], $entry['articles']))),
                 'named' => $entry['named'],
                 'family' => $entry['family'],

@@ -10,6 +10,7 @@ use App\Entity\User;
 use App\Model\CourseParsedPayment;
 use App\Repository\CourseAiUsageRepository;
 use App\Repository\CourseSettingsRepository;
+use App\Service\Course\Ai\CourseAiBudget;
 use App\Service\Course\Ai\CourseAiClientInterface;
 use App\Service\Course\Ai\CourseAiException;
 use App\Service\Course\Ai\CourseAiReader;
@@ -101,7 +102,7 @@ final class CourseAiAndContentTest extends TestCase
         };
         /** @var list<CourseAiUsage> $usages */
         $usages = [];
-        $reader = $this->reader($client, $usages, 3, 2);
+        $reader = $this->reader($client, $usages, true);
         $user = new User();
 
         $receipt = $reader->read($user, null, "AUCHAN\nVous avez été accueilli par PRENOM\n*CAROLA BLEUE EAU M.. 2,75", null, '', '', CourseAiUsage::TRIGGER_AUTO);
@@ -119,9 +120,9 @@ final class CourseAiAndContentTest extends TestCase
         $reader->markAdopted();
         self::assertTrue($usages[0]->isAdopted());
 
-        // Plafond de 3 lectures automatiques par mois, 2 deja faites: une encore, puis plus aucune.
+        // Lecture automatique: tant que le budget du compte est ouvert, plus du tout quand il est ferme ou epuise.
         self::assertTrue($reader->canReadAutomatically($user));
-        self::assertFalse($this->reader($client, $usages, 3, 3)->canReadAutomatically($user));
+        self::assertFalse($this->reader($client, $usages, false)->canReadAutomatically($user));
 
         // Un refus est compte et signale, la lecture locale est alors gardee par l'appelant.
         $client->stopReason = 'refusal';
@@ -142,6 +143,16 @@ final class CourseAiAndContentTest extends TestCase
         self::assertSame(['quantity' => 6.9, 'unit' => CourseProduct::UNIT_L], CourseContentParser::parse('EAU MINER.GAZ 6X1.15L'));
         self::assertSame(['quantity' => 2000.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('Yaourt nature 16x125g'));
         self::assertSame(['quantity' => 10.0, 'unit' => CourseProduct::UNIT_PIECE], CourseContentParser::parse('KNACKS U X10'));
+        // La contenance puis le nombre: le total est leur produit, pour les volumes comme pour les poids.
+        self::assertSame(['quantity' => 1980.0, 'unit' => CourseProduct::UNIT_ML], CourseContentParser::parse('COCA 33CL X6'));
+        self::assertSame(['quantity' => 1980.0, 'unit' => CourseProduct::UNIT_ML], CourseContentParser::parse('COCA 6*33CL'));
+        self::assertSame(['quantity' => 500.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('YAOURT NATURE 125G X4'));
+        self::assertSame(['quantity' => 9.0, 'unit' => CourseProduct::UNIT_L], CourseContentParser::parse('EAU 1,5 L x 6'));
+        // Le nombre puis le poids: le poids ecrit est deja celui du lot.
+        self::assertSame(['quantity' => 900.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('PRINCE CHOCOLAT LU X3 900G'));
+        self::assertSame(['quantity' => 350.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('KNACKS U X10 350G'));
+        self::assertSame(['quantity' => 420.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('MAIS DOUX U BOITE 3 X 1/4 420G'));
+        self::assertSame(['quantity' => 500.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('FARINE 500G XTRA FINE'));
         self::assertNull(CourseContentParser::parse('LAITUE ICEBERG'));
 
         // 1,49 le paquet de 350 g: 4,2571 le kilo.
@@ -157,21 +168,25 @@ final class CourseAiAndContentTest extends TestCase
     /**
      * @param list<CourseAiUsage> $usages appels enregistres, remplis au fil des lectures
      */
-    private function reader(CourseAiClientInterface $client, array &$usages, int $cap, int $autoThisMonth): CourseAiReader
+    private function reader(CourseAiClientInterface $client, array &$usages, bool $budgetOpen): CourseAiReader
     {
         $settingsRepository = $this->createMock(CourseSettingsRepository::class);
-        $settingsRepository->method('forUser')->willReturn((new CourseSettings())->setAiMonthlyCap($cap));
+        $settingsRepository->method('forUser')->willReturn(new CourseSettings());
         $usageRepository = $this->createMock(CourseAiUsageRepository::class);
-        $usageRepository->method('monthSummary')->willReturn(['calls' => $autoThisMonth, 'auto' => $autoThisMonth, 'inputTokens' => 0, 'outputTokens' => 0, 'cost' => 0.0]);
+        $usageRepository->method('monthSummary')->willReturn(['calls' => 0, 'auto' => 0, 'inputTokens' => 0, 'outputTokens' => 0, 'cost' => 0.0]);
         $entityManager = $this->createMock(EntityManagerInterface::class);
-        $entityManager->method('persist')->willReturnCallback(static function (object $entity) use (&$usages): void {
-            if ($entity instanceof CourseAiUsage) {
-                $usages[] = $entity;
-            }
+        // Le budget est simule: la reservation rend la ligne de suivi que la lecture remplit.
+        $budget = $this->createMock(CourseAiBudget::class);
+        $budget->method('isOpen')->willReturn($budgetOpen);
+        $budget->method('reserve')->willReturnCallback(static function (User $user, string $model, string $purpose, string $trigger) use (&$usages): CourseAiUsage {
+            $usage = (new CourseAiUsage())->setUser($user)->setModel($model)->setPurpose($purpose)->setTrigger($trigger)->setStatus(CourseAiUsage::STATUS_RESERVED);
+            $usages[] = $usage;
+
+            return $usage;
         });
         $redactor = new CourseReceiptRedactor();
         $image = new ImageTextExtractor('tesseract', 'fra');
 
-        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settingsRepository, $usageRepository, $entityManager);
+        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settingsRepository, $usageRepository, $entityManager, $budget);
     }
 }

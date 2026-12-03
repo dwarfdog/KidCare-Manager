@@ -9,6 +9,7 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: CourseAttachmentRepository::class)]
 #[ORM\Index(columns: ['user_id', 'receipt_id'], name: 'IDX_COURSE_ATTACHMENT_USER_RECEIPT')]
+#[ORM\Index(columns: ['user_id', 'original_hash'], name: 'idx_course_attachment_original_hash')]
 class CourseAttachment
 {
     #[ORM\Id]
@@ -36,13 +37,18 @@ class CourseAttachment
     #[ORM\Column]
     private int $sizeBytes = 0;
 
-    #[ORM\Column(type: Types::BLOB)]
-    private mixed $content = null;
-
     #[ORM\Column(length: 64)]
     private string $contentHash = '';
 
-    /** Vrai quand $content est chiffre avec la cle de l'application (toujours, depuis novembre 2026). */
+    /**
+     * Empreinte du fichier tel qu'il a ete envoye, avant conversion ou allegement: sert a reconnaitre un
+     * fichier envoye deux fois. Null pour une image envoyee avant decembre 2026 (seule sa version
+     * legere a ete gardee).
+     */
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $originalHash = null;
+
+    /** Vrai quand le fichier est chiffre avec la cle de l'application (toujours, depuis novembre 2026). */
     #[ORM\Column(options: ['default' => false])]
     private bool $encrypted = false;
 
@@ -128,30 +134,21 @@ class CourseAttachment
         return $this;
     }
 
-    public function getContent(): string
-    {
-        if (is_resource($this->content)) {
-            // Le contenu peut etre lu plusieurs fois (lecture du ticket, puis allegement): on repart du debut.
-            @rewind($this->content);
-
-            return stream_get_contents($this->content) ?: '';
-        }
-
-        return (string) $this->content;
-    }
-
-    public function setContent(string $content): static
-    {
-        $this->content = $content;
-        $this->contentHash = hash('sha256', $content);
-        $this->sizeBytes = strlen($content);
-
-        return $this;
-    }
-
     public function getContentHash(): string
     {
         return $this->contentHash;
+    }
+
+    public function getOriginalHash(): ?string
+    {
+        return $this->originalHash;
+    }
+
+    public function setOriginalHash(?string $originalHash): static
+    {
+        $this->originalHash = $originalHash;
+
+        return $this;
     }
 
     public function getArchivedAt(): ?\DateTimeInterface
@@ -189,10 +186,10 @@ class CourseAttachment
     }
 
     /**
-     * Remet la taille et l'empreinte du contenu en clair, apres que setContent() les a recalculees
-     * sur le contenu chiffre.
+     * Taille et empreinte (SHA-256) du contenu en clair. Le contenu lui-meme, chiffre, est dans un fichier
+     * hors de la base, que cette empreinte designe (voir CourseAttachmentStorage).
      */
-    public function restoreMeasures(int $sizeBytes, string $contentHash): static
+    public function setMeasures(int $sizeBytes, string $contentHash): static
     {
         $this->sizeBytes = $sizeBytes;
         $this->contentHash = $contentHash;

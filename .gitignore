@@ -21,6 +21,8 @@
 /bdd/data.db
 /bdd/*.db
 /bdd/*.backup-*
+# Fichiers des tickets de caisse (chiffrés), sortis de la base
+/bdd/tickets/
 
 ###> symfony/webpack-encore-bundle ###
 /node_modules/

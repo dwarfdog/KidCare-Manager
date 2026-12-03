@@ -13,9 +13,46 @@ final class CourseReceiptFilePreparer
 {
     private const HEIC_EXTENSIONS = ['heic', 'heif'];
     private const HEIC_MIME_TYPES = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence'];
+    private const HEIC_BRANDS = ['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx', 'hevm', 'hevs', 'mif1', 'msf1'];
     private const LIGHT_MAX_SIDE = 2000;
     private const LIGHT_QUALITY = 80;
     private const LIGHT_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp'];
+
+    /**
+     * Vrai si l'image peut etre ouverte sans depasser la memoire permise a PHP. Une photo de telephone de
+     * plusieurs dizaines de millions de points arretait sinon net la lecture (erreur fatale), et le ticket
+     * restait « en cours de lecture ». Quand elle ne tient pas, les traitements de confort (version legere,
+     * decoupe en colonnes, masquage) sont sautes; la lecture optique, elle, se fait hors de PHP.
+     */
+    public static function fitsInMemory(string $content): bool
+    {
+        $size = @getimagesizefromstring($content);
+        $limit = self::memoryLimit();
+        if ($size === false || $limit <= 0) {
+            // Format que PHP ne mesure pas, ou memoire sans plafond: rien a prevoir ici.
+            return true;
+        }
+
+        // Cinq octets par point une fois l'image ouverte, autant pour sa copie de travail, et une marge fixe.
+        return memory_get_usage(true) + $size[0] * $size[1] * 10 + 16 * 1024 * 1024 <= $limit;
+    }
+
+    /** Plafond de memoire de PHP en octets, ou 0 quand il n'y en a pas. */
+    private static function memoryLimit(): int
+    {
+        $raw = trim((string) ini_get('memory_limit'));
+        if ($raw === '' || $raw === '-1') {
+            return 0;
+        }
+        $value = (int) $raw;
+
+        return match (strtolower(substr($raw, -1))) {
+            'g' => $value * 1024 * 1024 * 1024,
+            'm' => $value * 1024 * 1024,
+            'k' => $value * 1024,
+            default => $value,
+        };
+    }
 
     public function isHeic(string $mimeType, string $extension): bool
     {
@@ -28,6 +65,11 @@ final class CourseReceiptFilePreparer
      */
     public function heicToJpeg(string $path): string
     {
+        // Le format est verifie sur le contenu, pas sur le nom du fichier: seul un vrai HEIC part vers l'outil de conversion.
+        $head = (string) @file_get_contents($path, false, null, 0, 12);
+        if (strlen($head) < 12 || substr($head, 4, 4) !== 'ftyp' || !in_array(substr($head, 8, 4), self::HEIC_BRANDS, true)) {
+            throw new \RuntimeException('Ce fichier porte l\'extension d\'une photo HEIC mais n\'en est pas une : il n\'a pas été lu.');
+        }
         $target = @tempnam(sys_get_temp_dir(), 'course_heic_');
         if ($target === false) {
             throw new \RuntimeException('Impossible de créer un fichier temporaire pour convertir la photo.');
@@ -81,7 +123,7 @@ final class CourseReceiptFilePreparer
             return null;
         }
         $content = @file_get_contents($path);
-        $image = $content !== false ? @imagecreatefromstring($content) : false;
+        $image = $content !== false && self::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
         if ($image === false) {
             return null;
         }

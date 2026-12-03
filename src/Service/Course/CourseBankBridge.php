@@ -18,6 +18,7 @@ use App\Repository\CourseReceiptPaymentRepository;
 use App\Repository\CourseReceiptRepository;
 use App\Service\BankAuditLogger;
 use App\Service\BankEncryptionService;
+use App\Service\BankTransactionManager;
 use App\Service\BankTransactionSplitManager;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -42,6 +43,7 @@ final class CourseBankBridge
     public const WIDE_WINDOW_DAYS = 120;
 
     public const RELEASE_REMOVED = 'removed';
+    public const RELEASE_ARCHIVED = 'archived';
     public const RELEASE_DETACHED = 'detached';
     public const RELEASE_KEPT = 'kept';
 
@@ -56,6 +58,7 @@ final class CourseBankBridge
         private readonly BankTransactionSplitManager $splitManager,
         private readonly BankCategoryRepository $categories,
         private readonly CourseReceiptPaymentRepository $payments,
+        private readonly BankTransactionManager $transactionManager,
     ) {
     }
 
@@ -68,9 +71,15 @@ final class CourseBankBridge
      * Une operation deja portee en partie par d'autres tickets compte pour ce qu'il lui reste: celle de
      * 14,36 euros dont 13,28 sont deja pris peut porter un ticket de 1,08 ("shared" est alors vrai).
      *
-     * @return list<array{transaction: BankTransaction, proposed: bool, current: bool, gap: int, shared: bool}>
+     * $keep designe l'operation que ce paiement porte deja: elle reste proposee, en tete, meme quand le
+     * montant du paiement a change depuis ("difference" dit alors de combien). Sans cela, corriger le
+     * total d'un ticket confirme faisait detacher ou supprimer son operation au profit d'une nouvelle.
+     * "editable" est vrai quand le ticket a cree cette operation et que rien ne la fige: elle prendra
+     * le nouveau montant a l'enregistrement.
+     *
+     * @return list<array{transaction: BankTransaction, proposed: bool, current: bool, gap: int, shared: bool, difference: float, editable: bool}>
      */
-    public function candidates(User $user, ?BankAccount $account, float $amount, \DateTimeInterface $date, ?CourseReceipt $receipt = null): array
+    public function candidates(User $user, ?BankAccount $account, float $amount, \DateTimeInterface $date, ?CourseReceipt $receipt = null, ?string $keep = null): array
     {
         if ($amount < 0.005 || ($account !== null && $account->getUser() !== $user)) {
             return [];
@@ -80,19 +89,42 @@ final class CourseBankBridge
         $carried = $this->payments->carriedAmounts($user, $receipt);
 
         $found = [];
+        $listed = [];
         foreach ($this->around($user, $account, $day, self::WIDE_WINDOW_DAYS) as $transaction) {
             $taken = $carried[$transaction->getId()] ?? 0.0;
             if (abs($transaction->getAbsoluteAmount() - $taken - $amount) >= 0.005) {
                 continue;
             }
             $gap = $this->gap($day, $transaction);
+            $listed[$transaction->getId()] = true;
             $found[] = [
                 'transaction' => $transaction,
                 'proposed' => $gap >= -self::WINDOW_BEFORE_DAYS && $gap <= self::WINDOW_AFTER_DAYS,
                 'current' => isset($current[$transaction->getId()]),
                 'gap' => $gap,
                 'shared' => $taken >= 0.005,
+                'difference' => 0.0,
+                'editable' => false,
             ];
+        }
+        foreach ($keep !== null && $receipt !== null ? $receipt->getPayments() : [] as $payment) {
+            $transaction = $payment->getBankTransaction();
+            if ($transaction === null || $transaction->getPublicId() !== $keep || isset($listed[$transaction->getId()]) || $transaction->isArchived()
+                || ($account !== null && $transaction->getAccount() !== $account)) {
+                continue;
+            }
+            $taken = $carried[$transaction->getId()] ?? 0.0;
+            $gap = $this->gap($day, $transaction);
+            $found[] = [
+                'transaction' => $transaction,
+                'proposed' => $gap >= -self::WINDOW_BEFORE_DAYS && $gap <= self::WINDOW_AFTER_DAYS,
+                'current' => true,
+                'gap' => $gap,
+                'shared' => $taken >= 0.005,
+                'difference' => round($transaction->getAbsoluteAmount() - $taken - $amount, 2),
+                'editable' => !$payment->isAttachedExisting() && !$this->isFrozen($transaction),
+            ];
+            break;
         }
         usort($found, static fn (array $a, array $b): int => [$b['current'], $b['proposed'], abs($a['gap'])] <=> [$a['current'], $a['proposed'], abs($b['gap'])]);
 
@@ -434,12 +466,15 @@ final class CourseBankBridge
     /**
      * Libere l'operation d'un paiement (ticket archive, ou paiement retire a la correction):
      *  - operation rattachee: elle retrouve sa categorie et sa ventilation d'avant, et reste dans la Banque;
-     *  - operation creee par le ticket: supprimee, sauf si elle est figee (verifiee ou reconnue dans un
-     *    releve), auquel cas elle reste dans la Banque telle quelle.
+     *  - operation creee par le ticket et figee (verifiee ou reconnue dans un releve): elle reste dans
+     *    la Banque telle quelle;
+     *  - operation creee par le ticket, ticket archive ($archiveCreated): elle est archivee dans la
+     *    Banque, ou elle ne compte plus mais reste consultable (decision du 03/12/2026);
+     *  - operation creee par le ticket, paiement retire a la correction: elle est supprimee.
      *
      * @return self::RELEASE_*|null null quand le paiement ne portait pas d'operation
      */
-    public function release(User $user, CourseReceiptPayment $payment): ?string
+    public function release(User $user, CourseReceiptPayment $payment, bool $archiveCreated = false): ?string
     {
         $transaction = $payment->getBankTransaction();
         $payment->setBankTransaction(null);
@@ -455,6 +490,12 @@ final class CourseBankBridge
         }
         if ($this->isFrozen($transaction) || $transaction->isArchived()) {
             return self::RELEASE_KEPT;
+        }
+        if ($archiveCreated) {
+            $this->transactionManager->archive($user, $transaction);
+            $this->auditLogger->record($user, 'bank.courses.archive_receipt_transaction', 'bank_transaction', $transaction->getPublicId(), ['receipt' => $payment->getReceipt()?->getPublicId()]);
+
+            return self::RELEASE_ARCHIVED;
         }
 
         $this->auditLogger->record($user, 'bank.courses.remove_receipt_transaction', 'bank_transaction', $transaction->getPublicId(), ['receipt' => $payment->getReceipt()?->getPublicId()]);

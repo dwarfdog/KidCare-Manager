@@ -2,8 +2,8 @@
 
 namespace App\Service\Course;
 
-use App\Entity\CourseExternalPrice;
 use App\Entity\CourseOffer;
+use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProductAlias;
 use App\Entity\CourseReceipt;
 use App\Entity\CourseStore;
@@ -18,6 +18,7 @@ final class CourseStoreManager
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
         private readonly CourseAuditLogger $auditLogger,
+        private readonly CoursePriceObservationWriter $priceWriter,
     ) {
     }
 
@@ -46,8 +47,8 @@ final class CourseStoreManager
 
     /**
      * Fusionne un magasin dans un autre: le meme magasin cree deux fois sous deux noms (l'en-tete du
-     * ticket lu de deux facons). Ses tickets, ses offres, ses prix publics et ses libelles appris passent
-     * a l'autre; son nom devient un en-tete reconnu de l'autre; il est archive. Rien ne change dans la Banque.
+     * ticket lu de deux facons). Ses tickets, ses offres, ses prix publics, ses prix du jour et ses libelles
+     * appris passent a l'autre; son nom devient un en-tete reconnu de l'autre; il est archive. Rien ne change dans la Banque.
      *
      * @return int nombre de tickets repris
      */
@@ -61,7 +62,10 @@ final class CourseStoreManager
 
         $moved = $move(CourseReceipt::class);
         $move(CourseOffer::class);
-        $move(CourseExternalPrice::class);
+        // Le releve des prix suit (achats, offres, prix publics, prix du web): sans cela ses prix restaient
+        // sur le magasin archive, donc ignores.
+        $move(CoursePriceObservation::class);
+        $this->priceWriter->touch();
         $move(CourseStoreAlias::class);
         // Un libelle deja appris dans le magasin garde y reste; les autres le rejoignent.
         $known = array_column($this->entityManager->createQuery(sprintf('SELECT a.normalizedLabel AS label FROM %s a WHERE a.store = :target', CourseProductAlias::class))->setParameter('target', $target)->getArrayResult(), 'label');
@@ -78,6 +82,10 @@ final class CourseStoreManager
         }
         if ($target->getOsmRef() === null && $source->getOsmRef() !== null) {
             $target->setOsmRef($source->getOsmRef())->setPosition($source->getLatitude(), $source->getLongitude());
+        }
+        // C'est le meme magasin: s'il etait un magasin d'habitude sous l'un de ses deux noms, il le reste.
+        if ($source->isUsual()) {
+            $target->setUsual(true);
         }
         $source->archive();
         $this->auditLogger->record($user, 'courses.store.merge', 'course_store', $target->getPublicId(), ['merged' => $source->getPublicId(), 'receipts' => $moved]);

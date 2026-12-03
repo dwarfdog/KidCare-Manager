@@ -17,6 +17,22 @@ parameters:
     app.tesseract_binary_path: '%env(TESSERACT_BINARY_PATH)%'
     app.tesseract_languages: '%env(TESSERACT_LANGUAGES)%'
     app.ghostscript_binary_path: '%env(GHOSTSCRIPT_BINARY_PATH)%'
+    # Courses, alertes sur les produits d'habitude: ecart (en pour cent) a partir duquel une hausse, une baisse
+    # ou un « moins cher ailleurs » est signale, et periode (en mois) sur laquelle la hausse ou la baisse se mesure.
+    app.courses.alert_percent: 10
+    app.courses.alert_months: 3
+    # Courses, relecture d'un ticket: une ligne est signalee quand son prix vaut au moins « high » fois le dernier
+    # prix connu du produit, ou au plus « low » fois (le double ou la moitie). Signalement seul, jamais bloquant.
+    app.courses.price_check_high: 2.0
+    app.courses.price_check_low: 0.5
+    # Budget Claude: taux fixe d'affichage, 1 dollar = tant d'euros (le budget est tenu en dollars).
+    app.courses.ai_euro_rate: 0.92
+    # Comptes administrateurs: un login ou plusieurs separes par des virgules (ADMIN_ACCOUNT). Absent ou vide: aucun.
+    app.admin_account_none: ''
+    app.admin_account: '%env(default:app.admin_account_none:ADMIN_ACCOUNT)%'
+    # Inscription par l'ecran: fermee, sauf REGISTRATION_OPEN=1. Les comptes se creent par « php bin/console app:user:create ».
+    app.registration_open_default: false
+    app.registration_open: '%env(default:app.registration_open_default:bool:REGISTRATION_OPEN)%'
 
 services:
     # default configuration for services in *this* file
@@ -37,6 +53,16 @@ services:
             string $tesseractBinaryPath: '%app.tesseract_binary_path%'
             string $tesseractLanguages: '%app.tesseract_languages%'
             string $ghostscriptBinaryPath: '%app.ghostscript_binary_path%'
+            int $courseAlertPercent: '%app.courses.alert_percent%'
+            int $courseAlertMonths: '%app.courses.alert_months%'
+            float $coursePriceCheckHigh: '%app.courses.price_check_high%'
+            float $coursePriceCheckLow: '%app.courses.price_check_low%'
+            float $aiEuroRate: '%app.courses.ai_euro_rate%'
+            string $adminAccount: '%app.admin_account%'
+            bool $registrationOpen: '%app.registration_open%'
+            # Secret de l'application: sert aux empreintes des codes de secours de la seconde etape.
+            string $appSecret: '%kernel.secret%'
+            string $projectDir: '%kernel.project_dir%'
             # Cle de l'API Claude (Anthropic), posee dans .env.local. Absente: la lecture par Claude reste eteinte.
             $claudeApiKey: '%env(default::CLAUDE_API_KEY)%'
 
@@ -48,6 +74,11 @@ services:
             - '../src/DependencyInjection/'
             - '../src/Entity/'
             - '../src/Kernel.php'
+
+    # Seconde etape de connexion: le fournisseur de l'application, sous le nom « code ».
+    App\Security\SecondStepProvider:
+        tags:
+            - { name: scheb_two_factor.provider, alias: code }
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones

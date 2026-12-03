@@ -20,6 +20,7 @@ final class CourseStructuredRowReader
     /** @return array{delimiter:string, headers:string[], rows:array<int,array<string,string>>} */
     public function inspectCsv(string $content): array
     {
+        $content = PlainTextExtractor::utf8($content);
         $first = strtok($content, "\r\n") ?: '';
         $delimiters = [';' => substr_count($first, ';'), ',' => substr_count($first, ','), "\t" => substr_count($first, "\t")];
         arsort($delimiters);
@@ -163,7 +164,8 @@ final class CourseStructuredRowReader
     {
         $value = trim(str_replace(["\xc2\xa0", ' '], '', $value));
         if (str_contains($value, ',') && str_contains($value, '.')) {
-            $value = str_replace('.', '', $value);
+            // Le dernier des deux signes est celui des decimales: « 1.234,56 » comme « 1,234.56 ».
+            $value = strrpos($value, ',') > strrpos($value, '.') ? str_replace('.', '', $value) : str_replace(',', '', $value);
         }
 
         return (float) str_replace(',', '.', $value);

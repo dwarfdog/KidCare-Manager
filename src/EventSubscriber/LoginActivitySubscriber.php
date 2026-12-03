@@ -30,6 +30,10 @@ final class LoginActivitySubscriber implements EventSubscriberInterface
         if (!$user instanceof User) {
             return;
         }
+        // Mot de passe juste mais seconde etape pas encore passee: ce n'est pas encore une connexion.
+        if ($event->getAuthenticatedToken() instanceof \Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface) {
+            return;
+        }
         // A returning owner is active again before the global inactivity audit.
         $user->setLastLoginAt(new \DateTime());
         $this->entityManager->flush();

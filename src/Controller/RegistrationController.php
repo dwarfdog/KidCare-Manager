@@ -24,9 +24,16 @@ class RegistrationController extends AbstractController
         Security $security,
         EntityManagerInterface $entityManager,
         EmailVerificationService $verificationService,
+        bool $registrationOpen,
     ): Response {
         if ($this->getUser() !== null) {
             return $this->redirectToRoute('app_home');
+        }
+        if (!$registrationOpen) {
+            // Inscription fermee (REGISTRATION_OPEN absent): les comptes se creent par app:user:create.
+            $this->addFlash('error', 'Les inscriptions sont fermées. Demandez un compte à l\'administrateur.');
+
+            return $this->redirectToRoute('app_login');
         }
 
         $user = new User();

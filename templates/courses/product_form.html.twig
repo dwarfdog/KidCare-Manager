@@ -28,7 +28,7 @@
                 {% endif %}
                 {{ product.categoryByUser ? 'Sa catégorie est la vôtre : la recherche ne la remplace pas.' : 'Sa catégorie a été proposée par la machine : la recherche peut la remplacer.' }}
             </p>
-            {% if product.imageUrl %}<img src="{{ product.imageUrl }}" alt="" referrerpolicy="no-referrer" class="mt-3 h-24 w-24 rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+            {% if product.pictureRef or product.imageUrl %}<img src="{{ product.pictureRef ? path('app_courses_picture', {publicId: product.pictureRef}) : product.imageUrl }}" alt="" referrerpolicy="no-referrer" class="mt-3 h-24 w-24 rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
             {% if researchConfigured is defined and researchConfigured %}
                 <form method="post" action="{{ path('app_courses_product_research', {publicId: product.publicId}) }}" class="mt-4" data-controller="busy" data-action="submit->busy#show">
                     <input type="hidden" name="_token" value="{{ csrf_token('courses_product_research_' ~ product.publicId) }}">
@@ -55,7 +55,7 @@
                         {% endfor %}
                     </select>
                 </label>
-                <button class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-code-merge"></i> Fusionner dans ce produit</button>
+                <button class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50"><i class="fa-solid fa-code-merge"></i> Fusionner dans le produit choisi</button>
             </form>
         </div>
     {% endif %}

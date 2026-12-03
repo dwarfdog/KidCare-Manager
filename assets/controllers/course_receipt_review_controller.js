@@ -8,7 +8,7 @@ import { Controller } from '@hotwired/stimulus';
 export default class extends Controller {
     static targets = ['rows', 'template', 'sum', 'gap', 'gapNote', 'adjustButton', 'total', 'date',
         'payments', 'paymentTemplate', 'paymentSum', 'paymentGap', 'summary'];
-    static values = { candidatesUrl: String };
+    static values = { candidatesUrl: String, loginUrl: String };
 
     connect() {
         this.timers = new WeakMap();
@@ -120,6 +120,40 @@ export default class extends Controller {
         this.paymentRows().forEach((row) => this.loadCandidates(row));
     }
 
+    // Bouton « Réessayer » affiche quand les operations de la Banque n'ont pas pu etre lues.
+    retryCandidates(event) {
+        this.loadCandidates(event.currentTarget.closest('[data-payment-row]'));
+    }
+
+    // Les operations de la Banque n'ont pas pu etre lues (reseau coupe, session expiree, erreur du
+    // serveur). Rien n'est choisi a la place de l'utilisateur: proposer « Creer une nouvelle operation »
+    // alors que l'operation existe peut-etre deja ecrirait la depense en double. Le choix d'avant est
+    // garde en memoire (data-selected-operation) et revient des que la lecture reussit.
+    candidatesUnread(row, select, hint, expired) {
+        select.replaceChildren(new Option('Opérations de la Banque non lues', ''));
+        select.value = '';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'font-semibold underline';
+        retry.dataset.action = 'course-receipt-review#retryCandidates';
+        retry.textContent = 'Réessayer';
+        const parts = [];
+        if (expired) {
+            const login = document.createElement('a');
+            login.href = this.loginUrlValue || '/login';
+            login.target = '_blank';
+            login.rel = 'noopener';
+            login.className = 'font-semibold underline';
+            login.textContent = 'Se reconnecter dans un nouvel onglet';
+            parts.push('Votre session a expiré : les opérations de la Banque n\'ont pas été lues, rien n\'est sélectionné. ', login, ', puis ', retry, '. Vos saisies sur cette page sont conservées.');
+        } else {
+            parts.push('Les opérations de la Banque n\'ont pas pu être lues (réseau ou serveur) : rien n\'est sélectionné, pour ne pas créer une dépense en double. ', retry, '.');
+        }
+        hint.replaceChildren(...parts);
+        hint.classList.add('text-amber-700');
+        this.recompute();
+    }
+
     // Charge les operations de la Banque qui peuvent porter cette partie du paiement, tous comptes confondus.
     async loadCandidates(row) {
         const accountSelect = row.querySelector('[data-payment-account]');
@@ -143,23 +177,37 @@ export default class extends Controller {
         let near = [];
         let data = {};
         if (amount && date) {
+            let failed = false;
+            let expired = false;
             try {
-                const url = `${this.candidatesUrlValue}?${new URLSearchParams({ amount, date })}`;
-                const response = await fetch(url, { headers: { Accept: 'application/json' } });
-                if (response.ok) {
+                // "current": l'operation que ce paiement porte deja, a garder dans la liste meme si le montant a change.
+                const query = { amount, date };
+                if (wanted && wanted !== 'new') query.current = wanted;
+                const url = `${this.candidatesUrlValue}?${new URLSearchParams(query)}`;
+                const response = await fetch(url, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+                const json = (response.headers.get('content-type') || '').includes('json');
+                // Session expiree: le serveur repond 401, ou renvoie vers la page de connexion (du HTML).
+                expired = response.status === 401 || response.redirected || (response.ok && !json);
+                if (response.ok && json && !expired) {
                     data = await response.json();
                     candidates = data.candidates || [];
                     near = data.near || [];
+                } else {
+                    failed = true;
                 }
             } catch (error) {
-                candidates = [];
+                failed = true;
+            }
+            if (failed) {
+                this.candidatesUnread(row, select, hint, expired);
+                return;
             }
         }
 
         const proposed = candidates.filter((c) => c.proposed || c.current);
         const others = candidates.filter((c) => !c.proposed && !c.current);
         const sharing = (c) => (c.sharedWith && c.sharedWith.length ? ` · partagée avec le ${c.sharedWith.join(' et le ')}` : '');
-        const text = (c) => `${c.date} · ${c.accountName} · ${c.label} · ${c.amount} €${c.verified ? ' · vérifiée' : ''}${c.planned ? ' · prévue' : ''}${c.current ? ' · opération actuelle du ticket' : ''}${sharing(c)}`;
+const text = (c) => `${c.date} · ${c.accountName} · ${c.label} · ${c.amount} €${c.verified ? ' · vérifiée' : ''}${c.planned ? ' · prévue' : ''}${c.current ? ' · opération actuelle du ticket' : ''}${c.difference ? ` · écart de ${c.difference} € avec ce paiement` : ''}${sharing(c)}`;
         const group = (label, items) => {
             const element = document.createElement('optgroup');
             element.label = label;
@@ -193,7 +241,13 @@ export default class extends Controller {
         const cue = (c) => `${c.amount} € le ${c.date} (${c.accountName}, « ${c.label} »)`;
         const taken = data.taken || [];
         const only = proposed.length === 1 ? proposed[0] : null;
-        if (only && only.sharedWith && only.sharedWith.length) {
+        const chosen = candidates.find((c) => c.id === value);
+        if (chosen && chosen.difference) {
+            // L'operation actuelle du ticket n'a plus le montant de ce paiement (ticket corrige).
+            hint.textContent = chosen.editable
+                ? `L'opération actuelle du ticket est de ${chosen.amount} € : créée par ce ticket, elle reste sélectionnée et prendra le montant de ce paiement à l'enregistrement.`
+                : `L'opération actuelle du ticket est de ${chosen.amount} € (écart de ${chosen.difference} € avec ce paiement). Elle vient de la Banque et garde son montant : corrigez le paiement, ou choisissez une autre opération.`;
+        } else if (only && only.sharedWith && only.sharedWith.length) {
             hint.textContent = only.waiting
                 ? `Aucune opération de ce montant, mais une opération de ${only.amount} € règle en une fois ce ticket et le ${only.sharedWith.join(' et le ')} : elle est sélectionnée. Ce ticket y prend sa part ; le reste garde la catégorie de l'opération jusqu'à la confirmation de l'autre ticket.`
                 : `L'opération de ${only.amount} € est déjà portée en partie par le ${only.sharedWith.join(' et le ')} : ce qu'il en reste est exactement le montant de ce paiement. Elle est sélectionnée, et sa répartition par catégorie réunira les tickets.`;
@@ -208,7 +262,7 @@ export default class extends Controller {
         } else {
             hint.textContent = amount && date ? 'Aucune opération de ce montant autour de cette date, sur aucun compte.' : 'Indiquez la date et le montant pour voir les opérations de la Banque.';
         }
-        hint.classList.toggle('text-amber-700', proposed.length === 0 && (near.length > 0 || taken.length > 0));
+        hint.classList.toggle('text-amber-700', (proposed.length === 0 && (near.length > 0 || taken.length > 0)) || Boolean(chosen && chosen.difference && !chosen.editable));
         this.recompute();
     }
 

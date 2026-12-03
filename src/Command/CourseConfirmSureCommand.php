@@ -54,7 +54,8 @@ final class CourseConfirmSureCommand extends Command
 
         $confirmed = 0;
         $pending = 0;
-        foreach ($this->receipts->findBy(['status' => CourseReceipt::STATUS_PENDING_REVIEW, 'archivedAt' => null], ['id' => 'ASC']) as $receipt) {
+        $before = $this->receipts->findBy(['status' => CourseReceipt::STATUS_PENDING_REVIEW, 'archivedAt' => null], ['id' => 'ASC']);
+        foreach ($before as $receipt) {
             // Un ticket deja confirme en cours de route (second ticket d'une operation partagee) est compte une fois.
             if ($receipt->getUser() === null || !$receipt->isPendingReview()) {
                 continue;
@@ -63,8 +64,9 @@ final class CourseConfirmSureCommand extends Command
             $this->entityManager->flush();
             $io->writeln(sprintf('%s %8s € : %s', $receipt->getPurchaseDate()?->format('d/m/Y') ?? 'sans date ', number_format($receipt->getTotalAmount(), 2, ',', ' '), ($outcome['confirmed'] ? 'CONFIRME, ' : 'à relire, ') . $outcome['reason']));
         }
-        foreach ($this->receipts->findBy(['archivedAt' => null]) as $receipt) {
-            $confirmed += $receipt->isAutoConfirmed() && $receipt->getAutoConfirmedAt() >= new \DateTime('-5 minutes') ? 1 : 0;
+        // Compte exact: les tickets qui etaient a relire au depart et qui sont confirmes a l'arrivee.
+        foreach ($before as $receipt) {
+            $confirmed += $receipt->isConfirmed() ? 1 : 0;
             $pending += $receipt->isPendingReview() ? 1 : 0;
         }
         $io->success(sprintf('%d ticket(s) confirmé(s) sans relecture pendant cette vérification ; %d restent à relire.', $confirmed, $pending));

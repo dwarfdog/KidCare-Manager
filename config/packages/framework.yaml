@@ -5,12 +5,28 @@ framework:
     http_method_override: false
     handle_all_throwables: true
 
+    # Derriere le proxy de l'hebergeur (qui pose le HTTPS): TRUSTED_PROXIES donne son adresse, ou plusieurs
+    # separees par des virgules (« 127.0.0.1 », « 10.0.0.0/8 », ou « private_ranges »). Sans cette variable,
+    # aucun proxy n'est cru: l'adresse du visiteur est celle de la connexion. Elle sert a la limite d'essais
+    # de mot de passe et aux cookies reserves au HTTPS.
+    trusted_proxies: '%env(default::TRUSTED_PROXIES)%'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
+
     # Enables session support. Note that the session will ONLY be started if you read or write from it.
     # Remove or comment this section to explicitly disable session support.
     session:
         handler_id: null
         cookie_secure: auto
         cookie_samesite: lax
+        cookie_httponly: true
+
+    # Seconde etape de connexion: 5 codes faux par compte en 15 minutes, puis plus aucun code n'est accepte
+    # pour ce compte jusqu'a la fin du delai (App\Security\SecondStep). La meme mesure que pour les mots de passe.
+    rate_limiter:
+        second_step:
+            policy: fixed_window
+            limit: 5
+            interval: '15 minutes'
 
     #esi: true
     #fragments: true

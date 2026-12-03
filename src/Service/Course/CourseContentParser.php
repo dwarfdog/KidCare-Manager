@@ -6,7 +6,7 @@ use App\Entity\CourseProduct;
 
 /**
  * Lit la contenance ecrite dans un libelle de ticket ou un nom de produit: "250G", "1,5kg", "70CL",
- * "6X1.15L" (six fois 1,15 l), "X10" (dix pieces). Sert a ramener un prix a la piece a un prix au
+ * "6X1.15L" et "1.15L X6" (six fois 1,15 l), "X3 900G" (900 g en tout), "X10" (dix pieces). Sert a ramener un prix a la piece a un prix au
  * kilo ou au litre, pour comparer deux paquets de tailles differentes.
  */
 final class CourseContentParser
@@ -27,8 +27,14 @@ final class CourseContentParser
     {
         $label = mb_strtolower($label);
 
-        // "6x1,15l", "16 x 125 g": un lot de n contenants.
-        if (preg_match('/(?<![\d.,])(?<count>\d{1,3})\s?x\s?(?<size>\d{1,4}(?:[.,]\d{1,3})?)\s?(?<unit>kg|gr|g|cl|ml|l)(?![a-z])/u', $label, $m) === 1) {
+        // "6x1,15l", "16 x 125 g", "6*33cl": un lot de n contenants.
+        if (preg_match('/(?<![\d.,])(?<count>\d{1,3})\s?[x×*]\s?(?<size>\d{1,4}(?:[.,]\d{1,3})?)\s?(?<unit>kg|gr|g|cl|ml|l)(?![a-z])/u', $label, $m) === 1) {
+            return self::content((float) $m['count'] * self::number($m['size']), $m['unit']);
+        }
+        // "33cl x6", "125 g x 4": la contenance d'un contenant, puis leur nombre. Le total est le produit
+        // des deux (1,98 l, 500 g). A l'inverse, "x3 900g" ecrit le nombre puis le poids total du lot: il
+        // est lu plus bas comme 900 g.
+        if (preg_match('/(?<![\d.,a-z])(?<size>\d{1,4}(?:[.,]\d{1,3})?)\s?(?<unit>kg|gr|g|cl|ml|l)\s?[x×*]\s?(?<count>\d{1,3})(?![\d.,a-z])/u', $label, $m) === 1 && (int) $m['count'] > 1) {
             return self::content((float) $m['count'] * self::number($m['size']), $m['unit']);
         }
         if (preg_match('/(?<![\d.,a-z])(?<size>\d{1,4}(?:[.,]\d{1,3})?)\s?(?<unit>kg|gr|g|cl|ml|l)(?![a-z])/u', $label, $m) === 1) {

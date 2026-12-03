@@ -24,7 +24,7 @@ use Symfony\Component\HttpClient\Psr18Client;
  */
 final class AnthropicReceiptClient implements CourseAiClientInterface
 {
-    private const MAX_TOKENS = 16000;
+    public const MAX_TOKENS = 16000;
     private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
     /** Modeles pour lesquels le repli cote serveur est demande. */

@@ -13,7 +13,10 @@ use App\Repository\CourseSubcategoryRepository;
 use App\Service\Course\CourseCatalog;
 use App\Service\Course\CourseChainRegistry;
 use App\Service\Course\CoursePictureService;
+use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductOrganizer;
+use App\Service\Course\CourseShelfPrices;
+use App\Service\Course\CourseUnits;
 use App\Service\Course\CourseStoreDeduplicator;
 use App\Service\Course\CourseSubcategorySeeder;
 use App\Service\Course\External\CourseChainLogoService;
@@ -49,11 +52,31 @@ final class CourseCardController extends AbstractController
     }
 
     #[Route('/card/{key}', name: 'card', requirements: ['key' => self::KEY], methods: ['GET'])]
-    public function card(string $key, Request $request): Response
+    public function card(string $key, Request $request, CourseShelfPrices $shelfPrices): Response
     {
         $user = $this->getUser();
         $entry = $this->catalog->entry($user, $key) ?? throw $this->createNotFoundException('Produit introuvable.');
         $catalog = $this->catalog->build($user);
+        // Prix vus en rayon deja saisis pour les articles de cette fiche (pour retirer une erreur), et magasins proposes.
+        $articleNames = [];
+        foreach ($entry['articles'] as $article) {
+            $articleNames[(int) $article['product']->getId()] = trim(($article['brand'] ?? '') . ' ' . $article['contentText']) ?: $article['name'];
+        }
+        $shelf = [];
+        foreach ($shelfPrices->recent($user, array_column($entry['articles'], 'product')) as $seen) {
+            $storeId = (int) $seen->getStore()?->getId();
+            if (isset($catalog['stores'][$storeId])) {
+                $shelf[] = [
+                    'id' => $seen->getId(),
+                    'date' => $seen->getObservedOn(),
+                    'store' => $catalog['stores'][$storeId]['name'],
+                    'article' => $articleNames[(int) $seen->getProduct()?->getId()] ?? '',
+                    'sold' => number_format($seen->getUnitPrice(), 2, ',', ' ') . ' €' . ($seen->getUnit() !== CourseProduct::UNIT_PIECE ? ' / ' . CourseUnits::label($seen->getUnit()) : ''),
+                ];
+            }
+        }
+        $shelfStores = array_values($catalog['stores']);
+        usort($shelfStores, static fn (array $a, array $b): int => [!$a['usual'], $a['name']] <=> [!$b['usual'], $b['name']]);
 
         return $this->render($request->isXmlHttpRequest() ? 'courses/_card.html.twig' : 'courses/card_page.html.twig', [
             'entry' => $entry,
@@ -61,13 +84,16 @@ final class CourseCardController extends AbstractController
             'history' => $this->catalog->history($user, $entry),
             'family' => $entry['family'] !== null ? $catalog['families'][$entry['family']] : null,
             'chains' => $catalog['chains'],
+            'shelf' => $shelf,
+            'shelfStores' => $shelfStores,
+            'shelfUntil' => (new \DateTimeImmutable('today'))->modify('+' . CourseShelfPrices::PROMO_DAYS . ' days')->format('Y-m-d'),
             'token' => $this->container->get('security.csrf.token_manager')->getToken(CourseShopController::CSRF)->getValue(),
         ]);
     }
 
     /** Nom usuel, sous-categorie et unite de comparaison d'une fiche. */
     #[Route('/card/{key}/settings', name: 'card_settings', requirements: ['key' => self::KEY], methods: ['POST'])]
-    public function settings(string $key, Request $request, CourseProductOrganizer $organizer, CourseSubcategoryRepository $subcategories): JsonResponse
+    public function settings(string $key, Request $request, CourseProductOrganizer $organizer, CourseProductManager $productManager, CourseSubcategoryRepository $subcategories): JsonResponse
     {
         $this->guard($request);
         $user = $this->getUser();
@@ -87,11 +113,11 @@ final class CourseCardController extends AbstractController
                 if ($group->getCompareUnit() === null) {
                     $group->setCompare($previous->getCompareUnit(), $previous->getCompareLabel())->setCompareByUser($previous->isCompareByUser());
                 }
-                if ($group->getPictureRef() === null) {
-                    $group->setPictureRef($previous->getPictureRef());
-                    $previous->setPictureRef(null);
-                }
-                $previous->archive();
+                // Les lignes de liste et les prix du jour de l'ancien nom usuel suivent le nouveau, sa photo aussi.
+                $productManager->replaceGroup($previous, $group);
+            } elseif ($previous !== null && $group === $previous) {
+                // Meme nom a une majuscule ou un accent pres: c'est l'ecriture du nom usuel qui est corrigee.
+                $organizer->rename($group, $name);
             }
         }
         if ($request->request->has('subcategory')) {

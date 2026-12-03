@@ -115,6 +115,14 @@ class CourseProductGroup
         return $this;
     }
 
+    /** Remet en service un nom usuel archive (annulation d'une reunion faite par Claude). */
+    public function restore(): static
+    {
+        $this->archivedAt = null;
+
+        return $this;
+    }
+
     public function isArchived(): bool
     {
         return $this->archivedAt !== null;

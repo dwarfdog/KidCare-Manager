@@ -6,6 +6,7 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductRepository;
 use App\Service\Course\CourseCatalog;
+use App\Service\Course\CoursePriceAlerts;
 use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductOrganizer;
 use App\Service\Course\CourseProductPriceAnalyticsService;
@@ -25,9 +26,12 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class CourseAnalyticsController extends AbstractController
 {
     #[Route('', name: '', methods: ['GET'])]
-    public function index(Request $request, CourseProductRepository $productRepository, CourseProductGroupRepository $groupRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseProductPriceAnalyticsService $analytics, CourseCatalog $catalog): Response
+    public function index(Request $request, CourseProductRepository $productRepository, CourseProductGroupRepository $groupRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseProductPriceAnalyticsService $analytics, CourseCatalog $catalog, CoursePriceAlerts $alerts): Response
     {
         $context = $this->context($request, $productRepository, $productManager, $analytics);
+        // Ce qui a bouge sur les produits d'habitude, sur la vue d'ensemble seulement.
+        $context['alerts'] = $context['selectedProduct'] === null && trim((string) $request->query->get('group', '')) === '' ? $alerts->forUser($this->getUser()) : [];
+        $context['alertRule'] = $alerts->rule();
         // Le catalogue, pour choisir les produits a comparer par famille et par nom usuel.
         $context['config'] = ['view' => 'compare', 'catalog' => $catalog->clientData($this->getUser()), 'stores' => [], 'state' => null, 'token' => '', 'urls' => ['compare' => $this->generateUrl('app_courses_analytics_compare'), 'card' => $this->generateUrl('app_courses_card', ['key' => 'g00000000000000000000000000'])]];
 
@@ -74,11 +78,19 @@ final class CourseAnalyticsController extends AbstractController
         // Une ligne par enseigne, une colonne par produit; le moins cher de chaque colonne est marque.
         $cells = [];
         $best = [];
+        // Un prix ancien n'est « le moins cher » que si aucune enseigne n'a de prix recent.
+        $bestOld = [];
+        // Nombre d'enseignes ou le prix du produit se compare: « le moins cher » n'a de sens qu'a partir de deux.
+        $rivals = [];
         foreach ($entries as $key => $entry) {
             foreach ($catalog->chainPrices($user, $entry) as $row) {
                 $cells[$row['chain']['key']][$key] = $row;
-                if ($row['comparable'] && (!isset($best[$key]) || $row['value'] < $best[$key])) {
-                    $best[$key] = $row['value'];
+                if ($row['comparable']) {
+                    $rivals[$key] = ($rivals[$key] ?? 0) + 1;
+                    if (!isset($best[$key]) || [$row['old'], $row['value']] < [$bestOld[$key], $best[$key]]) {
+                        $best[$key] = $row['value'];
+                        $bestOld[$key] = $row['old'];
+                    }
                 }
             }
         }
@@ -114,6 +126,8 @@ final class CourseAnalyticsController extends AbstractController
             'chains' => $chains,
             'cells' => $cells,
             'best' => $best,
+            'bestOld' => $bestOld,
+            'rivals' => $rivals,
             'chart' => ['hasData' => $series !== [], 'unitLabel' => (string) $unitLabel, 'series' => $series],
             'points' => array_sum(array_map(static fn (array $one): int => count($one['points']), $series)),
             'apart' => $apart,

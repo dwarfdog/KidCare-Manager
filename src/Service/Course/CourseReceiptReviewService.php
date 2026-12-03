@@ -20,6 +20,7 @@ use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseReceiptLineRepository;
 use App\Repository\CourseReceiptPaymentRepository;
+use App\Repository\CourseReceiptRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -73,6 +74,7 @@ final class CourseReceiptReviewService
         private readonly BankEncryptionService $encryption,
         private readonly CourseAuditLogger $auditLogger,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseReceiptRepository $receiptRepository,
     ) {
     }
 
@@ -224,14 +226,14 @@ final class CourseReceiptReviewService
     }
 
     /**
-     * Archive un ticket et libere ses operations: une operation creee par le ticket est supprimee de la
-     * Banque (sauf si elle est verifiee ou reconnue dans un releve), une operation rattachee retrouve sa
-     * categorie d'avant.
+     * Archive un ticket et libere ses operations: une operation creee par le ticket est archivee dans la
+     * Banque (sauf si elle est verifiee ou reconnue dans un releve: elle y reste telle quelle), une
+     * operation rattachee retrouve sa categorie d'avant.
      */
     public function archive(User $user, CourseReceipt $receipt): void
     {
         $this->notices = [];
-        $this->releaseAll($user, $receipt);
+        $this->releaseAll($user, $receipt, true);
         $receipt->archive();
         $this->auditLogger->record($user, 'courses.receipt.archive', 'course_receipt', $receipt->getPublicId());
     }
@@ -279,6 +281,34 @@ final class CourseReceiptReviewService
         }
 
         return ['lines' => $lines, 'receipts' => count($receipts)];
+    }
+
+    /**
+     * Refait la repartition par categorie des operations de tous les tickets confirmes. A appeler quand
+     * le rattachement des categories de Courses a celles de la Banque a change
+     * (app:courses:remap-categories): sans cela, les operations deja ecrites gardaient l'ancienne categorie.
+     *
+     * @return int nombre de tickets dont la repartition a ete refaite
+     */
+    public function reapplyAllCategories(User $user): int
+    {
+        $count = 0;
+        $offset = 0;
+        do {
+            $receipts = $this->receiptRepository->findConfirmedForUser($user, 200, $offset);
+            foreach ($receipts as $receipt) {
+                foreach ($receipt->getPayments() as $payment) {
+                    if ($payment->getBankTransaction() !== null && !$payment->getBankTransaction()->isArchived()) {
+                        $this->reapplyCategories($user, $receipt);
+                        ++$count;
+                        break;
+                    }
+                }
+            }
+            $offset += 200;
+        } while (count($receipts) === 200);
+
+        return $count;
     }
 
     /** Refait la repartition par categorie des operations d'un ticket confirme, d'apres ses lignes. */
@@ -732,10 +762,10 @@ final class CourseReceiptReviewService
      * repartition est refaite avec eux; sinon elle retrouve son etat d'avant (ou disparait si le ticket
      * l'avait creee).
      */
-    private function releasePayment(User $user, CourseReceipt $receipt, \App\Entity\CourseReceiptPayment $payment, BankTransaction $transaction): void
+    private function releasePayment(User $user, CourseReceipt $receipt, \App\Entity\CourseReceiptPayment $payment, BankTransaction $transaction, bool $archiveCreated = false): void
     {
         $others = $payment->isAttachedExisting() ? count($this->paymentRepository->findForTransaction($user, $transaction, $receipt)) : 0;
-        $outcome = $this->bankBridge->release($user, $payment);
+        $outcome = $this->bankBridge->release($user, $payment, $archiveCreated);
         if ($others > 0 && $outcome === CourseBankBridge::RELEASE_DETACHED) {
             $this->applyCategoriesOf($user, $transaction, $receipt, false);
             $this->notices[] = sprintf('L\'opération du %s (%s €) est détachée de ce ticket ; elle reste portée par %d autre(s) ticket(s), et sa répartition a été refaite.', $transaction->getDate()->format('d/m/Y'), $this->euros($transaction->getAbsoluteAmount()), $others);
@@ -745,12 +775,13 @@ final class CourseReceiptReviewService
         $this->noteRelease($outcome, $transaction);
     }
 
-    private function releaseAll(User $user, CourseReceipt $receipt): void
+    /** @param bool $archiveCreated le ticket est archive: l'operation qu'il a creee est archivee, pas supprimee */
+    private function releaseAll(User $user, CourseReceipt $receipt, bool $archiveCreated = false): void
     {
         foreach ($receipt->getPayments() as $payment) {
             $transaction = $payment->getBankTransaction();
             if ($transaction !== null) {
-                $this->releasePayment($user, $receipt, $payment, $transaction);
+                $this->releasePayment($user, $receipt, $payment, $transaction, $archiveCreated);
             }
         }
     }
@@ -762,6 +793,8 @@ final class CourseReceiptReviewService
             $this->notices[] = sprintf('L\'opération %s est restée dans la Banque : elle est vérifiée ou reconnue dans un relevé. Elle n\'est plus liée au ticket.', $what);
         } elseif ($outcome === CourseBankBridge::RELEASE_DETACHED) {
             $this->notices[] = sprintf('L\'opération %s est détachée du ticket et a retrouvé sa catégorie d\'avant.', $what);
+        } elseif ($outcome === CourseBankBridge::RELEASE_ARCHIVED) {
+            $this->notices[] = sprintf('L\'opération %s, créée par le ticket, est archivée dans la Banque : elle ne compte plus dans le solde et reste consultable dans les Archives.', $what);
         } elseif ($outcome === CourseBankBridge::RELEASE_REMOVED) {
             $this->notices[] = sprintf('L\'opération %s, créée par le ticket, est retirée de la Banque.', $what);
         }

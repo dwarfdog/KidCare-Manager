@@ -3,17 +3,18 @@
 namespace App\Service\Course\Ai;
 
 use App\Entity\User;
-use App\Service\Course\CourseBackgroundReader;
+use App\Service\Course\CourseQueue;
 
 /**
  * Lance a part la recherche des produits qui viennent d'entrer au catalogue, quand la recherche
- * automatique est active et que le plafond du mois n'est pas atteint. La page n'attend pas.
+ * automatique est active et que le budget Claude du compte est ouvert. La page n'attend pas: le travail
+ * passe par la file (App\Service\Course\CourseQueue).
  */
 final class CourseProductResearchLauncher
 {
     public function __construct(
         private readonly CourseProductResearcher $researcher,
-        private readonly CourseBackgroundReader $background,
+        private readonly CourseQueue $queue,
     ) {
     }
 
@@ -24,12 +25,12 @@ final class CourseProductResearchLauncher
             return false;
         }
 
-        return $this->background->launchCommand(['app:courses:research-products', '--auto', '--user=' . $user->getId()]);
+        return $this->queue->research($user, true);
     }
 
     /** Lance a part la recherche de tous les produits jamais recherches, a la demande de l'utilisateur. */
     public function launchAll(User $user): bool
     {
-        return $this->background->launchCommand(['app:courses:research-products', '--user=' . $user->getId()]);
+        return $this->queue->research($user, false);
     }
 }

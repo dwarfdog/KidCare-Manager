@@ -16,17 +16,43 @@ security:
         main:
             lazy: true
             provider: app_user_provider
+            # Requete de fond sans session: 401 en JSON au lieu de la page de connexion (session expiree).
+            entry_point: App\Security\SessionExpiredEntryPoint
+            # Requete de fond refusee (jeton perime apres renouvellement de session): 403 en JSON.
+            access_denied_handler: App\Security\StalePageAccessDeniedHandler
             form_login:
                 login_path: app_login
                 check_path: app_login
                 enable_csrf: true
+            # Essais de mot de passe: 5 echecs par identifiant et par adresse en 15 minutes (25 par adresse, tous
+            # identifiants confondus), puis la connexion est refusee jusqu'a la fin du delai. Une connexion reussie
+            # remet le compteur a zero.
+            login_throttling:
+                max_attempts: 5
+                interval: '15 minutes'
+            # Deconnexion protegee: le lien porte un jeton (logout_path() dans les gabarits), un lien pose sur un
+            # autre site ne peut pas deconnecter l'utilisateur.
             logout:
                 path: app_logout
                 target: app_home
+                enable_csrf: true
+            # Seconde etape (facultative, activee par chacun dans « Compte »): apres un mot de passe juste, le
+            # code de l'application d'authentification ou un code de secours. Tant qu'il n'est pas donne, toutes
+            # les pages renvoient a l'ecran du code; le cookie « rester connecte » n'est pose qu'apres lui.
+            two_factor:
+                auth_form_path: 2fa_login
+                check_path: 2fa_login_check
+                enable_csrf: true
+                authentication_required_handler: App\Security\SecondStepRequiredHandler
             remember_me:
                 secret: '%kernel.secret%'
                 lifetime: 604800 # 1 week in seconds
                 always_remember_me: true
+                # Cookie illisible par le JavaScript, jamais envoye depuis un autre site, et reserve au HTTPS des
+                # que le site est servi en HTTPS (« auto »: il reste utilisable en HTTP sur le poste).
+                httponly: true
+                samesite: lax
+                secure: auto
 
             # activate different ways to authenticate
             # https://symfony.com/doc/current/security.html#the-firewall
@@ -37,7 +63,12 @@ security:
     # Easy way to control access for large sections of your site
     # Note: Only the *first* access control that matches will be used
     access_control:
-        # - { path: ^/admin, roles: ROLE_ADMIN }
+        # Panneau d'administration: comptes de la variable ADMIN_ACCOUNT seulement (App\Security\AdminAccounts).
+        - { path: ^/admin, roles: ROLE_ADMIN }
+        # Seconde etape: on peut toujours abandonner (deconnexion), et l'ecran du code n'existe qu'entre le
+        # mot de passe et le code.
+        - { path: ^/logout, roles: PUBLIC_ACCESS }
+        - { path: ^/2fa, roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
         # - { path: ^/profile, roles: ROLE_USER }
 
 when@test:

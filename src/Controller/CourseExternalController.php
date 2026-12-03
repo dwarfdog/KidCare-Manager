@@ -123,7 +123,10 @@ class CourseExternalController extends AbstractController
         }
         $entityManager->flush();
 
-        return $this->redirect((string) $request->request->get('back') ?: $this->generateUrl('app_courses_stores_nearby'));
+        // Retour a la page d'ou l'on vient, seulement si c'est une adresse de cette application.
+        $back = (string) $request->request->get('back');
+
+        return $this->redirect(preg_match('#^/(?![/\\\\])#', $back) === 1 ? $back : $this->generateUrl('app_courses_stores_nearby'));
     }
 
     #[Route('/stores/nearby/forget', name: 'stores_nearby_forget', methods: ['POST'])]
@@ -191,7 +194,7 @@ class CourseExternalController extends AbstractController
             if (!$this->isCsrfTokenValid('courses_product_external_' . $publicId, (string) $request->request->get('_token'))) {
                 throw $this->createAccessDeniedException('Token CSRF invalide.');
             }
-            $product->setBarcode((string) $request->request->get('barcode'));
+            $product->setBarcode((string) $request->request->get('barcode'))->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
             $entityManager->flush();
             $this->addFlash($product->getBarcode() !== null ? 'success' : 'error', $product->getBarcode() !== null ? 'Code-barres enregistré sur la fiche du produit.' : 'Ce code-barres n\'est pas valide.');
 

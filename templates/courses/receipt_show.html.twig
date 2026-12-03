@@ -73,7 +73,11 @@
                 <p class="text-xs text-slate-500">Le libellé du ticket était associé au mauvais produit ? Corrigez-le ci-dessous : l'association sera mémorisée pour ce magasin.</p>
             {% endif %}
         </div>
-        <div class="overflow-x-auto">
+        <div class="overflow-x-auto" data-controller="course-product-select">
+            {% if receipt.isConfirmed and receipt.store and not receipt.isArchived %}
+                {# Liste des produits ecrite une seule fois: chaque ligne la reprend a l'ouverture de sa liste. #}
+                <template data-course-product-select-target="options">{% for label, product in productChoices %}<option value="{{ product.publicId }}">{{ label }}</option>{% endfor %}</template>
+            {% endif %}
             <table class="min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50">
                     <tr>
@@ -96,10 +100,8 @@
                                 {% elseif receipt.isConfirmed and receipt.store and not receipt.isArchived %}
                                     <form method="post" action="{{ path('app_courses_receipt_line_reassign_product', {publicId: receipt.publicId, linePublicId: row.publicId}) }}" class="flex items-center gap-1">
                                         <input type="hidden" name="_token" value="{{ csrf_token('courses_line_product_' ~ row.publicId) }}">
-                                        <select name="product" class="rounded-md border border-slate-300 px-2 py-1 text-xs">
-                                            {% for label, product in productChoices %}
-                                                <option value="{{ product.publicId }}" {{ row.product and row.product.publicId == product.publicId ? 'selected' }}>{{ label }}</option>
-                                            {% endfor %}
+                                        <select name="product" required class="max-w-[16rem] rounded-md border border-slate-300 px-2 py-1 text-xs" data-action="focus->course-product-select#fill pointerdown->course-product-select#fill">
+                                            {% if row.product %}<option value="{{ row.product.publicId }}" selected>{{ row.productName }}</option>{% else %}<option value="" selected>Choisir</option>{% endif %}
                                         </select>
                                         <button type="submit" class="rounded-md border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50" data-tippy-content="Corriger le produit associé">OK</button>
                                     </form>
@@ -133,7 +135,7 @@
     {% endif %}
 
     {% if not receipt.isArchived %}
-        <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il restera consultable dans les Archives. Dans la Banque : une opération créée par ce ticket est retirée (sauf si elle est vérifiée), une opération rattachée retrouve sa catégorie d'avant." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
+        <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il restera consultable dans les Archives. Dans la Banque : une opération créée par ce ticket est archivée (elle ne compte plus dans le solde et reste dans les Archives ; vérifiée ou reconnue dans un relevé, elle reste telle quelle), une opération rattachée retrouve sa catégorie d'avant." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
             <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_archive_' ~ receipt.publicId) }}">
             <button class="inline-flex items-center gap-2 text-sm font-medium text-rose-700 hover:text-rose-900"><i class="fa-solid fa-box-archive"></i> Archiver ce ticket</button>
         </form>

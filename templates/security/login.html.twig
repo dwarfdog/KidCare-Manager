@@ -20,7 +20,7 @@
             {% if app.user %}
                 <div class="rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
                     Connecté en tant que {{ app.user.userIdentifier }}.
-                    <a href="{{ path('app_logout') }}" class="font-medium underline">Déconnexion</a>
+                    <a href="{{ logout_path('main') }}" class="font-medium underline">Déconnexion</a>
                 </div>
             {% endif %}
 
@@ -46,10 +46,12 @@
             </button>
         </form>
 
+        {% if registration_open %}
         <p class="mt-5 text-center text-sm text-slate-500">
             Pas encore de compte ?
             <a href="{{ path('app_register') }}" class="font-medium text-sky-700 hover:text-sky-800">Créer un compte</a>
         </p>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

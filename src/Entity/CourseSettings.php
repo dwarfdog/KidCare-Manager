@@ -8,8 +8,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Reglages de la partie Courses d'un utilisateur: lecture par Claude (modele, lecture automatique,
- * plafond mensuel), communes autour desquelles chercher des magasins, age au-dela duquel un prix
+ * Reglages de la partie Courses d'un utilisateur: lecture par Claude (modele, lecture automatique),
+ * budget Claude du compte (palier choisi, palier paye, garde-fou de l'administrateur), communes autour desquelles chercher des magasins, age au-dela duquel un prix
  * releve est signale comme ancien.
  */
 #[ORM\Entity(repositoryClass: CourseSettingsRepository::class)]
@@ -31,10 +31,16 @@ class CourseSettings
     public const DEFAULT_AI_MODEL = 'claude-opus-5-5';
 
     /** Modeles proposes dans les reglages, du plus capable au moins cher. */
+    /** Paliers de budget proposes a un compte, en dollars par mois. */
+    public const AI_PLANS = [5, 10, 15];
+    public const DEFAULT_ADMIN_CAP = 100;
+
     public const AI_MODELS = [
         'claude-opus-5-5' => 'Claude Opus 5.5',
         'claude-sonnet-5-5' => 'Claude Sonnet 5.5',
         'claude-haiku-5-5' => 'Claude Haiku 5.5',
+        'claude-fable-5-2' => 'Claude Fable 5.2',
+        'claude-fable-5-1' => 'Claude Fable 5.1',
     ];
 
     /** Relire avec Claude, sans demander, un ticket dont les lignes ne tombent pas juste avec le total. */
@@ -43,10 +49,6 @@ class CourseSettings
 
     #[ORM\Column(length: 40, options: ['default' => self::DEFAULT_AI_MODEL])]
     private string $aiModel = self::DEFAULT_AI_MODEL;
-
-    /** Nombre de lectures automatiques par Claude autorisees par mois civil. */
-    #[ORM\Column(options: ['default' => 50])]
-    private int $aiMonthlyCap = 50;
 
     /**
      * Communes autour desquelles chercher des magasins.
@@ -78,13 +80,73 @@ class CourseSettings
     #[ORM\Column(length: 40, options: ['default' => self::DEFAULT_AI_MODEL])]
     private string $productAiModel = self::DEFAULT_AI_MODEL;
 
-    /** Nombre de produits recherches automatiquement par mois civil, au plus. 0: jamais sans le demander. */
-    #[ORM\Column(options: ['default' => 0])]
-    private int $productResearchMonthlyCap = 0;
+    /** Parcours de courses: nombre de magasins au plus (1 a 3). */
+    #[ORM\Column(options: ['default' => 2])]
+    private int $routeMaxStores = 2;
+
+    /** Parcours de courses: gain, en centimes, a partir duquel un magasin de plus est conseille. */
+    #[ORM\Column(options: ['default' => 300])]
+    private int $routeMinGainCents = 300;
+
+    /** Mode avance: montrer la recherche payante des prix du jour par Claude sur l'ecran de liste. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $dayPricesEnabled = false;
+
+    /** Palier de budget choisi par l'utilisateur, en dollars par mois (voir AI_PLANS); null: aucun. */
+    #[ORM\Column(nullable: true)]
+    private ?int $aiPlanChosen = null;
+
+    /** Palier marque paye par un administrateur: c'est lui qui donne le budget du mois. null: aucun. */
+    #[ORM\Column(nullable: true)]
+    private ?int $aiPlanPaid = null;
+
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $aiPlanPaidAt = null;
+
+    /** Garde-fou d'un compte administrateur, en dollars par mois: lui n'a pas de palier a payer. */
+    #[ORM\Column(options: ['default' => self::DEFAULT_ADMIN_CAP])]
+    private int $aiAdminCap = self::DEFAULT_ADMIN_CAP;
 
     public function __construct()
     {
         $this->publicId = UlidGenerator::generate();
+    }
+
+    public function getRouteMaxStores(): int
+    {
+        return $this->routeMaxStores;
+    }
+
+    public function setRouteMaxStores(int $routeMaxStores): static
+    {
+        $this->routeMaxStores = max(1, min(3, $routeMaxStores));
+
+        return $this;
+    }
+
+    /** Gain minimal en euros. */
+    public function getRouteMinGain(): float
+    {
+        return $this->routeMinGainCents / 100;
+    }
+
+    public function setRouteMinGain(float $euros): static
+    {
+        $this->routeMinGainCents = (int) round(max(0.0, min(999.0, $euros)) * 100);
+
+        return $this;
+    }
+
+    public function isDayPricesEnabled(): bool
+    {
+        return $this->dayPricesEnabled;
+    }
+
+    public function setDayPricesEnabled(bool $dayPricesEnabled): static
+    {
+        $this->dayPricesEnabled = $dayPricesEnabled;
+
+        return $this;
     }
 
     public function isProductResearchAuto(): bool
@@ -107,18 +169,6 @@ class CourseSettings
     public function setProductAiModel(string $productAiModel): static
     {
         $this->productAiModel = isset(self::AI_MODELS[$productAiModel]) ? $productAiModel : self::DEFAULT_AI_MODEL;
-
-        return $this;
-    }
-
-    public function getProductResearchMonthlyCap(): int
-    {
-        return $this->productResearchMonthlyCap;
-    }
-
-    public function setProductResearchMonthlyCap(int $productResearchMonthlyCap): static
-    {
-        $this->productResearchMonthlyCap = max(0, min(100000, $productResearchMonthlyCap));
 
         return $this;
     }
@@ -155,18 +205,6 @@ class CourseSettings
     public function setAiModel(string $aiModel): static
     {
         $this->aiModel = isset(self::AI_MODELS[$aiModel]) ? $aiModel : self::DEFAULT_AI_MODEL;
-
-        return $this;
-    }
-
-    public function getAiMonthlyCap(): int
-    {
-        return $this->aiMonthlyCap;
-    }
-
-    public function setAiMonthlyCap(int $aiMonthlyCap): static
-    {
-        $this->aiMonthlyCap = max(0, min(100000, $aiMonthlyCap));
 
         return $this;
     }
@@ -227,6 +265,59 @@ class CourseSettings
     public function setUser(?User $user): static
     {
         $this->user = $user;
+
+        return $this;
+    }
+
+    public function getAiPlanChosen(): ?int
+    {
+        return $this->aiPlanChosen;
+    }
+
+    /** Un montant hors des paliers proposes est ignore. */
+    public function setAiPlanChosen(?int $aiPlanChosen): static
+    {
+        $this->aiPlanChosen = in_array($aiPlanChosen, self::AI_PLANS, true) ? $aiPlanChosen : null;
+
+        return $this;
+    }
+
+    public function getAiPlanPaid(): ?int
+    {
+        return $this->aiPlanPaid;
+    }
+
+    public function getAiPlanPaidAt(): ?\DateTimeInterface
+    {
+        return $this->aiPlanPaidAt;
+    }
+
+    /**
+     * Active un palier (le point d'entree du futur module de paiement), ou le retire avec null. Le palier
+     * reste actif tous les mois jusqu'a son retrait.
+     */
+    public function setAiPlanPaid(?int $aiPlanPaid): static
+    {
+        $this->aiPlanPaid = in_array($aiPlanPaid, self::AI_PLANS, true) ? $aiPlanPaid : null;
+        $this->aiPlanPaidAt = $this->aiPlanPaid !== null ? new \DateTime() : null;
+
+        return $this;
+    }
+
+    /** Vrai quand l'utilisateur a choisi un palier qui n'est pas (encore) celui marque paye. */
+    public function isAiPlanAwaitingPayment(): bool
+    {
+        return $this->aiPlanChosen !== null && $this->aiPlanChosen !== $this->aiPlanPaid;
+    }
+
+    public function getAiAdminCap(): int
+    {
+        return $this->aiAdminCap;
+    }
+
+    public function setAiAdminCap(int $aiAdminCap): static
+    {
+        $this->aiAdminCap = max(0, min(100000, $aiAdminCap));
 
         return $this;
     }

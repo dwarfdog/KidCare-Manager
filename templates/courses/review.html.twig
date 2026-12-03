@@ -13,6 +13,9 @@
     <fieldset class="relative grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-slate-200 bg-white p-3 pr-10 lg:grid-cols-12" data-review-row>
         <legend class="sr-only" data-review-legend>Ligne {{ named ? index + 1 : '' }}</legend>
         <input type="hidden" {{ _self.field('lines', index, 'barcode') }} value="{{ row ? (row.barcode ?? '') : '' }}">
+        {# Position de la ligne sur l'image du ticket (page:x,y,largeur,hauteur, en fractions de l'image): la visionneuse la surligne. #}
+        {% set box = row ? (row.box ?? null) : null %}
+        <input type="hidden" {{ _self.field('lines', index, 'box') }} data-review-box value="{{ box is iterable ? (box.page ?? 1) ~ ':' ~ box.x ~ ',' ~ box.y ~ ',' ~ box.w ~ ',' ~ box.h : (box ?? '') }}">
         <button type="button" data-action="course-receipt-review#remove" aria-label="Retirer la ligne" data-tippy-content="Retirer la ligne" class="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-xmark"></i></button>
         <div class="lg:col-span-2">
             <label class="text-xs text-slate-500">Nature</label>
@@ -62,8 +65,12 @@
         </div>
         <div class="lg:col-span-2" data-kind-only="product">
             <label class="text-xs text-slate-500" data-tippy-content="Prix normal pour une unité, avant remise">Prix normal à l'unité (€)</label>
-            <input type="number" step="0.0001" min="0" {{ _self.field('lines', index, 'unitPrice') }} value="{{ row and row.unitPrice is not null and row.unitPrice != '' ? row.unitPrice : '' }}" class="{{ input }}">
+            <input type="number" step="0.0001" min="0" {{ _self.field('lines', index, 'unitPrice') }} value="{{ row and row.unitPrice is not null and row.unitPrice != '' ? row.unitPrice : '' }}" data-review-unit-price class="{{ input }}">
         </div>
+        {# Alerte « prix inhabituel »: remplie par le serveur (priceAlert) puis recalculee a chaque correction (course_receipt_viewer_controller.js). #}
+        {% set alert = row ? (row.priceAlert ?? null) : null %}
+        <p class="col-span-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 lg:col-span-12 {{ alert ? '' : 'hidden' }}" role="status" data-review-price-alert
+           {% if alert %}data-last="{{ alert.last }}" data-last-date="{{ alert.lastDate ?? '' }}" data-last-store="{{ alert.lastStore ?? '' }}" data-kind="{{ alert.kind ?? '' }}" data-ratio="{{ alert.ratio ?? '' }}" data-unit="{{ alert.unit ?? '' }}"{% endif %}></p>
         <div class="lg:col-span-2">
             <label class="text-xs text-slate-500" data-review-amount-label>Montant avant remise (€)</label>
             <input type="number" step="0.01" {{ _self.field('lines', index, 'lineTotal') }} value="{{ row ? row.lineTotal : '' }}" required data-review-amount class="{{ input }}">
@@ -121,7 +128,10 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="mx-auto max-w-6xl space-y-5">
+{# viewer: fourni par le serveur quand le ticket a une image affichable { pages, imageUrl (avec __PAGE__ a remplacer), priceCheckUrl }; sinon pas de visionneuse. #}
+{% set viewer = viewer|default(null) %}
+{% set hasViewer = viewer and (viewer.pages ?? 0) > 0 %}
+<div class="mx-auto {{ hasViewer ? 'max-w-7xl' : 'max-w-6xl' }} space-y-5">
     <div>
         <a href="{{ editing ? path('app_courses_receipt_show', {publicId: receipt.publicId}) : path('app_courses_receipts') }}" class="text-sm text-teal-700">← {{ editing ? 'Retour au ticket' : 'Tickets' }}</a>
         <h1 class="mt-1 text-2xl font-semibold">{{ editing ? 'Correction du ticket' : 'Relecture du ticket' }}</h1>
@@ -164,8 +174,11 @@
         {% endif %}
     </div>
 
-    <form method="post" class="space-y-4" data-controller="course-receipt-review"
-          data-course-receipt-review-candidates-url-value="{{ path('app_courses_receipt_bank_candidates', {publicId: receipt.publicId}) }}">
+    {# « busy » desactive les boutons une fois le formulaire parti: un double clic n'envoie pas deux confirmations. #}
+    <form method="post" class="space-y-4" data-controller="course-receipt-review busy course-receipt-viewer" data-action="submit->busy#show focusin->course-receipt-viewer#focus change->course-receipt-viewer#check"
+          {% if viewer %}data-course-receipt-viewer-image-url-value="{{ viewer.imageUrl ?? '' }}" data-course-receipt-viewer-pages-value="{{ viewer.pages ?? 0 }}" data-course-receipt-viewer-price-check-url-value="{{ viewer.priceCheckUrl ?? '' }}"{% endif %}
+          data-course-receipt-review-candidates-url-value="{{ path('app_courses_receipt_bank_candidates', {publicId: receipt.publicId}) }}"
+          data-course-receipt-review-login-url-value="{{ path('app_login') }}">
         <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_confirm_' ~ receipt.publicId) }}">
 
         <div class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
@@ -186,19 +199,27 @@
             </div>
         </div>
 
-        <div data-course-receipt-review-target="rows" data-action="input->course-receipt-review#recompute" class="space-y-3">
-            {% set initial = lineRows|length ? lineRows : [null] %}
-            {% for row in initial %}
-                {{ _self.line(loop.index0, row, products, productManager, categories) }}
-            {% endfor %}
-        </div>
+        {# Avec une image, le ticket reste sous les yeux : colonne a gauche sur grand ecran, bandeau fixe en haut sur telephone. #}
+        <div class="{{ hasViewer ? 'xl:grid xl:grid-cols-[19rem_minmax(0,1fr)] xl:items-start xl:gap-4' : '' }}">
+            {% if hasViewer %}
+                {% include 'courses/_review_viewer.html.twig' %}
+            {% endif %}
+            <div class="min-w-0 space-y-4">
+                <div data-course-receipt-review-target="rows" data-action="input->course-receipt-review#recompute" class="space-y-3">
+                    {% set initial = lineRows|length ? lineRows : [null] %}
+                    {% for row in initial %}
+                        {{ _self.line(loop.index0, row, products, productManager, categories) }}
+                    {% endfor %}
+                </div>
 
-        <template data-course-receipt-review-target="template">
-            {{ _self.line(null, null, products, productManager, categories) }}
-        </template>
+                <template data-course-receipt-review-target="template">
+                    {{ _self.line(null, null, products, productManager, categories) }}
+                </template>
 
-        <div>
-            <button type="button" data-action="course-receipt-review#add" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium"><i class="fa-solid fa-plus"></i> Ajouter une ligne</button>
+                <div>
+                    <button type="button" data-action="course-receipt-review#add" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium"><i class="fa-solid fa-plus"></i> Ajouter une ligne</button>
+                </div>
+            </div>
         </div>
 
         <div class="rounded-lg border border-slate-200 bg-white p-4 text-sm">

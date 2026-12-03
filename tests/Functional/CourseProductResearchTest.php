@@ -189,7 +189,7 @@ final class CourseProductResearchTest extends WebTestCase
         }
         ksort($series);
         self::assertSame(['Kaufland' => [0.95, 0.99], 'Lidl' => [1.1, 1.15]], $series);
-        self::assertStringContainsString('Dernier prix par enseigne', $crawler->filter('main')->text());
+        self::assertStringContainsString('Prix le plus bas connu par enseigne', $crawler->filter('main')->text());
 
         // Accepter la proposition: les deux fiches allemandes n'en font plus qu'une.
         $crawler = $this->client->request('GET', '/courses/products/suggestions');
@@ -200,6 +200,72 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertStringContainsString('Aucun rapprochement à examiner', $crawler->filter('main')->text());
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertCount(4, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
+    }
+
+    public function testABarcodeNotReadOnATicketOrAnUnsureSizeIsProposedNotApplied(): void
+    {
+        [$user] = $this->fixture('prudence');
+        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $ground = $this->product($user, 'CAFE MOULU', $other);
+        $beans = $this->product($user, 'CAFE GRAINS', $other);
+        $rice = $this->product($user, 'RIZ LONG', $other);
+        $this->receipt($user, $lidl, '2026-09-05', [['CAFE MOULU', $ground, 3.00], ['CAFE GRAINS', $beans, 5.00], ['RIZ LONG', $rice, 1.20]]);
+        $this->entityManager->flush();
+
+        FakeOpenServicesHttpClient::$responses = [
+            '/product/4056489000028' => ['status' => 1, 'product' => ['code' => '4056489000028', 'product_name_fr' => 'Café moulu', 'brands' => 'Bellarom', 'quantity' => '250 g']],
+        ];
+        FakeProductAiClient::$responder = static function (string $instruction): array {
+            preg_match_all('/"id": "(p\d+)",\s+"labels": \[\s+\{\s+"label": "([^"]+)"/', $instruction, $found, PREG_SET_ORDER);
+            // Claude donne le meme code-barres a deux articles differents, et n'est pas sûr de la taille du riz.
+            $known = [
+                'CAFE MOULU' => ['Café moulu 250 g', 'Bellarom', 250, 'g', '4056489000028', 'high'],
+                'CAFE GRAINS' => ['Café en grains 1 kg', 'Bellarom', 1, 'kg', '4056489000028', 'high'],
+                'RIZ LONG' => ['Riz long', 'Golden Sun', 1, 'kg', null, 'medium'],
+            ];
+            $rows = [];
+            foreach ($found as [, $id, $label]) {
+                [$name, $brand, $quantity, $unit, $barcode, $confidence] = $known[$label];
+                $rows[] = ['id' => $id, 'usual_name' => $name, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'category' => 'Autres', 'barcode' => $barcode, 'photo_barcode' => null, 'source' => $barcode !== null ? 'open_food_facts' : 'knowledge', 'source_url' => null, 'confidence' => $confidence, 'same_article_as' => null, 'note' => ''];
+            }
+
+            return ['products' => $rows];
+        };
+
+        $researcher = static::getContainer()->get(CourseProductResearcher::class);
+        $summary = $researcher->research($user, $researcher->pending($user));
+        self::assertSame([], $researcher->errors());
+        // Meme code-barres donne par la recherche: les deux fiches restent, le rapprochement est propose.
+        self::assertSame([3, 0, 1], [$summary['named'], $summary['merged'], $summary['proposed']]);
+        $this->entityManager->clear();
+        $active = [];
+        foreach (static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user) as $product) {
+            $active[$this->encryption->decrypt($product->getEncryptedName())] = $product;
+        }
+        self::assertCount(3, $active);
+        self::assertSame(['4056489000028', '4056489000028'], [$active['CAFE MOULU']->getBarcode(), $active['CAFE GRAINS']->getBarcode()]);
+        $suggestions = static::getContainer()->get(CourseProductMergeSuggestionRepository::class)->findPendingForUser($user);
+        self::assertCount(1, $suggestions);
+        self::assertStringContainsString('code-barres (4056489000028)', static::getContainer()->get(\App\Service\Course\CourseProductOrganizer::class)->reason($suggestions[0]));
+        // Taille de confiance moyenne: proposee sur la fiche, pas appliquee (aucun prix au kilo n'en depend).
+        self::assertNull($active['RIZ LONG']->getPackageQuantity());
+        self::assertSame(['quantity' => 1.0, 'unit' => 'kg'], $active['RIZ LONG']->getProposedContent());
+        self::assertSame('Riz long', $this->encryption->decrypt($active['RIZ LONG']->getGroup()->getEncryptedName()));
+        // Taille de confiance haute: appliquee.
+        self::assertSame([250.0, 'g'], [$active['CAFE MOULU']->getPackageQuantity(), $active['CAFE MOULU']->getContentUnit()]);
+
+        // Le meme code-barres lu sur le ticket des deux fiches: la, elles sont reunies d'office.
+        foreach ($this->entityManager->getRepository(CourseReceiptLine::class)->findBy(['user' => $user]) as $line) {
+            if ($line->getProduct()?->getBarcode() !== null) {
+                $line->setBarcode('4056489000028');
+            }
+        }
+        $this->entityManager->flush();
+        $organized = static::getContainer()->get(\App\Service\Course\CourseProductOrganizer::class)->organize($this->entityManager->getRepository(User::class)->find($user->getId()));
+        self::assertSame(1, $organized['merged']);
+        $this->entityManager->clear();
+        self::assertCount(2, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
     }
 
     public function testTheUsualNameIsEditedByHandAndAutomaticResearchFollowsTheSettings(): void
@@ -248,21 +314,28 @@ final class CourseProductResearchTest extends WebTestCase
         // Meme nom usuel et meme marque, contenances inconnues: propose, pas reuni d'office.
         self::assertCount(1, static::getContainer()->get(CourseProductMergeSuggestionRepository::class)->findPendingForUser($user));
 
-        // Recherche automatique: eteinte par defaut; active, elle s'arrete au plafond du mois.
+        // Recherche automatique: eteinte par defaut; active, seul le budget du compte l'arrete.
         FakeProductAiClient::$responder = static fn (): array => ['products' => []];
         self::assertSame(0, $researcher()->automaticAllowance($owner()));
         $manager = static::getContainer()->get(EntityManagerInterface::class);
-        static::getContainer()->get(CourseSettingsRepository::class)->forUser($owner())->setProductResearchAuto(true)->setProductResearchMonthlyCap(10);
+        static::getContainer()->get(CourseSettingsRepository::class)->forUser($owner())->setProductResearchAuto(true);
         $manager->persist((new CourseAiUsage())->setUser($owner())->setModel('claude-opus-5-5')->setTrigger(CourseAiUsage::TRIGGER_AUTO)->setPurpose(CourseAiUsage::PURPOSE_PRODUCTS)->setProducts(8));
         $manager->flush();
-        self::assertSame(2, $researcher()->automaticAllowance($owner()));
+        self::assertSame(CourseProductResearcher::AUTO_UNLIMITED, $researcher()->automaticAllowance($owner()));
 
-        // Les reglages montrent la recherche et son compteur, et s'enregistrent.
+        // Les reglages montrent la recherche et son compteur (8 produits, sans plafond en nombre), et s'enregistrent.
         $crawler = $this->client->request('GET', '/courses/settings');
-        self::assertStringContainsString('8 sur 10', $crawler->filter('main')->text());
-        $form = $crawler->filter('main form')->form();
-        $form['productResearchMonthlyCap'] = '8';
+        self::assertSame('8', trim($crawler->filter('dl')->eq(1)->filter('dd')->eq(1)->text()));
+        self::assertCount(0, $crawler->filter('[name="productResearchMonthlyCap"], [name="aiMonthlyCap"]'));
+        $form = $crawler->filter('main form')->reduce(static fn ($node): bool => $node->filter('[name="aiModel"]')->count() > 0)->form();
         $this->client->submit($form);
+        self::assertResponseRedirects('/courses/settings');
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+        self::assertSame(CourseProductResearcher::AUTO_UNLIMITED, $researcher()->automaticAllowance($owner()));
+
+        // Palier retire: plus aucune recherche sans le demander.
+        static::getContainer()->get(\App\Service\Course\Ai\CourseAiBudget::class)->withdraw($owner());
+        static::getContainer()->get(EntityManagerInterface::class)->flush();
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertSame(0, $researcher()->automaticAllowance($owner()));
     }
@@ -278,6 +351,9 @@ final class CourseProductResearchTest extends WebTestCase
         }
         $this->entityManager->flush();
         static::getContainer()->get(CourseCategorySeeder::class)->ensureForUser($user);
+        // Le compte a un palier de budget Claude paye: sans lui, aucune demande a Claude ne part.
+        static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($user)->setAiPlanChosen(15)->setAiPlanPaid(15);
+        $this->entityManager->flush();
 
         return [$user, $account];
     }

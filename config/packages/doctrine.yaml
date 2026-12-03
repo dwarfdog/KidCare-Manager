@@ -29,6 +29,13 @@ when@test:
         dbal:
             # "TEST_TOKEN" is typically set by ParaTest
             dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+            # Pas de pile d'appels gardee pour chaque requete SQL pendant les tests: elle retenait en
+            # memoire les objets de chaque test, et la suite complete frolait la limite de 512 Mo.
+            profiling_collect_backtrace: false
+            # Ni journal ni mesure des requetes SQL pendant les tests: chaque requete (avec ses valeurs) restait
+            # en memoire jusqu'a la fin de la suite.
+            logging: false
+            profiling: false
 
 when@prod:
     doctrine:

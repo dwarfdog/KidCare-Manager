@@ -17,7 +17,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 /**
  * Recherche par Claude des produits du catalogue qui ne l'ont jamais ete (nom usuel, marque, categorie,
  * fiche ouverte et photo), puis rangement du catalogue. Lancee par l'application apres un ticket quand
- * la recherche automatique est active (option --auto: dans la limite du plafond du mois); a la main
+ * la recherche automatique est active (option --auto: tant que le budget Claude du compte le permet); a la main
  * pour un rattrapage, ou pour un essai sur quelques produits (--limit, --spread, --model).
  */
 #[AsCommand(name: 'app:courses:research-products', description: 'Recherche avec Claude les produits de courses jamais recherchés.')]
@@ -40,7 +40,7 @@ final class CourseResearchProductsCommand extends Command
             ->addOption('spread', null, InputOption::VALUE_NONE, 'Avec --limit : un échantillon qui parcourt les enseignes à tour de rôle.')
             ->addOption('model', null, InputOption::VALUE_REQUIRED, 'Modèle à utiliser à la place de celui des réglages (claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5).')
             ->addOption('product', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Identifiant public d\'un produit à rechercher, même déjà recherché (option répétable).')
-            ->addOption('auto', null, InputOption::VALUE_NONE, 'Recherche automatique : seulement si elle est active dans les réglages, et dans la limite du plafond du mois.');
+            ->addOption('auto', null, InputOption::VALUE_NONE, 'Recherche automatique : seulement si elle est active dans les réglages, et tant que le budget Claude du compte le permet.');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -64,7 +64,7 @@ final class CourseResearchProductsCommand extends Command
         if ($auto) {
             $allowance = $this->researcher->automaticAllowance($user);
             if ($allowance === 0) {
-                $io->writeln('Recherche automatique éteinte ou plafond du mois atteint : rien à faire.');
+                $io->writeln('Recherche automatique éteinte, ou budget Claude du compte fermé ou épuisé : rien à faire.');
 
                 return Command::SUCCESS;
             }
@@ -108,8 +108,8 @@ final class CourseResearchProductsCommand extends Command
                 $io->warning($error);
             }
             $io->success(sprintf(
-                'Rangement : %d nom(s) usuel(s) vus, %d article(s) rangé(s) en sous-catégorie, %d unité(s) de comparaison posée(s), %d contenance(s) complétée(s), %d fiche(s) réunie(s). %d demande(s) à Claude. Coût estimé : %s $.',
-                $tidy['groups'], $tidy['filed'], $tidy['units'], $tidy['contents'], $tidy['merged'], $tidy['calls'], number_format($tidy['cost'], 2, ',', ' '),
+                'Rangement : %d nom(s) usuel(s) vus, %d article(s) rangé(s) en sous-catégorie, %d unité(s) de comparaison posée(s), %d contenance(s) complétée(s), %d changement(s) de nom usuel proposé(s) (Courses > Plus > Journal de Claude). %d demande(s) à Claude. Coût estimé : %s $.',
+                $tidy['groups'], $tidy['filed'], $tidy['units'], $tidy['contents'], $tidy['awaiting'], $tidy['calls'], number_format($tidy['cost'], 2, ',', ' '),
             ));
         }
 

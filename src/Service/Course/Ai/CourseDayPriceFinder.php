@@ -3,13 +3,13 @@
 namespace App\Service\Course\Ai;
 
 use App\Entity\CourseAiUsage;
-use App\Entity\CourseDayPrice;
+use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
 use App\Entity\CourseSettings;
 use App\Entity\CourseShoppingList;
 use App\Entity\CourseStore;
 use App\Entity\User;
-use App\Repository\CourseDayPriceRepository;
+use App\Repository\CoursePriceObservationRepository;
 use App\Repository\CourseSettingsRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
@@ -58,10 +58,11 @@ final class CourseDayPriceFinder
         private readonly CourseCatalog $catalog,
         private readonly CourseExternalPriceService $openPrices,
         private readonly CourseStoreRepository $stores,
-        private readonly CourseDayPriceRepository $dayPrices,
+        private readonly CoursePriceObservationRepository $dayPrices,
         private readonly CourseSettingsRepository $settings,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseAiBudget $budget,
     ) {
     }
 
@@ -175,13 +176,21 @@ final class CourseDayPriceFinder
                 . "\nDate: " . (new \DateTimeImmutable())->format('Y-m-d')
                 . "\n\nProducts:\n" . json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-            $usage = (new CourseAiUsage())->setUser($user)->setModel($model)->setTrigger(CourseAiUsage::TRIGGER_MANUAL)->setPurpose(CourseAiUsage::PURPOSE_PRICES)->setProducts(count($payload))->setStatus(CourseAiUsage::STATUS_ERROR);
-            $this->entityManager->persist($usage);
+            // Le cout maximal de la recherche dans ce magasin est reserve sur le budget du compte.
+            [$searches, $fetches] = [min(30, 2 * count($payload) + 2), min(20, 2 * count($payload))];
+            $estimate = CourseAiPricing::ceiling($model, CourseAiPricing::tokens(self::SYSTEM . json_encode(self::schema()) . $instruction), AnthropicProductClient::MAX_TOKENS, $searches, $fetches);
+            try {
+                $usage = $this->budget->reserve($user, $model, CourseAiUsage::PURPOSE_PRICES, CourseAiUsage::TRIGGER_MANUAL, $estimate, count($payload));
+            } catch (CourseAiBudgetException $exception) {
+                $this->errors[] = $exception->getMessage();
+                break;
+            }
             ++$summary['calls'];
             try {
-                $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_prices', 'Record the result: one entry per product of the request, found or not. Call it exactly once, when your searches are finished; nothing is saved otherwise.', self::schema(), min(30, 2 * count($payload) + 2), 16000, min(20, 2 * count($payload)));
+                $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_prices', 'Record the result: one entry per product of the request, found or not. Call it exactly once, when your searches are finished; nothing is saved otherwise.', self::schema(), $searches, AnthropicProductClient::MAX_TOKENS, $fetches, $estimate);
             } catch (CourseAiException $exception) {
                 $this->errors[] = $storeName . ' : ' . $exception->getMessage();
+                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
@@ -196,11 +205,13 @@ final class CourseDayPriceFinder
             $rows = is_array($response['result']['prices'] ?? null) ? $response['result']['prices'] : null;
             if ($rows === null) {
                 $usage->setStatus($response['stopReason'] === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR);
-                $this->errors[] = $storeName . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la recherche.' : 'Claude n\'a pas rendu de résultat.');
+                $this->errors[] = $storeName . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la recherche.' : ($response['stopReason'] === 'budget' ? 'recherche arrêtée, elle allait dépasser la somme réservée sur votre budget.' : 'Claude n\'a pas rendu de résultat.'));
+                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
             $usage->setStatus(CourseAiUsage::STATUS_OK);
+            $this->budget->settle($usage);
             ++$summary['stores'];
 
             $found = 0;
@@ -221,18 +232,19 @@ final class CourseDayPriceFinder
                     continue;
                 }
                 unset($ids[(string) $row['id']]);
-                foreach ($this->dayPrices->findBy(['user' => $user, 'store' => $store, 'group' => $target['group'], 'product' => $target['product'], 'source' => CourseDayPrice::SOURCE_WEB]) as $older) {
+                foreach ($this->dayPrices->findWebFor($user, $store, $target['group'], $target['product']) as $older) {
                     $this->entityManager->remove($older);
                 }
                 $unit = in_array($row['price_unit'] ?? '', [CourseProduct::UNIT_KG, CourseProduct::UNIT_L], true) ? (string) $row['price_unit'] : CourseProduct::UNIT_PIECE;
-                $day = (new CourseDayPrice())
+                // Un prix du web est un prix observe comme un autre: il entre dans le releve des prix, avec sa source.
+                $day = (new CoursePriceObservation())
                     ->setUser($user)
                     ->setGroup($target['group'])
                     ->setProduct($target['product'])
                     ->setStore($store)
-                    ->setChain(CourseChains::of($store, $storeName))
-                    ->setLabel((string) ($row['label'] ?? ''))
-                    ->setPrice($price)
+                    ->setSource(CoursePriceObservation::SOURCE_WEB)
+                    ->setSourceLabel((string) ($row['label'] ?? ''))
+                    ->setUnitPrice($price)
                     ->setUnit($unit)
                     ->setContent(is_numeric($row['content_quantity'] ?? null) ? (float) $row['content_quantity'] : null, is_string($row['content_unit'] ?? null) ? $row['content_unit'] : null)
                     ->setUnitCount(is_numeric($row['unit_count'] ?? null) ? (float) $row['unit_count'] : null)

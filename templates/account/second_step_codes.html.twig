@@ -1,0 +1,25 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Codes de secours{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-2xl space-y-5">
+    <div>
+        <h1 class="text-2xl font-semibold">Vos codes de secours</h1>
+        <p class="mt-1 text-sm text-slate-500">La seconde étape de connexion est activée. Chaque code ci-dessous remplace une fois le code à six chiffres, si votre téléphone est perdu ou en panne.</p>
+    </div>
+
+    <section class="space-y-4 rounded-lg border border-amber-200 bg-white p-5 text-sm">
+        <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Notez-les ou imprimez-les maintenant :</strong> cette page ne sera plus jamais montrée. L'application n'en garde qu'une empreinte et ne peut pas vous les redonner ; elle peut seulement en créer de nouveaux.</p>
+        <ul class="grid grid-cols-2 gap-2 font-mono text-base tracking-wider text-slate-900" aria-label="Codes de secours">
+            {% for code in codes %}
+                <li class="select-all rounded-md bg-slate-100 px-3 py-2 text-center">{{ code }}</li>
+            {% endfor %}
+        </ul>
+        <div class="flex flex-wrap gap-2 print:hidden">
+            <button type="button" onclick="window.print()" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-print text-xs"></i> Imprimer</button>
+            <a href="{{ path('app_account_profile') }}" class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800">Je les ai notés</a>
+        </div>
+    </section>
+</div>
+{% endblock %}

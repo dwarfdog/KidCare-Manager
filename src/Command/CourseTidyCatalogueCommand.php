@@ -59,9 +59,12 @@ final class CourseTidyCatalogueCommand extends Command
             foreach ($this->tidier->errors() as $error) {
                 $io->warning($error);
             }
+            if ($summary['awaiting'] > 0) {
+                $io->note(sprintf('%d changement(s) de nom usuel proposé(s) par Claude attendent votre accord : Courses > Plus > Journal de Claude.', $summary['awaiting']));
+            }
             $io->success(sprintf(
-                '%d famille(s) rangée(s) : %d nom(s) usuel(s) et %d article(s) vus, %d nom(s) changé(s), %d fiche(s) réunie(s), %d article(s) nommé(s), %d article(s) rangé(s) en sous-catégorie, %d unité(s) de comparaison posée(s), %d contenance(s) complétée(s), %d contenance(s) proposée(s) à confirmer, %d fiche(s) d\'article réunie(s), %d rapprochement(s) proposé(s). %d demande(s) à Claude, %s jetons envoyés, %s reçus. Coût estimé : %s $.',
-                $summary['families'], $summary['groups'], $summary['articles'], $summary['renamed'], $summary['merged'], $summary['named'], $summary['filed'], $summary['units'], $summary['contents'], $summary['proposals'], $summary['articlesMerged'], $summary['proposed'],
+                '%d famille(s) rangée(s) : %d nom(s) usuel(s) et %d article(s) vus, %d changement(s) de nom usuel proposé(s), %d article(s) nommé(s), %d article(s) rangé(s) en sous-catégorie, %d unité(s) de comparaison posée(s), %d contenance(s) complétée(s), %d contenance(s) proposée(s) à confirmer, %d fiche(s) d\'article réunie(s), %d rapprochement(s) proposé(s). %d demande(s) à Claude, %s jetons envoyés, %s reçus. Coût estimé : %s $.',
+                $summary['families'], $summary['groups'], $summary['articles'], $summary['awaiting'], $summary['named'], $summary['filed'], $summary['units'], $summary['contents'], $summary['proposals'], $summary['articlesMerged'], $summary['proposed'],
                 $summary['calls'], number_format($summary['inputTokens'], 0, ',', ' '), number_format($summary['outputTokens'], 0, ',', ' '), number_format($summary['cost'], 2, ',', ' ')
             ));
         }

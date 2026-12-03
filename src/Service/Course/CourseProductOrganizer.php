@@ -88,6 +88,17 @@ final class CourseProductOrganizer
         return $groups[$key];
     }
 
+    /** Corrige l'ecriture d'un nom usuel (majuscule, accent) sans changer ce qu'il regroupe. */
+    public function rename(CourseProductGroup $group, string $usualName): void
+    {
+        $usualName = self::cleanName($usualName);
+        if ($usualName === '' || $usualName === $this->groupName($group)) {
+            return;
+        }
+        $group->setEncryptedName($this->encryption->encrypt($usualName) ?? '');
+        unset($this->groups[(int) $group->getUser()?->getId()]);
+    }
+
     /**
      * Reunit les fiches du meme article quand c'est sûr, propose les autres rapprochements, et archive
      * les noms usuels qui ne regroupent plus rien.
@@ -103,11 +114,18 @@ final class CourseProductOrganizer
         $merged = 0;
         $proposed = 0;
 
-        // 1. Fiches sûrement identiques: meme code-barres, ou meme nom usuel + meme marque + meme contenance.
+        // 1. Fiches sûrement identiques: meme code-barres LU SUR UN TICKET des deux cotes, ou meme nom usuel
+        // + meme marque + meme contenance. Un code-barres que la fiche tient d'ailleurs (la recherche de
+        // Claude, surtout) ne suffit pas a reunir d'office: ce rapprochement-la est seulement propose.
+        $read = $this->lines->barcodesReadByProduct($user);
         $buckets = [];
+        $byCode = [];
         foreach ($active as $product) {
             if ($product->getBarcode() !== null && $product->getBarcode() !== '') {
-                $buckets['code:' . $product->getBarcode()][] = $product;
+                $byCode[$product->getBarcode()][] = $product;
+                if (isset($read[(int) $product->getId()][$product->getBarcode()])) {
+                    $buckets['code:' . $product->getBarcode()][] = $product;
+                }
             }
             $brand = self::key((string) $this->brand($product));
             if ($product->getGroup() !== null && $brand !== '' && $product->getPackageQuantity() !== null && $product->getContentUnit() !== null && $product->getResearchConfidence() === 'high') {
@@ -135,6 +153,13 @@ final class CourseProductOrganizer
         $pairs = [];
         foreach ($hints as [$a, $b, $reason]) {
             $pairs[] = [$a, $b, $reason];
+        }
+        foreach ($byCode as $code => $same) {
+            for ($i = 0, $count = count($same); $i < $count; ++$i) {
+                for ($j = $i + 1; $j < $count; ++$j) {
+                    $pairs[] = [$same[$i], $same[$j], sprintf('Même code-barres (%s), qui n\'a pas été lu sur un ticket pour chacune des deux fiches : à vérifier avant de les réunir.', $code)];
+                }
+            }
         }
         $byBrand = [];
         foreach ($active as $product) {

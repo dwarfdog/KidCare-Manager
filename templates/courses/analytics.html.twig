@@ -58,7 +58,7 @@
     {% if selectedGroup %}
         <section class="rounded-lg border border-slate-200 bg-white p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ chart|json_encode|e('html_attr') }}">
             <div class="flex flex-wrap items-start gap-4">
-                {% if selectedGroup.image %}<img src="{{ selectedGroup.image }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+                {% set groupPicture = selectedGroup.picture|default(null) %}{% if groupPicture or selectedGroup.image %}<img src="{{ groupPicture ? path('app_courses_picture', {publicId: groupPicture}) : selectedGroup.image }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
                 <div class="min-w-0 flex-1">
                     <h2 class="text-base font-semibold">Évolution du prix normal par enseigne — {{ selectedGroup.name }}</h2>
                     <p class="text-xs text-slate-500">{{ selectedGroup.category }}{% if selectedGroup.articles|length %} · {{ selectedGroup.articles|length }} article{{ selectedGroup.articles|length > 1 ? 's' }} regroupé{{ selectedGroup.articles|length > 1 ? 's' }} sous ce nom usuel{% endif %}. {% if chart.hasData %}Prix {{ chart.byReference ? 'ramené au ' ~ chart.unitLabel : 'à l\'unité (' ~ chart.unitLabel ~ ')' }}, hors remise ; une courbe par enseigne, un point par achat.{% endif %}</p>
@@ -75,13 +75,13 @@
 
         <section class="rounded-lg border border-slate-200 bg-white">
             <div class="border-b border-slate-200 px-5 py-4">
-                <h2 class="text-base font-semibold">Dernier prix par enseigne</h2>
-                <p class="text-xs text-slate-500">Le plus bas des articles de ce nom usuel dans chaque enseigne, le moins cher d'abord ; au kilo ou au litre quand la contenance est connue.</p>
+                <h2 class="text-base font-semibold">Prix le plus bas connu par enseigne</h2>
+                <p class="text-xs text-slate-500">Le plus bas des articles de ce nom usuel dans chaque enseigne, chacun à son dernier prix ; le moins cher d'abord, les prix anciens après les récents ; au kilo ou au litre quand la contenance est connue.</p>
             </div>
             <div class="divide-y divide-slate-100">
                 {% for chain in selectedGroup.chains %}
                     <div class="flex items-center justify-between px-5 py-3 text-sm">
-                        <span><span class="font-medium">{{ chain.chain }}</span> <span class="ml-2 text-xs text-slate-500">le {{ chain.date|date('d/m/Y') }}</span></span>
+                        <span><span class="font-medium">{{ chain.chain }}</span> <span class="ml-2 text-xs text-slate-500">le {{ chain.date|date('d/m/Y') }}</span>{% if chain.old %}<span class="ml-1 text-xs text-amber-800">· ancien</span>{% endif %}</span>
                         <span class="font-semibold tabular-nums">{{ chain.price|course_unit_price(chain.unit) }}</span>
                     </div>
                 {% else %}
@@ -133,10 +133,11 @@
         </section>
         {% endif %}
     {% elseif selectedProduct is null %}
+        {% include 'courses/_alerts.html.twig' with {alerts: alerts, total: alerts|length, rule: alertRule} only %}
         <section class="rounded-lg border border-slate-200 bg-white">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-base font-semibold">Produits dont le prix a le plus changé</h2>
-                <p class="text-xs text-slate-500">Prix normal (hors remise) du premier et du dernier achat, pour les produits achetés au moins deux fois dans la même unité. Les plus fortes hausses d'abord.</p>
+                <p class="text-xs text-slate-500">Prix normal (hors remise) du premier et du dernier achat du même article : même enseigne et même libellé de ticket, sinon prix au kilo ou au litre lu sur les deux tickets. Un produit dont les achats ne se comparent pas ainsi n'a pas d'écart et n'est pas listé. Les plus fortes hausses d'abord.</p>
             </div>
             <div class="overflow-x-auto">
                 <table class="min-w-full divide-y divide-slate-200 text-sm">
@@ -147,13 +148,13 @@
                         {% for row in changes|slice(0, 25) %}
                             <tr>
                                 <td class="px-5 py-2"><a href="{{ course_card_url(row.product) }}" data-card-url="{{ course_card_url(row.product) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
-                                <td class="px-5 py-2 text-right tabular-nums">{{ row.first|course_unit_price(row.unit) }} <span class="text-xs text-slate-500">le {{ row.firstDate|date('d/m/Y') }}</span></td>
-                                <td class="px-5 py-2 text-right tabular-nums">{{ row.last|course_unit_price(row.unit) }} <span class="text-xs text-slate-500">le {{ row.lastDate|date('d/m/Y') }}</span></td>
+                                <td class="px-5 py-2 text-right tabular-nums">{{ row.first|course_unit_price(row.unit) }} <span class="block text-xs text-slate-500">{{ row.firstStore }}, le {{ row.firstDate|date('d/m/Y') }}</span></td>
+                                <td class="px-5 py-2 text-right tabular-nums">{{ row.last|course_unit_price(row.unit) }} <span class="block text-xs text-slate-500">{{ row.lastStore }}, le {{ row.lastDate|date('d/m/Y') }}</span></td>
                                 <td class="px-5 py-2 text-right font-semibold tabular-nums {{ row.change > 0 ? 'text-rose-700' : (row.change < 0 ? 'text-emerald-700' : '') }}">{{ row.change > 0 ? '+' : (row.change < 0 ? '−' : '') }}{{ row.percent|abs|number_format(1, ',', ' ') }} %</td>
                                 <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.purchases }}</td>
                             </tr>
                         {% else %}
-                            <tr><td colspan="5" class="px-5 py-8 text-center text-slate-500">Il faut au moins deux achats confirmés d'un même produit pour mesurer une évolution.</td></tr>
+                            <tr><td colspan="5" class="px-5 py-8 text-center text-slate-500">Il faut au moins deux achats confirmés du même article, comparables entre eux, pour mesurer une évolution.</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
@@ -190,7 +191,7 @@
     {% else %}
         <section class="rounded-lg border border-slate-200 bg-white p-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ chart|json_encode|e('html_attr') }}">
             <div class="flex flex-wrap items-start gap-4">
-                {% if selectedProduct.imageUrl %}<img src="{{ selectedProduct.imageUrl }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+                {% if selectedProduct.pictureRef or selectedProduct.imageUrl %}<img src="{{ selectedProduct.pictureRef ? path('app_courses_picture', {publicId: selectedProduct.pictureRef}) : selectedProduct.imageUrl }}" alt="" referrerpolicy="no-referrer" class="h-20 w-20 flex-none rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
                 <div class="min-w-0 flex-1">
             <h2 class="text-base font-semibold">Évolution du prix normal par enseigne — {{ productManager.name(selectedProduct) }}</h2>
             <p class="text-xs text-slate-500">{% if usualName %}Nom usuel : <a href="{{ path('app_courses_analytics', {group: selectedProduct.group.publicId}) }}" class="text-teal-700 hover:underline">{{ usualName }}</a>. {% endif %}{% if brand %}Marque : {{ brand }}. {% endif %}Prix {{ chart.byReference ? 'ramené au ' ~ chart.unitLabel : 'à l\'unité (' ~ chart.unitLabel ~ ')' }}, hors remise. {% if course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) %}Contenance : {{ course_content(selectedProduct.packageQuantity, selectedProduct.contentUnit) }}. {% endif %}{% if selectedProduct.barcode %}Code-barres : {{ selectedProduct.barcode }}. {% endif %}{% if germanName %}Nom allemand : {{ germanName }}.{% endif %}</p>
@@ -211,7 +212,7 @@
                         <div>
                             <span class="font-medium">{{ entry.storeName }}</span>
                             {% if entry.store.country != 'FR' %}<span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{{ entry.store.country }}</span>{% endif %}
-                            <span class="ml-2 text-xs text-slate-500">{{ entry.source == 'offer' ? 'offre saisie, valable jusqu\'au ' ~ entry.offerUntil|date('d/m/Y') : (entry.source == 'public' ? 'prix public relevé par un contributeur le ' ~ entry.date|date('d/m/Y') : 'le ' ~ entry.date|date('d/m/Y')) }}</span>
+                            <span class="ml-2 text-xs text-slate-500">{{ entry.source == 'offer' ? 'offre saisie, valable jusqu\'au ' ~ entry.offerUntil|date('d/m/Y') : (entry.source == 'public' ? 'prix public relevé par un contributeur le ' ~ entry.date|date('d/m/Y') : (entry.source == 'web' ? 'trouvé sur le web le ' ~ entry.date|date('d/m/Y') : (entry.source == 'shelf' ? 'vu en rayon le ' ~ entry.date|date('d/m/Y') : 'ticket du ' ~ entry.date|date('d/m/Y')))) }}</span>
                             {% if entry.old %}<span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-amber-800">prix ancien</span>{% endif %}
                             {% if entry.promoUnitPrice is not null %}<span class="ml-1 text-xs text-slate-500">payé {{ entry.promoUnitPrice|course_unit_price(entry.unit) }} en promotion</span>{% endif %}
                         </div>

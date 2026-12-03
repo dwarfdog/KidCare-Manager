@@ -78,7 +78,9 @@ Sauvegarde quotidienne de la base
 
 Toute la comptabilité tient dans un seul fichier. Cette commande en écrit une copie datée dans
 var/backups et ne garde que les plus récentes (30 par défaut). La copie est faite par SQLite lui-même :
-elle est cohérente même si l'application écrit au même moment.
+elle est cohérente même si l'application écrit au même moment. Les fichiers des tickets de caisse, qui
+vivent hors de la base (bdd/tickets), sont copiés dans le sous-dossier tickets des sauvegardes : seuls les
+nouveaux le sont à chaque passage, et aucun n'est retiré.
 
 sudo -u www-data php /var/www/html/bin/console app:backup:database --env=prod --keep=30
 

@@ -15,7 +15,9 @@ namespace App\Service\Course\Ai;
  */
 final class CourseReceiptRedactor
 {
-    private const CUSTOMER_NAME = '/^\W{0,3}(?:Mme|Mlle|Mr|M\.|Monsieur|Madame|Herr|Frau)\s+\p{L}/u';
+    private const CUSTOMER_NAME = '/^\W{0,3}(?:Mme|Mlle|Mr|M\.|Monsieur|Madame|Herr|Frau)\s+\p{L}/iu';
+    /** Une ligne qui finit par un prix est une ligne d'article (« MR PROPRE 2,49 »), pas le nom du client. */
+    private const ENDS_WITH_PRICE = '/\d[.,]\d{2}\s*(?:€|EUR)?\s*[A-Z]?\s*$/u';
     private const CUSTOMER_NUMBER = '/^\W{0,3}Client\s*:?\s*\d{6,}/iu';
     private const ADDRESS = '/^\W{0,3}(?:\d{1,4}\s*(?:bis|ter)?\s*,?\s*(?:rue|avenue|av\.?|boulevard|bd|chemin|impasse|all[ée]e|place|route|quai|cours|lotissement|r[ée]sidence|square|sentier)\b|\d{5}\s+\p{L})/iu';
     private const CASHIER = '/accueilli\s+par|servi\s+par|h[oô]te\s?\(?(?:sse)?\)?\s*:|h[oö]tesse\s*:|caissi[eè]re?\s*:|vendeu(?:r|se)\s*:|Es bediente Sie|Kassierer(?:in)?\s*:|Bediener\s*:/iu';
@@ -48,7 +50,9 @@ final class CourseReceiptRedactor
                 $blockLeft = self::CARD_BLOCK_MAX_LINES;
                 continue;
             }
-            if (preg_match(self::CUSTOMER_NAME, $line) === 1 || preg_match(self::CUSTOMER_NUMBER, $line) === 1) {
+            // Les tickets ecrivent souvent tout en capitales (« MME MARTIN »): la civilite est reconnue sans egard a la casse.
+            $named = preg_match(self::CUSTOMER_NAME, $line) === 1 && preg_match(self::ENDS_WITH_PRICE, $line) !== 1;
+            if ($named || preg_match(self::CUSTOMER_NUMBER, $line) === 1) {
                 $flags[$index] = true;
                 // L'adresse du client suit son nom, sur trois lignes au plus.
                 $addressLeft = 3;

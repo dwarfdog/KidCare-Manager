@@ -16,9 +16,10 @@
     {route: 'app_courses_categories', prefix: 'app_courses_categor', label: 'Familles et sous-catégories', icon: 'tags'},
     {route: 'app_courses_shopping_lists', prefix: 'app_courses_shopping_lists', label: 'Toutes les listes', icon: 'rectangle-list'},
     {route: 'app_courses_import_profiles', prefix: 'app_courses_import_profile', label: 'Profils d\'import', icon: 'file-import'},
+    {route: 'app_courses_journal', prefix: 'app_courses_journal', label: 'Journal de Claude', icon: 'clock-rotate-left'},
     {route: 'app_courses_settings', prefix: 'app_courses_settings', label: 'Réglages', icon: 'gear'},
 ] %}
-{% set more_active = current_route starts with 'app_courses_dashboard' or current_route starts with 'app_courses_offer' or current_route starts with 'app_courses_categor' or current_route starts with 'app_courses_subcategor' or current_route starts with 'app_courses_import_profile' or current_route starts with 'app_courses_settings' %}
+{% set more_active = current_route starts with 'app_courses_dashboard' or current_route starts with 'app_courses_offer' or current_route starts with 'app_courses_categor' or current_route starts with 'app_courses_subcategor' or current_route starts with 'app_courses_import_profile' or current_route starts with 'app_courses_journal' or current_route starts with 'app_courses_settings' %}
 <div class="course-tabs mb-4">
 <div class="border-b border-slate-200">
     <nav class="flex flex-wrap items-center gap-1 text-sm" aria-label="Courses">
@@ -43,4 +44,9 @@
     </nav>
 </div>
 </div>
+{# Claude propose de renommer ou de reunir des noms usuels: rien n'est fait sans accord. #}
+{% set journal_pending = course_journal_pending() %}
+{% if journal_pending > 0 and not (current_route starts with 'app_courses_journal') %}
+    <p class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><i class="fa-solid fa-wand-magic-sparkles"></i> Claude propose {{ journal_pending }} changement{{ journal_pending > 1 ? 's' }} de nom usuel : rien n'est fait sans votre accord. <a href="{{ path('app_courses_journal') }}" class="font-semibold underline">Voir et décider</a></p>
+{% endif %}
 {% include 'courses/_card_modal.html.twig' %}

@@ -8,15 +8,31 @@
 {# Le catalogue et la liste arrivent une fois avec la page; assets/alpine/course_shop.js les fait vivre. #}
 <script type="application/json" id="course-shop-config">{{ config|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
 
-<div x-data="courseShop" x-cloak>
-    {# Ce qui attend l'utilisateur, sans prendre la place des courses. #}
-    {% if attention.receipts > 0 or attention.missing > 0 or attention.suggestions > 0 %}
-        <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600" x-show="mode === 'prepare'">
-            <span class="font-semibold text-slate-700"><i class="fa-regular fa-bell"></i> À voir</span>
-            {% if attention.receipts > 0 %}<a href="{{ path('app_courses_receipts') }}" class="font-medium text-teal-700 hover:underline">{{ attention.receipts }} ticket{{ attention.receipts > 1 ? 's' : '' }} à relire</a>{% endif %}
-            {% if attention.missing > 0 %}<a href="{{ path('app_courses_complete') }}" class="font-medium text-teal-700 hover:underline">{{ attention.missing }} article{{ attention.missing > 1 ? 's' : '' }} à compléter pour comparer leur prix</a>{% endif %}
-            {% if attention.suggestions > 0 %}<a href="{{ path('app_courses_product_suggestions') }}" class="font-medium text-teal-700 hover:underline">{{ attention.suggestions }} rapprochement{{ attention.suggestions > 1 ? 's' : '' }} proposé{{ attention.suggestions > 1 ? 's' : '' }}</a>{% endif %}
-        </div>
+<div x-data="courseShop" data-shelf-url="{{ path('app_courses_product_shelf_price', {publicId: '00000000000000000000000000'}) }}" x-cloak>
+    {# Sans reseau, ou gestes en attente d'envoi (assets/alpine/course_shop.js, file locale IndexedDB). En haut : en bas, la barre de developpement de Symfony le couvrirait. #}
+    <div x-show="offline || pendingCount > 0" x-transition role="status" aria-live="polite" class="fixed inset-x-0 top-0 z-[55] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 text-sm font-medium shadow-lg" :class="offline ? 'bg-amber-100 text-amber-900' : 'bg-sky-100 text-sky-900'">
+        <span><i class="fa-solid" :class="offline ? 'fa-plane-circle-xmark' : (syncing ? 'fa-rotate fa-spin' : 'fa-cloud-arrow-up')"></i>
+            <span x-show="offline">Sans réseau : vos gestes sont gardés sur cet appareil et partiront à la reconnexion. Les totaux seront recalculés alors.</span>
+            <span x-show="!offline && syncing">Envoi des gestes faits sans réseau…</span>
+            <span x-show="!offline && !syncing">Des gestes attendent d'être envoyés.</span>
+            <span x-show="pendingCount > 0" class="tabular-nums" x-text="'(' + pendingCount + ' en attente)'"></span>
+        </span>
+        <button type="button" x-show="!offline && !syncing && pendingCount > 0" @click="flush()" class="rounded-md border border-sky-400 bg-white px-3 py-1 font-semibold hover:bg-sky-50">Envoyer maintenant</button>
+    </div>
+    {# Gestes faits sans reseau que le serveur n'a pas pu appliquer (ligne retiree ailleurs, geste plus recent...): dits, jusqu'a lecture. #}
+    <div x-show="notes.length > 0" x-cloak role="alert" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> Ce qui n'a pas pu être appliqué à la reconnexion</p>
+        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+            <template x-for="note in notes" :key="note.text"><li x-text="note.text"></li></template>
+        </ul>
+        <button type="button" @click="notes = []" class="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-amber-100">Compris</button>
+    </div>
+    {# Ce qui attend l'utilisateur, sans prendre la place des courses (gabarit a part, tenu par le serveur). #}
+    <div x-show="mode === 'prepare'">{% include 'courses/_attention.html.twig' %}</div>
+
+    {# Ce qui a bouge sur les produits d'habitude: les trois plus forts ecarts. #}
+    {% if view != 'catalogue' and alerts is not empty %}
+        <div x-show="mode === 'prepare'">{% include 'courses/_alerts.html.twig' with {alerts: alerts, total: alertCount, rule: alertRule, compact: true} only %}</div>
     {% endif %}
 
     {% if view == 'catalogue' %}
@@ -87,11 +103,24 @@
         {# ---------- Le choix des produits ---------- #}
         <section x-show="mode === 'prepare'" :class="view === 'prepare' && pane === 'list' ? 'hidden lg:block' : ''" class="rounded-lg border border-slate-200 bg-white" aria-label="Choisir des produits">
             <div class="border-b border-slate-200 px-4 py-3">
-                <label class="relative block">
-                    <span class="sr-only">Chercher un produit</span>
-                    <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500"></i>
-                    <input type="search" x-model.debounce.150ms="q" placeholder="Chercher un produit : lait, pâtes, lessive…" class="w-full rounded-md border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600">
-                </label>
+                <div class="flex items-center gap-2">
+                    <label class="relative block min-w-0 grow">
+                        <span class="sr-only">Chercher un produit</span>
+                        <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500"></i>
+                        <input type="search" x-model.debounce.150ms="q" placeholder="Chercher un produit : lait, pâtes, lessive…" class="w-full rounded-md border border-slate-300 py-2.5 pl-9 pr-3 text-sm focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600">
+                    </label>
+                    {# Code-barres au telephone : viser un produit l'ajoute a la liste, ouvre sa fiche ou la complete (proposition D). #}
+                    {% set scan = {
+                        lookup: path('app_courses_barcode_lookup', {code: '00000000'})|replace({'00000000': '__CODE__'}),
+                        barcodeSet: path('app_courses_product_barcode_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+                        sizeSet: path('app_courses_product_size_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+                        pictureSet: path('app_courses_product_picture_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+                        token: path('app_courses_shop_token'),
+                        shelfPrice: path('app_courses_product_shelf_price', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+                        newProduct: path('app_courses_product_new'),
+                    } %}
+                    {% include 'courses/_scan_dialog.html.twig' %}
+                </div>
                 <div class="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 text-sm" x-show="q === ''">
                     <button type="button" x-show="usualCount > 0" @click="pick('usual')" :class="family === 'usual' ? 'border-teal-600 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-1.5 font-medium"><i class="fa-solid fa-star text-xs"></i> Mes habituels</button>
                     <button type="button" @click="pick('all')" :class="family === 'all' ? 'border-teal-600 bg-teal-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-1.5 font-medium">Tout</button>
@@ -128,6 +157,7 @@
                                     <span class="ml-auto whitespace-nowrap tabular-nums" x-text="price.t"></span>
                                     <i x-show="price.old" class="fa-regular fa-clock text-[10px] text-slate-500" :title="'Prix ancien, relevé le ' + price.d"></i>
                                     <i x-show="price.src === 'web'" class="fa-solid fa-globe text-[10px] text-slate-500" :title="'Prix trouvé sur le web le ' + price.d"></i>
+                                    <i x-show="price.src === 'shelf'" class="fa-solid fa-tag text-[10px] text-slate-500" :title="'Prix vu en rayon le ' + price.d"></i>
                                 </li>
                             </template>
                             <li x-show="item.chains.length > 3" class="text-slate-500" x-text="'et ' + (item.chains.length - 3) + ' autre' + (item.chains.length - 3 > 1 ? 's enseignes' : ' enseigne')"></li>
@@ -142,7 +172,7 @@
                                 <div class="flex items-center justify-between rounded-md bg-teal-700 text-white">
                                     <button type="button" @click="less(item)" :disabled="busy" class="h-9 w-10 rounded-l-md text-base font-bold hover:bg-teal-800" :aria-label="'Retirer un ' + item.name">−</button>
                                     <span class="text-sm font-semibold tabular-nums" x-text="lineOf(item.key) ? lineOf(item.key).qtyText : ''"></span>
-                                    <button type="button" @click="add(item, lineOf(item.key) ? step(lineOf(item.key)) : 1)" :disabled="busy" class="h-9 w-10 rounded-r-md text-base font-bold hover:bg-teal-800" :aria-label="'Ajouter un ' + item.name">+</button>
+                                    <button type="button" @click="more(item)" :disabled="busy" class="h-9 w-10 rounded-r-md text-base font-bold hover:bg-teal-800" :aria-label="'Ajouter un ' + item.name">+</button>
                                 </div>
                             </template>
                         </div>
@@ -173,33 +203,65 @@
             </template>
             <template x-if="state && state.count">
                 <div>
-                    {# Les deux lectures: reparti, ou tout dans un magasin. #}
+                    {# Ou faire ces courses: un parcours en un, deux ou trois magasins (le curseur), ou tout dans un magasin choisi. #}
                     <fieldset class="min-w-0 border-b border-slate-200 px-4 py-3">
                         <legend class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Où faire ces courses ?</legend>
-                        <div class="space-y-1.5">
-                            <label x-show="state.split.stores.length > 1" class="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm" :class="reading === 'split' ? 'border-teal-600 bg-teal-50' : 'border-slate-200 hover:bg-slate-50'">
-                                <input type="radio" name="reading" value="split" x-model="reading" class="mt-1 shrink-0">
-                                <span class="min-w-0 flex-1">
-                                    <span class="flex items-center justify-between gap-2"><span class="min-w-0 truncate font-semibold text-slate-900" x-text="'Au moins cher, dans ' + state.split.stores.length + ' magasins'"></span><span class="shrink-0 font-semibold tabular-nums text-slate-900" x-text="money(state.split.total)"></span></span>
-                                    <span class="block text-xs text-slate-600" x-show="state.split.saving !== null && state.split.saving > 0" x-text="money(state.split.saving) + ' de moins que tout chez ' + state.split.against"></span>
-                                    <span class="block truncate text-xs text-slate-600" :title="state.split.stores.map((row) => row.name + ' ' + money(row.total)).join(' · ')" x-text="state.split.stores.map((row) => row.name).join(' · ')"></span>
-                                </span>
-                            </label>
+                        <template x-if="state.routes.length">
+                            <div>
+                                <div class="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1" role="radiogroup" aria-label="Nombre de magasins">
+                                    <template x-for="choice in routeChoices" :key="choice.id">
+                                        <button type="button" role="radio" :aria-checked="(reading === choice.id).toString()" :aria-disabled="(!choice.route).toString()" @click="if (choice.route) reading = choice.id"
+                                                class="rounded-md px-1.5 py-1.5 text-center text-sm leading-tight"
+                                                :class="reading === choice.id ? 'bg-white font-semibold text-teal-800 shadow-sm ring-1 ring-teal-600' : (choice.route ? 'font-medium text-slate-700 hover:bg-white/70' : 'cursor-not-allowed text-slate-400')"
+                                                :data-tippy-content="choice.route ? (choice.count === 1 ? 'Le magasin qui chiffre le plus d\'articles, puis le moins cher.' : gainText(choice.route)) : 'Aucun magasin de plus ne fait baisser le total de ces articles.'">
+                                            <span class="block" x-text="choice.count + (choice.count > 1 ? ' magasins' : ' magasin')"></span>
+                                            <span class="block text-[11px] font-normal tabular-nums" x-text="choice.route ? (choice.count === 1 ? money(choice.route.total) : '− ' + money(choice.route.gain)) : 'pas de gain'"></span>
+                                            <span class="block text-[10px] font-semibold uppercase tracking-wide text-teal-700" x-show="choice.count === state.advised">conseillé</span>
+                                        </button>
+                                    </template>
+                                </div>
+                                <template x-if="route">
+                                    <div class="mt-2 rounded-md border border-teal-600 bg-teal-50 px-3 py-2 text-sm">
+                                        <p class="flex items-start justify-between gap-2"><span class="min-w-0 font-semibold text-slate-900" x-text="routeTitle(route)"></span><span class="shrink-0 font-semibold tabular-nums text-slate-900" x-text="money(route.total)"></span></p>
+                                        <ul class="mt-1 space-y-0.5 text-xs text-slate-700" x-show="route.count > 1">
+                                            <template x-for="row in route.stores" :key="row.id">
+                                                <li class="flex items-center justify-between gap-2"><span class="flex min-w-0 items-center gap-1.5"><template x-if="chainLogo(row.chain)"><img :src="chainLogo(row.chain)" data-logo :alt="chainName(row.chain)" class="course-logo h-4 w-4 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(row.chain)"><span class="h-4 w-4 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[8px] font-bold text-slate-700" x-text="initials(row.chain)" :title="chainName(row.chain)"></span></template><span class="truncate" x-text="row.name + ' · ' + row.items.length + ' article' + (row.items.length > 1 ? 's' : '')"></span></span><span class="shrink-0 tabular-nums" x-text="money(row.total)"></span></li>
+                                            </template>
+                                        </ul>
+                                        <p class="mt-1 text-xs font-medium text-teal-800" x-show="route.count > 1" x-text="gainText(route)"></p>
+                                        <p class="text-xs text-slate-600" x-show="route.extra > 0" x-text="'Dont ' + route.extra + ' article' + (route.extra > 1 ? 's' : '') + ' que ' + state.routes[0].stores[0].name + ' ne chiffre pas (' + money(route.extraTotal) + ').'"></p>
+                                        <p class="text-xs text-slate-600" x-show="adviceText(route)" x-text="adviceText(route)"></p>
+                                        <p class="mt-1 text-xs text-amber-800" x-show="route.missing.length" x-text="'+ ' + route.missing.length + ' article' + (route.missing.length > 1 ? 's' : '') + ' sans prix : ' + missingText(route)"></p>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                        <div class="mt-2 space-y-1.5" x-show="singles.length">
+                            <button type="button" @click="allSingles = !allSingles" class="text-xs font-medium text-teal-700 hover:underline" :aria-expanded="allSingles.toString()" x-text="allSingles ? 'Masquer les autres magasins' : 'Tout prendre dans un autre magasin (' + singles.length + ')'"></button>
                             <template x-for="row in singles" :key="row.id">
-                                <label class="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm" :class="reading === row.id ? 'border-teal-600 bg-teal-50' : 'border-slate-200 hover:bg-slate-50'">
+                                <label x-show="allSingles || reading === row.id" class="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm" :class="reading === row.id ? 'border-teal-600 bg-teal-50' : 'border-slate-200 hover:bg-slate-50'">
                                     <input type="radio" name="reading" :value="row.id" x-model="reading" class="mt-1 shrink-0">
                                     <span class="min-w-0 flex-1">
                                         <span class="flex items-center justify-between gap-2">
                                             <span class="flex min-w-0 items-center gap-1.5 font-semibold text-slate-900"><template x-if="chainLogo(row.chain)"><img :src="chainLogo(row.chain)" data-logo :alt="chainName(row.chain)" class="course-logo h-4 w-4 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(row.chain)"><span class="h-4 w-4 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[8px] font-bold text-slate-700" x-text="initials(row.chain)" :title="chainName(row.chain)"></span></template><span class="truncate" x-text="'Tout chez ' + row.name"></span></span>
-                                            <span class="shrink-0 font-semibold tabular-nums text-slate-900" x-text="money(row.total)"></span>
+                                            <span class="shrink-0 text-right">
+                                                <span class="block font-semibold tabular-nums text-slate-900" x-text="money(row.total)"></span>
+                                                <span class="block text-xs font-medium text-amber-800" x-show="row.missing.length" tabindex="0" data-tippy-content="Total incomplet : il ne se compare pas au total d'un magasin qui a tous les articles." x-text="'+ ' + row.missing.length + ' article' + (row.missing.length > 1 ? 's' : '') + ' sans prix'"></span>
+                                            </span>
                                         </span>
-                                        <span class="block truncate text-xs text-amber-800" x-show="row.missing.length" :title="row.missing.join(', ')" x-text="row.missing.length + ' article' + (row.missing.length > 1 ? 's' : '') + ' sans prix connu là-bas'"></span>
-                                        <span class="block text-xs text-slate-600" x-show="!row.missing.length">Tous les articles chiffrés y ont un prix.</span>
+                                        <span class="block text-xs text-amber-800" x-show="row.missing.length" x-text="'Sans prix là-bas : ' + missingText(row)"></span>
+                                        <span class="block text-xs text-slate-600" x-show="!row.missing.length">Tous les articles y ont un prix.</span>
                                     </span>
                                 </label>
                             </template>
-                            <button type="button" x-show="state.single.length > 2" @click="allSingles = !allSingles" class="text-xs font-medium text-teal-700 hover:underline" x-text="allSingles ? 'Montrer moins de magasins' : 'Voir les ' + (state.single.length - 2) + ' autres magasins'"></button>
-                            <p x-show="state.single.length === 0" class="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">Aucun prix connu pour ces articles dans vos magasins d'habitude : la liste n'est pas encore chiffrée.</p>
+                        </div>
+                        <p x-show="state.single.length === 0" class="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">Aucun prix récent pour ces articles dans vos magasins d'habitude : la liste n'est pas encore chiffrée.</p>
+                        {# Prix anciens: hors des totaux, a verifier en rayon. #}
+                        <div class="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" x-show="state.stale.length">
+                            <p class="font-semibold"><i class="fa-regular fa-clock"></i> <span x-text="state.stale.length + ' prix à vérifier, non compté' + (state.stale.length > 1 ? 's' : '')"></span> <button type="button" class="text-amber-700" aria-label="Pourquoi ces prix ne sont pas comptés" data-tippy-content="Ces articles n'ont que des prix plus anciens que le délai de vos réglages : ils n'entrent dans aucun total. Un nouveau ticket les remettra à jour."><i class="fa-regular fa-circle-question"></i></button></p>
+                            <ul class="mt-0.5">
+                                <template x-for="row in state.stale" :key="row.id"><li x-text="row.name + ' : ' + row.sold + (row.sizePhrase ? ' ' + row.sizePhrase : '') + ' chez ' + row.store + ' le ' + row.date"></li></template>
+                            </ul>
                         </div>
                         <div class="mt-2.5 flex items-center justify-between gap-2 text-xs">
                             <span class="min-w-0 text-slate-600">
@@ -207,7 +269,7 @@
                                 <span x-show="!state.list.refreshing && state.list.note" x-text="state.list.note"></span>
                                 <span x-show="!state.list.refreshing && !state.list.note">Prix : vos derniers tickets.</span>
                             </span>
-                            <button type="button" @click="openPrices()" :disabled="state.list.refreshing" class="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><i class="fa-solid fa-globe"></i> Prix du jour</button>
+                            {% if config.dayPrices %}<button type="button" @click="openPrices()" :disabled="state.list.refreshing" class="shrink-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"><i class="fa-solid fa-globe"></i> Prix du jour</button>{% endif %}
                         </div>
                     </fieldset>
 
@@ -231,15 +293,15 @@
                                                     <template x-if="priceOf(line)">
                                                         <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600">
                                                             <template x-if="chainLogo(storeChain(priceOf(line).store))"><img :src="chainLogo(storeChain(priceOf(line).store))" data-logo :alt="chainName(storeChain(priceOf(line).store))" class="course-logo h-3.5 w-3.5 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(storeChain(priceOf(line).store))"><span class="h-3.5 w-3.5 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[8px] font-bold text-slate-700" x-text="initials(storeChain(priceOf(line).store))" :title="chainName(storeChain(priceOf(line).store))"></span></template>
-                                                            <span x-show="reading === 'split'" x-text="storeName(priceOf(line).store)"></span>
+                                                            <span x-show="route && route.count > 1" x-text="storeName(priceOf(line).store)"></span>
                                                             <span x-text="priceOf(line).text"></span>
                                                             <span x-show="priceOf(line).size" x-text="'· ' + priceOf(line).size"></span>
-                                                            <i x-show="priceOf(line).old" class="fa-regular fa-clock text-[10px]" :title="'Prix ancien, relevé le ' + priceOf(line).date"></i>
                                                             <i x-show="priceOf(line).src === 'web'" class="fa-solid fa-globe text-[10px]" :title="'Prix trouvé sur le web le ' + priceOf(line).date"></i>
+                                                            <i x-show="priceOf(line).src === 'shelf'" class="fa-solid fa-tag text-[10px]" :title="'Prix vu en rayon le ' + priceOf(line).date"></i>
                                                             <i x-show="priceOf(line).borrowed" class="fa-solid fa-shop text-[10px]" :title="'Prix relevé dans un autre magasin de l\'enseigne : ' + priceOf(line).borrowed"></i>
                                                         </p>
                                                     </template>
-                                                    <p x-show="!priceOf(line)" class="text-xs text-amber-800" x-text="line.free ? 'Hors catalogue : pas de prix' : (reading === 'split' ? 'Aucun prix connu' : 'Pas de prix connu dans ce magasin')"></p>
+                                                    <p x-show="!priceOf(line)" class="text-xs text-amber-800" x-text="noPriceText(line)"></p>
                                                 </div>
                                                 <div class="shrink-0 text-right">
                                                     <p class="text-sm font-semibold tabular-nums text-slate-900" x-text="priceOf(line) ? money(priceOf(line).total) : '—'"></p>
@@ -276,9 +338,9 @@
                     </form>
                     <div class="flex items-center justify-between gap-3 rounded-b-lg border-t border-slate-200 bg-slate-50 px-4 py-3">
                         <div class="min-w-0">
-                            <p class="text-xs text-slate-600" x-text="reading === 'split' ? 'Total, chaque article au moins cher' : 'Total chez ' + (readingStore ? readingStore.name : '')"></p>
+                            <p class="text-xs text-slate-600" x-text="readingLabel"></p>
                             <p class="text-xl font-semibold tabular-nums text-slate-950" x-text="money(readingTotal)"></p>
-                            <p class="text-xs text-amber-800" x-show="state.split.unpriced.length" x-text="state.split.unpriced.length + ' article' + (state.split.unpriced.length > 1 ? 's' : '') + ' sans aucun prix : non compté' + (state.split.unpriced.length > 1 ? 's' : '')"></p>
+                            <p class="text-xs text-amber-800" x-show="uncounted > 0" x-text="uncounted + ' article' + (uncounted > 1 ? 's' : '') + ' non compté' + (uncounted > 1 ? 's' : '') + ' (sans prix récent)'"></p>
                         </div>
                         <button type="button" @click="mode = 'shop'; window.scrollTo(0, 0)" class="shrink-0 rounded-md bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-cart-shopping"></i> J'y vais</button>
                     </div>
@@ -296,11 +358,17 @@
                             <span class="tabular-nums text-slate-600" x-text="'Estimé ' + money(readingTotal)"></span>
                         </div>
                         <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" :aria-valuenow="state.checked" aria-valuemin="0" :aria-valuemax="state.count"><div class="h-full rounded-full bg-teal-600 transition-all" :style="'width:' + (state.count ? Math.round(state.checked / state.count * 100) : 0) + '%'"></div></div>
+                        <label class="mt-3 flex min-h-[2.75rem] items-center gap-2 text-sm text-slate-700" :class="screenOk ? '' : 'opacity-60'">
+                            <input type="checkbox" x-model="keepScreen" @change="screen()" :disabled="!screenOk" class="h-5 w-5 shrink-0">
+                            <span>Garder l'écran allumé</span>
+                            <span class="text-xs text-slate-500" x-show="awake">· actif</span>
+                            <span class="text-xs text-amber-700" x-show="!screenOk">· indisponible ici : il faut une adresse sécurisée (https)</span>
+                        </label>
                         <label class="mt-3 flex items-center gap-2 text-sm text-slate-700">
                             <span class="shrink-0">Magasin :</span>
                             <select x-model="reading" class="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                                <option value="split" x-show="state.split.stores.length > 1">Plusieurs, au moins cher</option>
-                                <template x-for="row in state.single" :key="row.id"><option :value="row.id" x-text="row.name + ' — ' + money(row.total)"></option></template>
+                                <template x-for="choice in routeChoices.filter((one) => one.route)" :key="choice.id"><option :value="choice.id" :selected="reading === choice.id" x-text="(choice.count === 1 ? choice.route.stores[0].name : choice.count + ' magasins : ' + choice.route.stores.map((row) => row.name).join(' + ')) + ' — ' + money(choice.route.total)"></option></template>
+                                <template x-for="row in singles" :key="row.id"><option :value="row.id" :selected="reading === row.id" x-text="row.name + ' — ' + money(row.total)"></option></template>
                             </select>
                         </label>
                     </div>
@@ -315,16 +383,19 @@
                                     <h3 class="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500" x-text="group.name"></h3>
                                     <ul>
                                         <template x-for="line in group.lines" :key="line.id">
-                                            <li>
-                                                <button type="button" @click="toggle(line)" class="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-slate-100" :aria-pressed="line.checked.toString()">
+                                            <li class="flex items-stretch">
+                                                <button type="button" @click="toggle(line, section.id)" class="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left active:bg-slate-100" :aria-pressed="line.checked.toString()">
                                                     <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2" :class="line.checked ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300 text-transparent'"><i class="fa-solid fa-check text-sm"></i></span>
                                                     <span class="min-w-0 flex-1">
                                                         <span class="block text-base font-medium leading-tight" :class="line.checked ? 'text-slate-500 line-through' : 'text-slate-950'"><span class="tabular-nums" x-text="line.qtyText + (line.unit === 'piece' ? ' ×' : ' de')"></span> <span x-text="line.name"></span></span>
-                                                        <span class="block text-sm text-slate-600" x-show="section.id && line.prices[section.id]" x-text="section.id && line.prices[section.id] ? [line.prices[section.id].article, line.prices[section.id].sold + (line.prices[section.id].sizePhrase ? ' ' + line.prices[section.id].sizePhrase : ''), line.prices[section.id].old ? 'prix du ' + line.prices[section.id].date : ''].filter(Boolean).join(' · ') : ''"></span>
+                                                        <span class="block text-sm text-slate-600" x-show="section.id && line.prices[section.id]" x-text="section.id && line.prices[section.id] ? [line.prices[section.id].article, line.prices[section.id].sold + (line.prices[section.id].sizePhrase ? ' ' + line.prices[section.id].sizePhrase : ''), line.prices[section.id].src === 'shelf' ? 'vu en rayon le ' + line.prices[section.id].date : (line.prices[section.id].src === 'web' ? 'trouvé sur le web le ' + line.prices[section.id].date : '')].filter(Boolean).join(' · ') : ''"></span>
+                                                        <span class="block text-sm text-amber-800" x-show="!section.id && !line.free" x-text="!section.id && !line.free ? noPriceText(line) : ''"></span>
                                                         <span class="block text-sm text-slate-600" x-show="line.detail && !(section.id && line.prices[section.id] && line.prices[section.id].article)" x-text="line.detail"></span>
                                                     </span>
                                                     <span class="shrink-0 text-sm font-semibold tabular-nums text-slate-700" x-show="section.id && line.prices[section.id]" x-text="section.id && line.prices[section.id] ? money(line.prices[section.id].total) : ''"></span>
                                                 </button>
+                                                {# Prix vu en rayon: deux gestes (ce bouton, puis le prix). Pas pour un article libre. #}
+                                                <button type="button" x-show="canShelf(line)" @click="openShelf(line, section.id)" class="flex w-12 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-50 hover:text-teal-700" :aria-label="'Saisir le prix vu en rayon pour ' + line.name" data-tippy-content="Prix vu en rayon"><i class="fa-solid fa-tag"></i></button>
                                             </li>
                                         </template>
                                     </ul>
@@ -342,8 +413,8 @@
         {% endif %}
     </div>
 
-    {% if view != 'catalogue' %}
-        {# Prix du jour: choix des magasins, et rappel que la recherche est payante. #}
+    {% if view != 'catalogue' and config.dayPrices %}
+        {# Prix du jour (mode avance des reglages): choix des magasins, et rappel que la recherche est payante. #}
         <div x-show="priceDialog" class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" @click.self="priceDialog = false" @keydown.escape.window="priceDialog = false" role="dialog" aria-modal="true" aria-labelledby="price-dialog-title">
             <div class="w-full max-w-md rounded-t-xl bg-white p-5 shadow-xl sm:rounded-xl">
                 <h2 id="price-dialog-title" class="text-lg font-semibold">Chercher les prix du jour</h2>
@@ -362,6 +433,59 @@
                     <button type="button" @click="priceDialog = false" class="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Annuler</button>
                     <button type="button" @click="launchPrices()" :disabled="priceStores.length === 0" class="rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-40" x-text="'Chercher dans ' + priceStores.length + ' magasin' + (priceStores.length > 1 ? 's' : '')"></button>
                 </div>
+            </div>
+        </div>
+    {% endif %}
+
+    {% if view != 'catalogue' %}
+        {# Prix vu en rayon (propositions: ligne en mode « Au magasin »): un article precis, un magasin, un prix; promotion = date de fin. #}
+        <div x-show="shelf.open" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" @click.self="closeShelf()" @keydown.escape.window="closeShelf()" role="dialog" aria-modal="true" aria-labelledby="shelf-dialog-title">
+            <div class="max-h-full w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+                <h2 id="shelf-dialog-title" class="text-lg font-semibold">Prix vu en rayon</h2>
+                <template x-if="shelf.step === 'article'">
+                    <div>
+                        <p class="mt-1 text-sm text-slate-600">Ce nom usuel regroupe plusieurs articles : lequel avez-vous vu ?</p>
+                        <ul class="mt-3 space-y-1.5">
+                            <template x-for="article in shelf.choices" :key="article.id">
+                                <li><button type="button" @click="chooseShelfArticle(article)" class="flex min-h-[2.75rem] w-full items-center rounded-md border border-slate-300 px-3 py-2 text-left text-sm font-medium hover:bg-slate-50" x-text="article.name"></button></li>
+                            </template>
+                        </ul>
+                    </div>
+                </template>
+                <form x-show="shelf.step === 'form'" @submit.prevent="saveShelf()" novalidate class="mt-1 space-y-3 text-sm">
+                    <p class="text-slate-700"><span class="font-medium text-slate-950" x-text="shelf.articleName"></span></p>
+                    <label class="block"><span class="mb-0.5 block text-slate-600">Magasin</span>
+                        <select x-model="shelf.store" :disabled="shelf.fixedStore" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                            <option value="">Choisir le magasin…</option>
+                            <template x-for="row in shelf.stores" :key="row.id"><option :value="row.id" :selected="shelf.store === row.id" x-text="row.name"></option></template>
+                        </select>
+                    </label>
+                    <div class="flex gap-2">
+                        <label class="block min-w-0 flex-1"><span class="mb-0.5 block text-slate-600">Prix vu</span>
+                            <input type="text" inputmode="decimal" autocomplete="off" x-model="shelf.price" placeholder="1,89" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base tabular-nums" x-effect="shelf.open && shelf.step === 'form' && $nextTick(() => $el.focus())">
+                        </label>
+                        <label class="block w-36 shrink-0"><span class="mb-0.5 block text-slate-600">Prix au</span>
+                            <select x-model="shelf.unit" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                                <option value="">Unité de la fiche</option>
+                                <option value="piece">la pièce</option>
+                                <option value="kg">kg</option>
+                                <option value="l">litre</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="flex min-h-[2.75rem] items-center gap-2"><input type="checkbox" x-model="shelf.promo" @change="shelfPromo()" class="h-5 w-5 shrink-0"><span>C'est une promotion</span></label>
+                    <label class="block" x-show="shelf.promo"><span class="mb-0.5 block text-slate-600">Promotion valable jusqu'au</span>
+                        <input type="date" x-model="shelf.until" :min="shelfToday()" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                        <span class="mt-0.5 block text-xs text-slate-500">Une promotion est rangée avec vos offres.</span>
+                    </label>
+                    <p class="text-xs text-slate-500">Saisi par erreur ? Un prix vu en rayon se retire depuis la fiche du produit.</p>
+                    <p class="rounded-md bg-rose-50 px-3 py-2 text-rose-800" x-show="shelf.error" role="alert" x-text="shelf.error"></p>
+                    <div class="flex justify-end gap-2 pt-1">
+                        <button type="button" @click="closeShelf()" class="min-h-[2.75rem] rounded-md border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50">Annuler</button>
+                        <button type="submit" :disabled="shelf.busy" class="min-h-[2.75rem] rounded-md bg-teal-700 px-4 py-2 font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-40" x-text="shelf.busy ? 'Enregistrement…' : 'Enregistrer'"></button>
+                    </div>
+                </form>
+                <div class="mt-3 flex justify-end" x-show="shelf.step === 'article'"><button type="button" @click="closeShelf()" class="min-h-[2.75rem] rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Annuler</button></div>
             </div>
         </div>
     {% endif %}

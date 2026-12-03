@@ -47,6 +47,10 @@ class CourseShoppingList
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
 
+    /** Compteur de version: avance a chaque changement de la liste ou d'une de ses lignes. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $version = 0;
+
     /** @var Collection<int, CourseShoppingListItem> */
     #[ORM\OneToMany(mappedBy: 'shoppingList', targetEntity: CourseShoppingListItem::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     private Collection $items;
@@ -198,5 +202,18 @@ class CourseShoppingList
         return $this->pricesRequestedAt !== null
             && ($this->pricesRefreshedAt === null || $this->pricesRefreshedAt < $this->pricesRequestedAt)
             && $this->pricesRequestedAt > new \DateTime('-20 minutes');
+    }
+
+    public function getVersion(): int
+    {
+        return $this->version;
+    }
+
+    /** A appeler a chaque changement de la liste ou d'une de ses lignes. */
+    public function touch(): static
+    {
+        ++$this->version;
+
+        return $this;
     }
 }

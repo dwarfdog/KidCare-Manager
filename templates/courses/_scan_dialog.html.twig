@@ -1,0 +1,33 @@
+{# Code-barres au telephone (proposition D). A inclure une fois dans un ecran qui fournit scan = { lookup, barcodeSet, sizeSet, pictureSet, token } :
+   chaque adresse porte __CODE__ ou __ID__ a remplacer. Le bouton qui l'ouvre : data-action="course-barcode#open" (dans le meme controleur).
+   Les boutons sont en haut : en bas, la barre de developpement de Symfony les couvrirait. #}
+<div data-controller="course-barcode" data-action="keydown@window->course-barcode#escape"
+     data-course-barcode-lookup-url-value="{{ scan.lookup }}" data-course-barcode-barcode-set-url-value="{{ scan.barcodeSet }}"
+     data-course-barcode-size-set-url-value="{{ scan.sizeSet }}" data-course-barcode-picture-set-url-value="{{ scan.pictureSet }}"
+     data-course-barcode-token-url-value="{{ scan.token }}" data-course-barcode-engine-value="{{ scan.engine|default('') }}"
+     data-course-barcode-shelf-url-value="{{ scan.shelfPrice|default('') }}" data-course-barcode-new-product-url-value="{{ scan.newProduct|default('') }}">
+    <button type="button" data-action="course-barcode#open" class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold hover:bg-slate-50" data-tippy-content="Visez le code-barres d'un produit : il s'ajoute à la liste, ou sa fiche s'ouvre."><i class="fa-solid fa-barcode"></i> Scanner</button>
+    <input type="file" accept="image/*" capture="environment" class="hidden" tabindex="-1" aria-hidden="true" data-course-barcode-target="picture" data-action="change->course-barcode#pictured">
+
+    <div class="fixed inset-0 z-[65] hidden flex-col bg-slate-900 text-white" role="dialog" aria-modal="true" aria-label="Lire un code-barres" data-course-barcode-target="dialog">
+        <div class="flex items-center justify-between gap-2 bg-slate-800 px-3 py-2">
+            <button type="button" data-action="course-barcode#close" class="min-h-[2.75rem] rounded-md border border-slate-500 px-4 py-2 text-sm font-semibold hover:bg-slate-700">Fermer</button>
+            <p class="grow px-2 text-center text-sm" role="status" data-course-barcode-target="status"></p>
+            <button type="button" data-action="course-barcode#torch" data-course-barcode-target="torch" aria-label="Allumer ou éteindre la lampe" data-tippy-content="Lampe" class="hidden h-11 w-11 items-center justify-center rounded-md border border-slate-500 hover:bg-slate-700"><i class="fa-solid fa-lightbulb"></i></button>
+        </div>
+        <div class="relative min-h-0 flex-1 overflow-y-auto">
+            <div class="relative bg-black" data-course-barcode-target="stage">
+                <video class="h-[45vh] w-full object-cover" muted playsinline data-course-barcode-target="video"></video>
+                {# Cadre de visee #}
+                <div class="pointer-events-none absolute inset-x-[10%] top-1/2 h-[28%] -translate-y-1/2 rounded-lg border-2 border-white/80"></div>
+            </div>
+            <form class="flex items-end gap-2 bg-slate-800 px-3 py-3" data-action="submit->course-barcode#manualSubmit">
+                <label class="grow text-xs text-slate-300">Ou tapez les chiffres du code
+                    <input type="text" inputmode="numeric" autocomplete="off" pattern="[0-9 ]*" data-course-barcode-target="manualInput" class="mt-1 w-full rounded-md border border-slate-500 bg-slate-900 px-3 py-2 text-base tabular-nums text-white">
+                </label>
+                <button class="min-h-[2.75rem] rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold hover:bg-teal-500">Chercher</button>
+            </form>
+            <div class="space-y-3 px-3 py-3" data-course-barcode-target="result"></div>
+        </div>
+    </div>
+</div>

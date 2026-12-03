@@ -10,10 +10,14 @@
         <script>(function () { try { var p = window.localStorage.getItem('app-theme') || window.localStorage.getItem('bank-theme') || 'system'; if (p === 'dark' || (p === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) { document.documentElement.setAttribute('data-theme', 'dark'); } } catch (e) {} })();</script>
         {% block stylesheets %}{{ encore_entry_link_tags('app') }}{% endblock %}
         {% block javascripts_head %}{{ encore_entry_script_tags('app') }}{% endblock %}
+        {# Application installable et liste hors ligne (proposition A): balises fournies par ce gabarit a part, s'il existe. #}
+        {{ include('_pwa_head.html.twig', ignore_missing = true) }}
     </head>
     <body class="min-h-screen bg-slate-50 text-slate-900" {{ stimulus_controller('tippy') }}>
         {% set current_route = app.request.attributes.get('_route')|default('') %}
-        {% set notifBadge = app.user ? notification_badge(app.user) : {count: 0, severity: null} %}
+        {# Mot de passe donne mais code de la seconde etape pas encore: la barre reste celle d'un visiteur. #}
+        {% set signed_in = app.user and not is_granted('IS_AUTHENTICATED_2FA_IN_PROGRESS') %}
+        {% set notifBadge = signed_in ? notification_badge(app.user) : {count: 0, severity: null} %}
         {# Barre du haut: les quatre espaces de l'application, la cloche, et un menu personnel (compte, archives, theme). #}
         {% set nanny_space = current_route starts with 'app_care_' or current_route starts with 'app_nanny_' or current_route starts with 'app_monthly_payment_' or current_route starts with 'app_kidcare_report' %}
         {% set nav_items = [
@@ -28,7 +32,7 @@
             <nav class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8" aria-label="Navigation principale">
                 <a href="{{ path('app_home') }}" class="text-lg font-semibold text-slate-950">KidCare &amp; Bank</a>
 
-                {% if app.user %}
+                {% if signed_in %}
                     <div class="hidden flex-1 items-center gap-1 md:flex">
                         {% for item in nav_items %}
                             <a href="{{ path(item.route) }}" {{ item.active ? 'aria-current="page"' : '' }} class="rounded-md px-3 py-2 text-sm font-medium {{ item.active ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">{{ item.label }}</a>
@@ -37,7 +41,7 @@
                 {% endif %}
 
                 <div class="hidden items-center gap-2 md:flex">
-                    {% if app.user %}
+                    {% if signed_in %}
                         <a href="{{ path('app_notification_index') }}" aria-label="Notifications - {{ notif_label }}" data-tippy-content="{{ notif_label }}" class="relative rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_notification_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">
                             <i class="fa-regular fa-bell"></i>
                             {% if notifBadge.count > 0 %}
@@ -53,15 +57,16 @@
                             <div x-show="open" x-cloak x-transition class="absolute right-0 top-full z-50 mt-1 w-60 rounded-md border border-slate-200 bg-white py-1 shadow-lg">
                                 <a href="{{ path('app_account_profile') }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with 'app_account_' ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}"><i class="fa-solid fa-user-gear w-4 text-center text-xs"></i>Compte</a>
                                 <a href="{{ path('app_archives') }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with 'app_archives' ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}"><i class="fa-solid fa-box-archive w-4 text-center text-xs"></i>Archives</a>
+                                {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('app_admin') }}" class="flex items-center gap-2 px-4 py-2 text-sm {{ current_route starts with 'app_admin' ? 'bg-slate-100 font-medium text-teal-700' : 'text-slate-700 hover:bg-slate-50' }}"><i class="fa-solid fa-shield-halved w-4 text-center text-xs"></i>Administration</a>{% endif %}
                                 <button type="button" data-controller="theme" data-action="theme#cycle" class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"><span class="w-4 text-center text-xs"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon"></i></span><span data-theme-target="label">Thème</span></button>
                                 <div class="my-1 border-t border-slate-100"></div>
-                                <a href="{{ path('app_logout') }}" class="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-right-from-bracket w-4 text-center text-xs"></i>Déconnexion</a>
+                                <a href="{{ logout_path('main') }}" class="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-right-from-bracket w-4 text-center text-xs"></i>Déconnexion</a>
                             </div>
                         </div>
                     {% else %}
                         <button type="button" data-controller="theme" data-action="theme#cycle" class="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon"></i></button>
                         <a href="{{ path('app_login') }}" class="text-sm font-medium text-slate-700 hover:text-slate-950">Connexion</a>
-                        <a href="{{ path('app_register') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Inscription</a>
+                        {% if registration_open %}<a href="{{ path('app_register') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800">Inscription</a>{% endif %}
                     {% endif %}
                 </div>
 
@@ -71,7 +76,7 @@
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div x-show="open" x-cloak @click.away="open = false" class="absolute right-4 top-14 z-50 w-56 rounded-md border border-slate-200 bg-white py-2 shadow-lg">
-                        {% if app.user %}
+                        {% if signed_in %}
                             {% for item in nav_items %}
                                 <a href="{{ path(item.route) }}" class="block px-4 py-2 text-sm {{ item.active ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">{{ item.label }}</a>
                             {% endfor %}
@@ -84,10 +89,11 @@
                             </a>
                             <a href="{{ path('app_account_profile') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_account_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Compte</a>
                             <a href="{{ path('app_archives') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_archives' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Archives</a>
-                            <a href="{{ path('app_logout') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Déconnexion</a>
+                            {% if is_granted('ROLE_ADMIN') %}<a href="{{ path('app_admin') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_admin' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Administration</a>{% endif %}
+                            <a href="{{ logout_path('main') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Déconnexion</a>
                         {% else %}
                             <a href="{{ path('app_login') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Connexion</a>
-                            <a href="{{ path('app_register') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Inscription</a>
+                            {% if registration_open %}<a href="{{ path('app_register') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Inscription</a>{% endif %}
                         {% endif %}
                     </div>
                 </div>
@@ -114,5 +120,6 @@
         </footer>
 
         {% block javascripts %}{% endblock %}
+        {{ include('_pwa_body.html.twig', ignore_missing = true) }}
     </body>
 </html>

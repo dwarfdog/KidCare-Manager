@@ -2,6 +2,7 @@
 
 namespace App\Service\Course\Ai;
 
+use App\Service\Course\CourseReceiptFilePreparer;
 use App\Service\Course\ImageTextExtractor;
 use App\Service\Course\PdfTextExtractor;
 
@@ -92,7 +93,7 @@ final class CourseReceiptImageMasker
     private function maskPiece(string $imagePath): array
     {
         $content = @file_get_contents($imagePath);
-        $image = $content !== false ? @imagecreatefromstring($content) : false;
+        $image = $content !== false && CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
         if ($image === false) {
             return [];
         }

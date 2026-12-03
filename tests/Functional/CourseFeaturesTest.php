@@ -140,13 +140,15 @@ final class CourseFeaturesTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/settings');
         self::assertResponseIsSuccessful();
         // Le premier compteur est celui des lectures de tickets; celui de la recherche des produits suit, a part.
-        self::assertSame(['1', '0 sur 50', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl')->first()->filter('dd')->each(static fn ($node): string => trim($node->text())));
-        self::assertSame(['0', '0 sur 0', '0', '0,00 $'], $crawler->filter('dl')->eq(1)->filter('dd')->each(static fn ($node): string => trim($node->text())));
-        $this->client->request('POST', '/courses/settings', ['_token' => (string) $crawler->filter('input[name="_token"]')->attr('value'), 'aiModel' => 'claude-haiku-5-5', 'aiMonthlyCap' => '5', 'priceMaxAgeDays' => '90']);
+        self::assertSame(['1', '0', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl')->first()->filter('dd')->each(static fn ($node): string => trim($node->text())));
+        self::assertSame(['0', '0', '0', '0,00 $'], $crawler->filter('dl')->eq(1)->filter('dd')->each(static fn ($node): string => trim($node->text())));
+        $this->client->request('POST', '/courses/settings', ['_token' => (string) $crawler->filter('main form')->reduce(static fn ($node): bool => $node->filter('[name="aiModel"]')->count() > 0)->filter('input[name="_token"]')->attr('value'), 'aiModel' => 'claude-haiku-5-5', 'priceMaxAgeDays' => '90']);
         self::assertResponseRedirects('/courses/settings');
         $this->entityManager->clear();
         $settings = $this->entityManager->getRepository(CourseSettings::class)->findAll()[0];
-        self::assertSame([false, 'claude-haiku-5-5', 5, 90], [$settings->isAiAutoEnabled(), $settings->getAiModel(), $settings->getAiMonthlyCap(), $settings->getPriceMaxAgeDays()]);
+        self::assertSame([false, 'claude-haiku-5-5', 90], [$settings->isAiAutoEnabled(), $settings->getAiModel(), $settings->getPriceMaxAgeDays()]);
+        // Le palier paye du compte n'est pas touche par ce formulaire.
+        self::assertSame([15, 15], [$settings->getAiPlanChosen(), $settings->getAiPlanPaid()]);
     }
 
     public function testAnOfferIsEnteredAndAShoppingListTakesItWithAFreeItem(): void
@@ -194,8 +196,8 @@ final class CourseFeaturesTest extends WebTestCase
         // L'offre a 0,79 remplace le prix du ticket (0,98): 3 x 0,79 = 2,37.
         $price = $lines['Lait']['prices'][$store->getPublicId()];
         self::assertSame([2.37, 'offer'], [$price['total'], $price['src']]);
-        self::assertSame(['Piles LR6'], $state['split']['unpriced']);
-        self::assertSame(2.37, $state['split']['total']);
+        self::assertSame(['Piles LR6'], $state['unpriced']);
+        self::assertSame([2.37, ['Piles LR6']], [$state['routes'][0]['total'], $state['routes'][0]['missing']]);
 
         // La vue d'ensemble des prix et la page du produit s'affichent.
         $this->client->request('GET', '/courses/analytics');
@@ -212,6 +214,9 @@ final class CourseFeaturesTest extends WebTestCase
         $account = (new BankAccount())->setUser($user)->setEncryptedName($this->encryption->encrypt('Compte courant') ?? '')->setType(BankAccount::TYPE_CURRENT);
         $this->entityManager->persist($user);
         $this->entityManager->persist($account);
+        $this->entityManager->flush();
+        // Le compte a un palier de budget Claude paye: sans lui, aucune demande a Claude ne part.
+        static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($user)->setAiPlanChosen(15)->setAiPlanPaid(15);
         $this->entityManager->flush();
 
         return $user;

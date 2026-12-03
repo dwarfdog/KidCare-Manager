@@ -45,6 +45,7 @@ final class CourseReceiptImportService
 
     public function __construct(
         private readonly CourseReceiptExtractorResolver $extractorResolver,
+        private readonly CourseReceiptLocalReader $localReader,
         private readonly CourseReceiptParser $parser,
         private readonly CourseStructuredRowReader $structuredRowReader,
         private readonly CourseProductMatcher $productMatcher,
@@ -63,6 +64,17 @@ final class CourseReceiptImportService
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
     ) {
+    }
+
+    /**
+     * Fichier deja envoye: le meme fichier, octet pour octet, porte par un ticket non archive. Rend ce
+     * premier envoi, ou null. Sert a prevenir avant d'enregistrer un second ticket pour le meme achat.
+     */
+    public function sentBefore(User $user, UploadedFile $file): ?CourseAttachment
+    {
+        $hash = @hash_file('sha256', $file->getPathname());
+
+        return is_string($hash) ? $this->attachments->findSentBefore($user, $hash) : null;
     }
 
     /** @return list<CourseReceipt> autres tickets crees par la derniere lecture, quand le fichier en portait plusieurs */
@@ -213,6 +225,12 @@ final class CourseReceiptImportService
         } catch (\Throwable $e) {
             $receipt->setStatus(CourseReceipt::STATUS_FAILED);
             $receipt->setProcessingErrors([$e->getMessage()]);
+            // Un autre ticket du meme fichier, cree mais pas encore lu, ne reste pas « en cours de lecture ».
+            foreach ($this->siblings as $sibling) {
+                if ($sibling->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+                    $sibling->setStatus(CourseReceipt::STATUS_FAILED)->setProcessingErrors([$e->getMessage()]);
+                }
+            }
         }
     }
 
@@ -273,34 +291,8 @@ final class CourseReceiptImportService
             return [$this->extractStructured($receipt, $filePath, $extension, $profile)];
         }
 
-        $extractor = $this->extractorResolver->resolve($mimeType, $extension);
-        if ($extractor === null) {
-            throw new \RuntimeException(sprintf("Format de fichier non reconnu (%s). Formats acceptés : photo, PDF, TXT, DOCX, CSV, XLSX.", $extension !== '' ? '.' . $extension : $mimeType));
-        }
-
-        $rawText = $extractor->extract($filePath);
-        $parts = $this->parser->parseAll($rawText, $custom);
-
-        // La premiere lecture ne tombe pas juste avec le total: on essaie les autres lectures du meme
-        // fichier (ticket coupe en deux morceaux, image adoucie) et on garde celle qui explique le mieux le total.
-        if ($this->quality($parts) < 2.0 && $extractor instanceof CourseAlternativeTextExtractorInterface) {
-            foreach ($extractor->alternatives($filePath) as $alternative) {
-                if (trim($alternative) === '') {
-                    continue;
-                }
-                $candidate = $this->parser->parseAll($alternative, $custom);
-                if ($this->quality($candidate) > $this->quality($parts) || trim($rawText) === '') {
-                    $parts = $candidate;
-                    $rawText = $alternative;
-                }
-                if ($this->quality($parts) >= 2.0) {
-                    break;
-                }
-            }
-        }
-        if (trim($rawText) === '') {
-            throw new \RuntimeException("Aucun texte n'a pu être extrait de ce fichier. Vérifiez la qualité de la photo ou du scan, ou complétez le ticket à la main.");
-        }
+        // Lecture par l'application seule (texte, puis lignes): la meme que rejoue le jeu de tickets de reference.
+        ['text' => $rawText, 'parts' => $parts] = $this->localReader->read($filePath, $mimeType, $extension, $custom);
 
         $receipt->setEncryptedOcrRawText($this->encryption->encrypt($rawText));
         foreach ($parts as $index => $part) {
@@ -308,16 +300,6 @@ final class CourseReceiptImportService
         }
 
         return $parts;
-    }
-
-    /**
-     * Note d'une lecture de fichier: celle de son ticket le moins bien lu (2 quand tous tombent juste).
-     *
-     * @param CourseParsedReceipt[] $parts
-     */
-    private function quality(array $parts): float
-    {
-        return $parts === [] ? 0.0 : min(array_map(static fn (CourseParsedReceipt $part): float => $part->quality(), $parts));
     }
 
     /** Consigne donnee a Claude quand le fichier porte plusieurs tickets: ne lire que celui-ci. */
@@ -359,7 +341,7 @@ final class CourseReceiptImportService
 
     /**
      * Quand la lecture locale ne tombe pas juste avec le total et que la lecture automatique par Claude
-     * est permise (cle, reglage, plafond du mois), demande une relecture a Claude et garde la meilleure
+     * est permise (cle, reglage, budget du compte), demande une relecture a Claude et garde la meilleure
      * des deux. Un echec de Claude ne bloque rien: la lecture locale reste, avec une remarque.
      */
     private function withAiReading(CourseReceipt $receipt, CourseParsedReceipt $local, string $rawText, string $filePath, string $mimeType, string $extension, string $trigger, ?string $focus = null): CourseParsedReceipt
@@ -373,6 +355,9 @@ final class CourseReceiptImportService
             $ai = $this->aiReader->read($user, $receipt, $rawText, $filePath, $mimeType, $extension, $trigger, $focus);
         } catch (CourseAiException $exception) {
             return $this->withWarning($local, 'La relecture par Claude n\'a pas abouti (' . rtrim($exception->getMessage(), '.') . ') : la lecture locale est affichée.');
+        } catch (\Throwable) {
+            // Toute autre erreur de la relecture (reponse inattendue, panne du service): la lecture locale reste.
+            return $this->withWarning($local, 'La relecture par Claude n\'a pas abouti (erreur inattendue) : la lecture locale est affichée.');
         }
         if ($ai->quality() > $local->quality()) {
             $this->aiReader->markAdopted();

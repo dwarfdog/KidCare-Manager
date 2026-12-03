@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { sessionExpired, showSessionExpired } from '../lib/session';
 
 // Reglage d'un format de ticket (App\Controller\CourseFormatController): a chaque changement du
 // formulaire, le serveur relit le texte du ticket avec le reglage en cours et renvoie les lignes
@@ -21,6 +22,7 @@ export default class extends Controller {
         let result;
         try {
             const response = await fetch(this.urlValue, { method: 'POST', body: data, headers: { Accept: 'application/json' } });
+            if (sessionExpired(response)) showSessionExpired(false);
             if (!response.ok) return;
             result = await response.json();
         } catch (error) {

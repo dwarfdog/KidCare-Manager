@@ -41,7 +41,7 @@ class CourseReceiptRepository extends ServiceEntityRepository
     }
 
     /** @return CourseReceipt[] */
-    public function findConfirmedForUser(User $user, int $limit = 100): array
+    public function findConfirmedForUser(User $user, int $limit = 100, int $offset = 0): array
     {
         return $this->createQueryBuilder('r')
             ->andWhere('r.user = :user')
@@ -50,9 +50,25 @@ class CourseReceiptRepository extends ServiceEntityRepository
             ->setParameter('user', $user)
             ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
             ->orderBy('r.purchaseDate', 'DESC')
+            ->addOrderBy('r.id', 'DESC')
+            ->setFirstResult($offset)
             ->setMaxResults($limit)
             ->getQuery()
             ->getResult();
+    }
+
+    /** Nombre de tickets confirmes et non archives. */
+    public function countConfirmedForUser(User $user): int
+    {
+        return (int) $this->createQueryBuilder('r')
+            ->select('COUNT(r.id)')
+            ->andWhere('r.user = :user')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getSingleScalarResult();
     }
 
     /** @return CourseReceipt[] */

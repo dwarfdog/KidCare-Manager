@@ -23,8 +23,10 @@ use Symfony\Component\HttpClient\Psr18Client;
  */
 final class AnthropicProductClient implements CourseProductAiClientInterface
 {
-    private const MAX_TOKENS = 16000;
+    public const MAX_TOKENS = 16000;
     private const MAX_TURNS = 10;
+    /** En dessous de cette longueur de reponse, un tour de plus ne vaut pas d'etre lance. */
+    private const MIN_TURN_TOKENS = 1500;
     private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
     /** Modeles pour lesquels le repli cote serveur est demande. */
@@ -36,19 +38,32 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
     {
     }
 
+    /**
+     * Longueur de reponse qu'un tour de plus peut recevoir sans que la demande depasse la somme reservee:
+     * ce qui reste une fois retires ce qui est deja depense et ce que le tour relit au pire (echanges
+     * precedents, recherches et pages encore permises), converti en jetons recus au prix le plus haut.
+     */
+    public static function turnTokens(float $maxCost, float $spent, string $model, int $contextTokens, int $searchesLeft, int $fetches, int $maxTokens): int
+    {
+        $room = $maxCost - $spent - CourseAiPricing::ceiling($model, $contextTokens, 0, $searchesLeft, $fetches);
+
+        // Arrondi avant la partie entiere: 0,075 / 0,000025 ne doit pas donner 2 999 pour une poussiere de calcul.
+        return (int) max(0, min($maxTokens, floor(round($room / CourseAiPricing::outputRate($model), 3))));
+    }
+
     public function isConfigured(): bool
     {
         return $this->claudeApiKey !== null && trim($this->claudeApiKey) !== '';
     }
 
-    public function research(string $model, string $system, string $instruction, array $resultSchema, callable $searchOpenFoodFacts, int $maxWebSearches): array
+    public function research(string $model, string $system, string $instruction, array $resultSchema, callable $searchOpenFoodFacts, int $maxWebSearches, ?float $maxCost = null): array
     {
-        return $this->run($model, $system, $instruction, 'record_products', 'Record the final result: one entry per product of the request. Call it exactly once, when the research is finished; nothing is saved otherwise.', $resultSchema, $searchOpenFoodFacts, $maxWebSearches, self::MAX_TOKENS);
+        return $this->run($model, $system, $instruction, 'record_products', 'Record the final result: one entry per product of the request. Call it exactly once, when the research is finished; nothing is saved otherwise.', $resultSchema, $searchOpenFoodFacts, $maxWebSearches, self::MAX_TOKENS, 0, $maxCost);
     }
 
-    public function ask(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, int $maxWebSearches = 0, int $maxTokens = 16000, int $maxWebFetches = 0): array
+    public function ask(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, int $maxWebSearches = 0, int $maxTokens = 16000, int $maxWebFetches = 0, ?float $maxCost = null): array
     {
-        return $this->run($model, $system, $instruction, $resultTool, $resultDescription, $resultSchema, null, $maxWebSearches, $maxTokens, $maxWebFetches);
+        return $this->run($model, $system, $instruction, $resultTool, $resultDescription, $resultSchema, null, $maxWebSearches, $maxTokens, $maxWebFetches, $maxCost);
     }
 
     /**
@@ -57,7 +72,7 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
      *
      * @return array{result: ?array<string, mixed>, model: string, stopReason: ?string, inputTokens: int, cachedTokens: int, cacheWriteTokens: int, outputTokens: int, webSearches: int, openSearches: int, turns: int}
      */
-    private function run(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, ?callable $searchOpenFoodFacts, int $maxWebSearches, int $maxTokens, int $maxWebFetches = 0): array
+    private function run(string $model, string $system, string $instruction, string $resultTool, string $resultDescription, array $resultSchema, ?callable $searchOpenFoodFacts, int $maxWebSearches, int $maxTokens, int $maxWebFetches = 0, ?float $maxCost = null): array
     {
         if (!$this->isConfigured()) {
             throw new CourseAiException('La recherche par Claude n\'est pas configurée : la variable CLAUDE_API_KEY est vide.');
@@ -94,23 +109,37 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
         $servedBy = $model;
         $stopReason = null;
         $nudged = false;
+        $context = 0;
 
         try {
             while ($totals['turns'] < self::MAX_TURNS) {
+                $turnTokens = $maxTokens;
+                if ($maxCost !== null && $totals['turns'] > 0) {
+                    // La somme reservee ne doit pas etre depassee: ce tour ne recoit que la longueur de reponse
+                    // qu'elle permet encore, une fois compte ce qu'il relit (echanges precedents, recherches restantes).
+                    $last = end($messages);
+                    $pending = CourseAiPricing::tokens((string) json_encode(is_array($last) && ($last['role'] ?? '') === 'user' ? $last['content'] : ''));
+                    $turnTokens = self::turnTokens($maxCost, CourseAiPricing::cost(['model' => $servedBy] + $totals), $model, $context + $pending, max(0, $maxWebSearches - $totals['webSearches']), $maxWebFetches, $maxTokens);
+                    if ($turnTokens < self::MIN_TURN_TOKENS) {
+                        $stopReason = 'budget';
+                        break;
+                    }
+                }
                 ++$totals['turns'];
                 try {
-                    $message = $this->request($model, $system, $messages, $tools, $useFallback, $maxTokens);
+                    $message = $this->request($model, $system, $messages, $tools, $useFallback, $turnTokens);
                 } catch (BadRequestException $exception) {
                     if (!$useFallback) {
                         throw $exception;
                     }
                     // L'entree avec repli est refusee pour ce compte ou ce modele: on continue sans elle.
                     $useFallback = false;
-                    $message = $this->request($model, $system, $messages, $tools, false, $maxTokens);
+                    $message = $this->request($model, $system, $messages, $tools, false, $turnTokens);
                 }
                 $servedBy = (string) $message->model;
                 $stopReason = $message->stopReason;
                 $usage = $message->usage;
+                $context = (int) $usage->inputTokens + (int) ($usage->cacheReadInputTokens ?? 0) + (int) ($usage->cacheCreationInputTokens ?? 0) + (int) $usage->outputTokens;
                 $totals['inputTokens'] += (int) $usage->inputTokens;
                 $totals['cachedTokens'] += (int) ($usage->cacheReadInputTokens ?? 0);
                 $totals['cacheWriteTokens'] += (int) ($usage->cacheCreationInputTokens ?? 0);

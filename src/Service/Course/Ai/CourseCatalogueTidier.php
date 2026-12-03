@@ -3,11 +3,9 @@
 namespace App\Service\Course\Ai;
 
 use App\Entity\CourseAiUsage;
-use App\Entity\CourseDayPrice;
 use App\Entity\CourseProduct;
 use App\Entity\CourseProductGroup;
 use App\Entity\CourseSettings;
-use App\Entity\CourseShoppingListItem;
 use App\Entity\User;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseSettingsRepository;
@@ -60,6 +58,9 @@ final class CourseCatalogueTidier
         - "high" values are saved as they are. "medium" values are shown to the family as suggestions they confirm or correct with one click, so do give your best estimate whenever you have a reasonable basis: an honest "medium" saves them typing, while a wrong "high" silently distorts every price comparison. With "low", return null values.
         TEXT;
 
+    /** Longueur maximale de la reponse pour une famille entiere. */
+    private const MAX_TOKENS = 32000;
+
     /** @var list<string> */
     private array $errors = [];
 
@@ -72,6 +73,8 @@ final class CourseCatalogueTidier
         private readonly CourseSettingsRepository $settings,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseAiBudget $budget,
+        private readonly CourseAiJournal $journal,
     ) {
     }
 
@@ -94,12 +97,13 @@ final class CourseCatalogueTidier
      * @param bool $contentsOnly ne demander que les contenances qui manquent, sans toucher aux noms, aux
      *                           sous-categories ni aux unites
      *
-     * @return array{families: int, groups: int, articles: int, renamed: int, merged: int, filed: int, units: int, contents: int, named: int, calls: int, inputTokens: int, outputTokens: int, cost: float, articlesMerged: int, proposed: int, proposals: int}
+     * @return array{awaiting: int, families: int, groups: int, articles: int, filed: int, units: int, contents: int, named: int, calls: int, inputTokens: int, outputTokens: int, cost: float, articlesMerged: int, proposed: int, proposals: int}
      */
     public function tidy(User $user, ?array $onlyFamilies = null, ?string $model = null, ?callable $progress = null, bool $onlyPending = false, bool $contentsOnly = false): array
     {
         $this->errors = [];
-        $summary = ['families' => 0, 'groups' => 0, 'articles' => 0, 'renamed' => 0, 'merged' => 0, 'filed' => 0, 'units' => 0, 'contents' => 0, 'named' => 0, 'calls' => 0, 'inputTokens' => 0, 'outputTokens' => 0, 'cost' => 0.0, 'articlesMerged' => 0, 'proposed' => 0, 'proposals' => 0];
+        $this->journal->begin(CourseAiJournal::ORIGIN_TIDY);
+        $summary = ['awaiting' => 0, 'families' => 0, 'groups' => 0, 'articles' => 0, 'filed' => 0, 'units' => 0, 'contents' => 0, 'named' => 0, 'calls' => 0, 'inputTokens' => 0, 'outputTokens' => 0, 'cost' => 0.0, 'articlesMerged' => 0, 'proposed' => 0, 'proposals' => 0];
         $model = isset(CourseSettings::AI_MODELS[(string) $model]) ? (string) $model : $this->settings->forUser($user)->getProductAiModel();
         $say = static function (string $line) use ($progress): void {
             if ($progress !== null) {
@@ -183,13 +187,20 @@ final class CourseCatalogueTidier
                 . ($known !== [] ? "\n\nUsual names already in this family (when a group below is the same product as one of them, give it exactly that name):\n" . json_encode($known, JSON_UNESCAPED_UNICODE) : '')
                 . "\n\nGroups:\n" . json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-            $usage = (new CourseAiUsage())->setUser($user)->setModel($model)->setTrigger(CourseAiUsage::TRIGGER_MANUAL)->setPurpose(CourseAiUsage::PURPOSE_TIDY)->setProducts($articleCount)->setStatus(CourseAiUsage::STATUS_ERROR);
-            $this->entityManager->persist($usage);
+            // Le cout maximal de la demande est reserve sur le budget du compte: sans budget, le rangement s'arrete la.
+            $estimate = CourseAiPricing::ceiling($model, CourseAiPricing::tokens(self::SYSTEM . json_encode(self::schema(array_keys($subs))) . $instruction), self::MAX_TOKENS);
+            try {
+                $usage = $this->budget->reserve($user, $model, CourseAiUsage::PURPOSE_TIDY, CourseAiUsage::TRIGGER_MANUAL, $estimate, $articleCount);
+            } catch (CourseAiBudgetException $exception) {
+                $this->errors[] = $exception->getMessage();
+                break;
+            }
             ++$summary['calls'];
             try {
-                $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_groups', 'Record the tidied catalogue: one entry per group of the request, each with one entry per article. Call it exactly once; nothing is saved otherwise.', self::schema(array_keys($subs)), 0, 32000);
+                $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_groups', 'Record the tidied catalogue: one entry per group of the request, each with one entry per article. Call it exactly once; nothing is saved otherwise.', self::schema(array_keys($subs)), 0, self::MAX_TOKENS, 0, $estimate);
             } catch (CourseAiException $exception) {
                 $this->errors[] = $family['name'] . ' : ' . $exception->getMessage();
+                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
@@ -204,15 +215,23 @@ final class CourseCatalogueTidier
             $rows = is_array($response['result']['groups'] ?? null) ? $response['result']['groups'] : null;
             if ($rows === null) {
                 $usage->setStatus($response['stopReason'] === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR);
-                $this->errors[] = $family['name'] . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la demande.' : ($response['stopReason'] === 'max_tokens' ? 'la réponse de Claude a été coupée (famille trop grande).' : 'Claude n\'a pas rendu de résultat.'));
+                $this->errors[] = $family['name'] . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la demande.' : ($response['stopReason'] === 'max_tokens' ? 'la réponse de Claude a été coupée (famille trop grande).' : ($response['stopReason'] === 'budget' ? 'demande arrêtée, elle allait dépasser la somme réservée sur votre budget.' : 'Claude n\'a pas rendu de résultat.')));
+                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
             $usage->setStatus(CourseAiUsage::STATUS_OK);
+            $this->budget->settle($usage);
             ++$summary['families'];
             $say(sprintf('== %s (%d noms usuels, %d articles)', $family['name'], count($entries), $articleCount));
 
-            // 1. Contenances, sous-categorie et unite de comparaison.
+            // 1. Contenances, sous-categorie et unite de comparaison: faits tout de suite, notes au journal (annulables).
+            $snapshots = [];
+            foreach ($entries as $entry) {
+                foreach ($entry['articles'] as $article) {
+                    $snapshots[] = [$article['product'], $this->journal->snapshot($article['product'])];
+                }
+            }
             $names = [];
             foreach ($rows as $row) {
                 $entry = is_array($row) ? ($ids[(string) ($row['id'] ?? '')] ?? null) : null;
@@ -278,7 +297,12 @@ final class CourseCatalogueTidier
                 $names[] = ['entry' => $entry, 'name' => $name !== '' ? $name : ($entry['named'] ? $entry['name'] : ''), 'unit' => (string) ($row['compare_unit'] ?? ''), 'label' => is_string($row['unit_label'] ?? null) ? $row['unit_label'] : null];
             }
 
-            // 2. Noms usuels: un groupe garde par nom final, les autres le rejoignent.
+            foreach ($snapshots as [$product, $before]) {
+                $this->journal->filled($user, $product, $before);
+            }
+
+            // 2. Noms usuels: un nom garde par nom final. Un article sans nom le recoit tout de suite; renommer ou
+            // reunir des noms usuels existants est seulement propose (journal de Claude, a accepter ou refuser).
             $existing = [];
             foreach ($this->groups->findActiveForUser($user) as $group) {
                 $existing[CourseProductOrganizer::key($this->encryption->decrypt($group->getEncryptedName()))] ??= $group;
@@ -291,36 +315,48 @@ final class CourseCatalogueTidier
                     continue;
                 }
                 $buckets[CourseProductOrganizer::key($row['name'])][] = $row;
-                if ($row['entry']['group'] !== null && CourseProductOrganizer::key($row['name']) !== CourseProductOrganizer::key($row['entry']['name'])) {
+                // (Sauf si l'utilisateur a deja refuse ce changement: ce nom usuel garde alors le sien.)
+                if ($row['entry']['group'] !== null && CourseProductOrganizer::key($row['name']) !== CourseProductOrganizer::key($row['entry']['name'])
+                    && !$this->journal->refusedName($user, $row['entry']['group'], $row['name'])) {
                     $leaving[spl_object_id($row['entry']['group'])] = true;
                 }
             }
             foreach ($buckets as $key => $bucket) {
+                if (isset($existing[$key]) && isset($leaving[spl_object_id($existing[$key])])) {
+                    // Ce nom est encore celui d'un nom usuel que Claude propose de changer: tant que l'utilisateur
+                    // n'a pas decide, personne d'autre ne le prend (il y aurait deux fois le meme nom).
+                    $say(sprintf('   plus tard : %s (ce nom sera libre ou gardé une fois votre décision prise)', $bucket[0]['name']));
+                    continue;
+                }
                 // Le groupe garde: celui qui porte deja ce nom, sinon le plus achete de ceux qui le prennent.
                 usort($bucket, static fn (array $a, array $b): int => $b['entry']['purchases'] <=> $a['entry']['purchases']);
-                $survivor = isset($existing[$key]) && !isset($leaving[spl_object_id($existing[$key])]) ? $existing[$key] : null;
+                $survivor = $existing[$key] ?? null;
                 foreach ($bucket as $row) {
                     $survivor ??= $row['entry']['group'];
                 }
                 $finalName = $bucket[0]['name'];
+                $created = false;
                 if ($survivor === null) {
                     // Que des articles jusque-la sans nom usuel: le nom est cree.
                     $survivor = (new CourseProductGroup())->setUser($user)->setEncryptedName($this->encryption->encrypt($finalName) ?? '');
                     $this->entityManager->persist($survivor);
+                    $created = true;
                 }
                 $survivorName = $this->encryption->decrypt($survivor->getEncryptedName());
                 if ($survivorName !== $finalName && !in_array($survivor, array_map(static fn (array $row): ?CourseProductGroup => $row['entry']['group'], $bucket), true)) {
                     // Le nom existe deja dans une autre famille: on garde son ecriture.
                     $finalName = $survivorName;
-                } elseif ($survivorName !== $finalName) {
-                    $survivor->setEncryptedName($this->encryption->encrypt($finalName) ?? $survivor->getEncryptedName());
-                    ++$summary['renamed'];
-                    $say(sprintf('   renommé : %s -> %s', $survivorName, $finalName));
+                } elseif ($survivorName !== $finalName && $this->journal->proposeRename($user, $survivor, $finalName)) {
+                    // Renommer un nom usuel existant attend l'accord de l'utilisateur (journal de Claude).
+                    ++$summary['awaiting'];
+                    $say(sprintf('   à valider : renommer %s -> %s', $survivorName, $finalName));
                 }
                 $existing[$key] = $survivor;
                 if (!$survivor->isCompareByUser() && in_array($bucket[0]['unit'], CourseProductGroup::COMPARE_UNITS, true)
                     && ($survivor->getCompareUnit() !== $bucket[0]['unit'] || ($bucket[0]['unit'] === CourseProductGroup::COMPARE_UNIT && $survivor->getCompareLabel() !== $bucket[0]['label']))) {
+                    [$unitBefore, $labelBefore] = [$survivor->getCompareUnit(), $survivor->getCompareLabel()];
                     $survivor->setCompare($bucket[0]['unit'], $bucket[0]['label']);
+                    $this->journal->unit($user, $survivor, $unitBefore, $labelBefore);
                     ++$summary['units'];
                 }
                 foreach ($bucket as $row) {
@@ -328,26 +364,21 @@ final class CourseCatalogueTidier
                     if ($group === $survivor) {
                         continue;
                     }
-                    foreach ($row['entry']['articles'] as $article) {
-                        $article['product']->setGroup($survivor);
-                    }
                     if ($group === null) {
+                        // Premier nom usuel d'un article: fait tout de suite, et annulable depuis le journal.
+                        foreach ($row['entry']['articles'] as $article) {
+                            $article['product']->setGroup($survivor);
+                            $this->journal->named($user, $article['product'], $survivor, $created);
+                        }
                         ++$summary['named'];
-                        $say(sprintf('   nommé : %s -> %s', $row['entry']['name'], $finalName));
+                        $say(sprintf('   nommé : %s -> %s', $row['entry']['name'], $this->encryption->decrypt($survivor->getEncryptedName())));
                         continue;
                     }
-                    // Ce qui designait l'ancien nom usuel suit le nouveau.
-                    $this->entityManager->flush();
-                    foreach ([CourseShoppingListItem::class, CourseDayPrice::class] as $class) {
-                        $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = :to WHERE e.group = :from', $class))->setParameter('to', $survivor)->setParameter('from', $group)->execute();
+                    // Reunir deux noms usuels existants attend l'accord de l'utilisateur (journal de Claude).
+                    if ($this->journal->proposeJoin($user, $group, $survivor, $finalName)) {
+                        ++$summary['awaiting'];
+                        $say(sprintf('   à valider : réunir %s -> %s', $row['entry']['name'], $finalName));
                     }
-                    if ($survivor->getPictureRef() === null && $group->getPictureRef() !== null) {
-                        $survivor->setPictureRef($group->getPictureRef());
-                        $group->setPictureRef(null);
-                    }
-                    $group->archive();
-                    ++$summary['merged'];
-                    $say(sprintf('   réuni : %s -> %s', $row['entry']['name'], $finalName));
                 }
             }
             $this->entityManager->flush();

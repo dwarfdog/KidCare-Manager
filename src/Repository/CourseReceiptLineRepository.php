@@ -111,6 +111,36 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
         return array_column(array_map(static fn (array $row): array => ['product' => (int) $row['product'], 'purchases' => (int) $row['purchases']], $rows), 'purchases', 'product');
     }
 
+    /**
+     * Codes-barres lus sur les tickets confirmes de chaque produit (ou saisis a la relecture d'un ticket).
+     *
+     * @return array<int, array<string, true>> codes-barres par identifiant de produit
+     */
+    public function barcodesReadByProduct(User $user): array
+    {
+        $rows = $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.product) AS product', 'l.barcode AS barcode')
+            ->distinct()
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IS NOT NULL')
+            ->andWhere('l.barcode IS NOT NULL')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getArrayResult();
+        $read = [];
+        foreach ($rows as $row) {
+            if ((string) $row['barcode'] !== '') {
+                $read[(int) $row['product']][(string) $row['barcode']] = true;
+            }
+        }
+
+        return $read;
+    }
+
     /** @return CourseReceiptLine[] */
     public function findConfirmedForProduct(User $user, CourseProduct $product): array
     {

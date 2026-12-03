@@ -3,6 +3,9 @@
 namespace App\Controller;
 
 use App\Entity\BankAccount;
+use App\Service\Course\CoursePriceObservationWriter;
+use App\Service\Course\CourseReceiptPriceCheck;
+use App\Service\Course\CourseReceiptViewer;
 use App\Service\Course\CourseProductOrganizer;
 use App\Service\Course\Ai\CourseProductResearchLauncher;
 use App\Service\Course\Ai\CourseProductResearcher;
@@ -35,7 +38,7 @@ use App\Service\BankEncryptionService;
 use App\Service\BankNaturalSorter;
 use App\Service\Course\Ai\CourseAiException;
 use App\Service\Course\Ai\CourseAiReader;
-use App\Service\Course\CourseBackgroundReader;
+use App\Service\Course\CourseQueue;
 use App\Service\Course\CourseBankBridge;
 use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductPriceAnalyticsService;
@@ -78,30 +81,80 @@ class CourseController extends AbstractController
         BankAccountRepository $accountRepository,
         BankAccountManager $accountManager,
         CourseImportProfileRepository $profileRepository,
-        CourseBackgroundReader $backgroundReader,
+        CourseQueue $queue,
+        CourseAiReader $aiReader,
         EntityManagerInterface $entityManager,
+        \App\Service\Course\CoursePendingUploadStore $pendingUploads,
+        \App\Service\Course\CourseStoreManager $storeManager,
     ): Response {
+        // Dit sur la page ce qui peut partir a l'exterieur: la relecture automatique par Claude, si elle est permise.
+        $aiAuto = $aiReader->canReadAutomatically($this->getUser());
         $form = $this->createForm(CourseReceiptUploadType::class, [], [
             'account_choices' => $this->accountChoices($accountRepository, $accountManager),
             'profile_choices' => $this->profileChoices($profileRepository),
         ]);
         $form->handleRequest($request);
 
-        if ($form->isSubmitted() && $form->isValid()) {
+        // Le fichier a traiter: celui du formulaire, ou celui garde en attente quand l'utilisateur a
+        // choisi « Envoyer quand meme » apres l'avertissement « deja envoye ».
+        $file = null;
+        $account = null;
+        $profile = null;
+        $kept = null;
+        if ($request->isMethod('POST') && $request->request->has('pending')) {
+            if (!$this->isCsrfTokenValid('courses_upload_anyway', (string) $request->request->get('_token'))) {
+                throw $this->createAccessDeniedException('Token CSRF invalide.');
+            }
+            $pending = $pendingUploads->take($this->getUser(), (string) $request->request->get('pending'));
+            if ($pending === null) {
+                $this->addFlash('error', 'Ce fichier n\'est plus en attente (il est gardé une heure). Choisissez-le à nouveau.');
+
+                return $this->redirectToRoute('app_courses_receipt_upload');
+            }
+            $file = $pending['file'];
+            $kept = $file->getPathname();
+            $account = ($pending['context']['account'] ?? null) !== null ? $accountRepository->findOneForUserByPublicId($this->getUser(), $pending['context']['account']) : null;
+            $profile = ($pending['context']['profile'] ?? null) !== null ? $profileRepository->findOneForUserByPublicId($this->getUser(), $pending['context']['profile']) : null;
+        } elseif ($form->isSubmitted() && $form->isValid()) {
             $data = $form->getData();
+            $file = $data['file'];
+            $account = $data['account'] ?? null;
+            $profile = $data['importProfile'] ?? null;
+            // Le meme fichier, octet pour octet, est deja porte par un ticket: rien n'est enregistre sans
+            // que l'utilisateur le demande, sinon le meme achat compterait deux fois.
+            $previous = $importService->sentBefore($this->getUser(), $file);
+            if ($previous !== null && $previous->getReceipt() !== null) {
+                $first = $previous->getReceipt();
+
+                return $this->render('courses/upload.html.twig', ['form' => $form, 'aiAuto' => $aiAuto, 'duplicate' => [
+                    'name' => $file->getClientOriginalName(),
+                    'sentAt' => $previous->getCreatedAt(),
+                    'receipt' => $first,
+                    'store' => $first->getStore() !== null ? $storeManager->name($first->getStore()) : null,
+                    'token' => $pendingUploads->keep($this->getUser(), $file, ['account' => $account?->getPublicId(), 'profile' => $profile?->getPublicId()]),
+                ]]);
+            }
+        }
+
+        if ($file !== null) {
             try {
                 // Une image ou un PDF scanne est seulement enregistre ici: sa lecture se fait a part.
-                $receipt = $importService->import($this->getUser(), $data['file'], $data['account'] ?? null, $data['importProfile'] ?? null, true);
+                $receipt = $importService->import($this->getUser(), $file, $account, $profile, true);
             } catch (\RuntimeException|\InvalidArgumentException $exception) {
                 $this->addFlash('error', $exception->getMessage());
 
-                return $this->render('courses/upload.html.twig', ['form' => $form]);
+                return $this->render('courses/upload.html.twig', ['form' => $form, 'aiAuto' => $aiAuto]);
+            } finally {
+                if ($kept !== null) {
+                    // Copie temporaire en clair du fichier garde en attente.
+                    @unlink($kept);
+                }
             }
             $entityManager->flush();
 
             if ($receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
-                if ($backgroundReader->launch($receipt)) {
-                    $this->addFlash('info', 'Ticket reçu : sa lecture est en cours. Il apparaîtra dans « À relire » dès qu\'elle sera finie.');
+                if ($queue->read($receipt)) {
+                    $this->addFlash('info', 'Ticket reçu : il est dans la file de lecture. Il apparaîtra dans « À relire » dès qu\'il sera lu.');
 
                     return $this->redirectToRoute('app_courses_receipts');
                 }
@@ -109,6 +162,8 @@ class CourseController extends AbstractController
                 $importService->readPending($receipt);
                 $entityManager->flush();
             }
+            // L'image du ticket et la position de ses lignes se preparent a part, pour la relecture.
+            $queue->prepareView($receipt);
 
             $siblings = $importService->siblings();
             if ($siblings !== []) {
@@ -135,15 +190,31 @@ class CourseController extends AbstractController
             return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $receipt->getPublicId()]);
         }
 
-        return $this->render('courses/upload.html.twig', ['form' => $form]);
+        return $this->render('courses/upload.html.twig', ['form' => $form, 'aiAuto' => $aiAuto]);
     }
 
     #[Route('/receipts', name: 'receipts', methods: ['GET'])]
-    public function receipts(CourseReceiptRepository $receiptRepository, CourseStoreManager $storeManager): Response
+    public function receipts(Request $request, CourseReceiptRepository $receiptRepository, CourseStoreManager $storeManager, CourseQueue $queue): Response
     {
+        $pending = $receiptRepository->findPendingReviewForUser($this->getUser());
+        $reading = $queue->receiptStates($pending);
+        // Des tickets attendent et aucun ouvrier ne tourne (poste redemarre pendant une lecture): la file est relancee.
+        if ($reading['waiting'] > 0 && !$reading['worker']) {
+            $reading['worker'] = $queue->wake();
+        }
+        // L'historique s'affiche par pages: le nombre annonce est celui de tous les tickets confirmes.
+        $perPage = 100;
+        $total = $receiptRepository->countConfirmedForUser($this->getUser());
+        $pages = max(1, (int) ceil($total / $perPage));
+        $page = min($pages, max(1, $request->query->getInt('page', 1)));
+
         return $this->render('courses/receipts.html.twig', [
-            'pending' => $receiptRepository->findPendingReviewForUser($this->getUser()),
-            'confirmed' => $receiptRepository->findConfirmedForUser($this->getUser()),
+            'pending' => $pending,
+            'reading' => $reading,
+            'confirmed' => $receiptRepository->findConfirmedForUser($this->getUser(), $perPage, ($page - 1) * $perPage),
+            'confirmedTotal' => $total,
+            'page' => $page,
+            'pages' => $pages,
             'storeManager' => $storeManager,
         ]);
     }
@@ -158,19 +229,18 @@ class CourseController extends AbstractController
         if (!$this->isCsrfTokenValid('courses_receipts_recheck', (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF invalide.');
         }
-        $confirmed = 0;
-        $pending = 0;
-        foreach (array_reverse($receiptRepository->findPendingReviewForUser($this->getUser())) as $receipt) {
+        // Les tickets a relire avant la verification: ceux d'entre eux qui sont confirmes apres sont le compte exact
+        // (un ticket peut etre confirme par la tentative d'un autre, quand ils partagent une operation).
+        $before = array_reverse($receiptRepository->findPendingReviewForUser($this->getUser()));
+        foreach ($before as $receipt) {
             if (!$receipt->isPendingReview()) {
                 continue;
             }
             $autoConfirmer->attemptAndNote($this->getUser(), $receipt);
             $entityManager->flush();
         }
-        foreach ($receiptRepository->findPendingReviewForUser($this->getUser()) as $receipt) {
-            ++$pending;
-        }
-        $confirmed = count(array_filter($receiptRepository->findConfirmedForUser($this->getUser(), 500), static fn (CourseReceipt $receipt): bool => $receipt->getAutoConfirmedAt() !== null && $receipt->getAutoConfirmedAt() >= new \DateTime('-1 minute')));
+        $confirmed = count(array_filter($before, static fn (CourseReceipt $receipt): bool => $receipt->isConfirmed()));
+        $pending = count($receiptRepository->findPendingReviewForUser($this->getUser()));
         $this->addFlash($confirmed > 0 ? 'success' : 'info', sprintf('%d ticket(s) confirmé(s) sans relecture ; %d restent à relire, avec la raison sous chacun.', $confirmed, $pending));
 
         return $this->redirectToRoute('app_courses_receipts');
@@ -216,6 +286,8 @@ class CourseController extends AbstractController
         CourseAiReader $aiReader,
         CourseBankBridge $bankBridge,
         EntityManagerInterface $entityManager,
+        CourseReceiptViewer $viewer,
+        CourseReceiptPriceCheck $priceCheck,
     ): Response {
         $editing = $request->attributes->get('_route') === 'app_courses_receipt_edit';
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
@@ -230,6 +302,14 @@ class CourseController extends AbstractController
             return $this->redirectToRoute('app_courses_receipts');
         }
         if ($editing !== $receipt->isConfirmed()) {
+            if ($request->isMethod('POST')) {
+                // L'etat du ticket a change pendant la saisie (confirme sans relecture entre-temps, par exemple):
+                // ce qui vient d'etre envoye n'est pas applique, et il faut le dire.
+                $this->addFlash('warning', $receipt->isConfirmed()
+                    ? 'Ce ticket a été confirmé entre-temps : votre saisie n\'a pas été enregistrée. Vérifiez-le ci-dessous, et utilisez « Modifier » si besoin.'
+                    : 'Ce ticket n\'est plus confirmé : votre saisie n\'a pas été enregistrée. Relisez-le ci-dessous.');
+            }
+
             return $this->redirectToRoute($receipt->isConfirmed() ? 'app_courses_receipt_show' : 'app_courses_receipt_review', ['publicId' => $receipt->getPublicId()]);
         }
         $submitted = $request->isMethod('POST');
@@ -302,6 +382,10 @@ class CourseController extends AbstractController
                     'discount' => $line->getDiscountAmount(),
                     'barcode' => $line->getBarcode(),
                     'confidence' => $editing ? null : $line->getConfidence(),
+                    'box' => null,
+                    // Prix qui s'ecarte fort du dernier prix connu du produit (jamais a la correction d'un ticket confirme,
+                    // deja dans le releve des prix).
+                    'priceAlert' => $editing ? null : $this->priceAlert($priceCheck, $line, (string) $encryption->decrypt($line->getEncryptedRawLabel())),
                 ];
             }
             $paymentRows = $this->paymentRowsFromReceipt($receipt, $accountRepository);
@@ -312,9 +396,23 @@ class CourseController extends AbstractController
             $totalToPay = $total !== null ? number_format($total, 2, '.', '') : '';
         }
 
+        // Le ticket sous les yeux: nombre de pages a montrer, et position de chaque ligne sur l'image.
+        // (Apres un envoi refuse, les positions reviennent avec le formulaire: seul le nombre de pages est repris.)
+        $layout = $viewer->layoutOf($receipt);
+        if (!$submitted) {
+            foreach ($layout['boxes'] as $index => $box) {
+                $lineRows[$index]['box'] = $box;
+            }
+        }
+
         return $this->render('courses/review.html.twig', [
             'receipt' => $receipt,
             'editing' => $editing,
+            'viewer' => [
+                'pages' => $layout['pages'],
+                'imageUrl' => str_replace('999', '__PAGE__', $this->generateUrl('app_courses_receipt_image', ['publicId' => $receipt->getPublicId(), 'page' => 999])),
+                'priceCheckUrl' => $this->generateUrl('app_courses_receipt_price_check', ['publicId' => $receipt->getPublicId()]),
+            ],
             'lineRows' => $lineRows,
             'paymentRows' => $paymentRows,
             'paymentKinds' => CourseReceiptPayment::KIND_LABELS,
@@ -384,10 +482,20 @@ class CourseController extends AbstractController
         };
 
         $candidates = [];
-        foreach ($bankBridge->candidates($this->getUser(), $account, $amount, $date, $receipt) as $candidate) {
+        // "current": l'operation que ce paiement porte deja. Elle reste proposee meme si le montant a change.
+        $keep = trim((string) $request->query->get('current', ''));
+        foreach ($bankBridge->candidates($this->getUser(), $account, $amount, $date, $receipt, $keep !== '' ? $keep : null) as $candidate) {
             // Operation deja portee en partie par d'autres tickets: ce paiement en prend le reste.
             $with = $candidate['shared'] ? array_map(static fn ($payment): string => $name($payment->getReceipt()), $paymentRepository->findForTransaction($this->getUser(), $candidate['transaction'], $receipt)) : [];
-            $candidates[] = $describe($candidate['transaction']) + ['proposed' => $candidate['proposed'], 'current' => $candidate['current'], 'sharedWith' => $with, 'waiting' => false];
+            $candidates[] = $describe($candidate['transaction']) + [
+                'proposed' => $candidate['proposed'],
+                'current' => $candidate['current'],
+                'sharedWith' => $with,
+                'waiting' => false,
+                // Ecart entre l'operation et ce paiement (operation actuelle dont le montant ne suit plus).
+                'difference' => abs($candidate['difference']) >= 0.005 ? ($candidate['difference'] > 0 ? '+' : '−') . number_format(abs($candidate['difference']), 2, ',', ' ') : null,
+                'editable' => $candidate['editable'],
+            ];
         }
         $proposed = static fn (array $list): array => array_filter($list, static fn (array $candidate): bool => $candidate['proposed'] || $candidate['current']);
         $taken = [];
@@ -420,15 +528,31 @@ class CourseController extends AbstractController
 
     /** Lit tout de suite un ticket reste en attente de lecture (lecture a part non lancee ou interrompue). */
     #[Route('/receipts/{publicId}/read-now', name: 'receipt_read_now', methods: ['POST'])]
-    public function receiptReadNow(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptImportService $importService, EntityManagerInterface $entityManager): Response
+    public function receiptReadNow(string $publicId, Request $request, CourseReceiptRepository $receiptRepository, CourseReceiptImportService $importService, EntityManagerInterface $entityManager, CourseQueue $queue): Response
     {
         if (!$this->isCsrfTokenValid('courses_receipt_read_' . $publicId, (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF invalide.');
         }
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
-        @set_time_limit(300);
-        $importService->readPending($receipt);
-        $entityManager->flush();
+        // Le meme verrou que la file: un ticket n'est jamais lu deux fois en meme temps.
+        $lock = $queue->receiptLock($publicId);
+        if (!$lock->acquire()) {
+            $this->addFlash('info', 'Ce ticket est en train d\'être lu : il apparaîtra dans « À relire » dès que ce sera fini.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
+        try {
+            // La file l'a peut-etre lu entre-temps.
+            $entityManager->refresh($receipt);
+            if ($receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+                @set_time_limit(300);
+                $importService->readPending($receipt);
+                $entityManager->flush();
+            }
+        } finally {
+            $lock->release();
+        }
+        $queue->prepareView($receipt);
 
         return $this->redirectToRoute('app_courses_receipt_review', ['publicId' => $publicId]);
     }
@@ -444,6 +568,17 @@ class CourseController extends AbstractController
             throw $this->createAccessDeniedException('Token CSRF invalide.');
         }
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
+        // Aucun appel payant pour un ticket archive ou dont la lecture est encore en cours.
+        if ($receipt->isArchived()) {
+            $this->addFlash('warning', 'Ce ticket est archivé : il n\'est plus modifiable.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
+        if ($receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
+            $this->addFlash('info', 'La lecture de ce ticket est encore en cours.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
         @set_time_limit(360);
         try {
             $importService->rereadWithAiFromAttachment($this->getUser(), $receipt);
@@ -556,6 +691,12 @@ class CourseController extends AbstractController
         }
 
         $receipt = $this->receiptOr404($publicId, $receiptRepository);
+        if ($receipt->isArchived()) {
+            // Deja archive (double clic, autre onglet): rien n'est refait.
+            $this->addFlash('info', 'Ce ticket est déjà archivé.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
         $reviewService->archive($this->getUser(), $receipt);
         $entityManager->flush();
         $this->addFlash('warning', 'Le ticket a été archivé.');
@@ -838,7 +979,13 @@ class CourseController extends AbstractController
     #[Route('/products/new', name: 'product_new', methods: ['GET', 'POST'])]
     public function productNew(Request $request, CourseProductManager $productManager, CourseCategoryRepository $categoryRepository, CourseProductOrganizer $organizer, BankEncryptionService $encryption, EntityManagerInterface $entityManager): Response
     {
-        $form = $this->createForm(CourseProductType::class, ['defaultUnit' => CourseProduct::UNIT_PIECE], [
+        // « Créer la fiche du produit » depuis le lecteur de code-barres: le code lu est deja dans le formulaire.
+        $initial = ['defaultUnit' => CourseProduct::UNIT_PIECE];
+        $barcode = preg_replace('/\D+/', '', (string) $request->query->get('barcode', '')) ?? '';
+        if (\App\Service\Course\CourseBarcodeLookup::valid($barcode)) {
+            $initial['barcode'] = $barcode;
+        }
+        $form = $this->createForm(CourseProductType::class, $initial, [
             'category_choices' => $this->categoryChoices($categoryRepository),
         ]);
         $form->handleRequest($request);
@@ -1010,6 +1157,9 @@ class CourseController extends AbstractController
                 'discount' => (string) ($row['discount'] ?? ''),
                 'barcode' => (string) ($row['barcode'] ?? ''),
                 'confidence' => null,
+                // Position de la ligne sur l'image, renvoyee telle quelle par le formulaire (« page:x,y,w,h »).
+                'box' => preg_match('/^\d{1,3}:[0-9.]{1,8}(,[0-9.]{1,8}){3}$/', (string) ($row['box'] ?? '')) === 1 ? (string) $row['box'] : null,
+                'priceAlert' => null,
             ];
         }
 
@@ -1091,6 +1241,20 @@ class CourseController extends AbstractController
     private function sortedStores(CourseStoreRepository $repository): array
     {
         return $this->sorter->sort($repository->findActiveForUser($this->getUser()), fn (CourseStore $store): string => $this->storeNames->name($store));
+    }
+
+    /** @return array<string, mixed>|null alerte de prix d'une ligne de produit, ou null */
+    private function priceAlert(CourseReceiptPriceCheck $priceCheck, CourseReceiptLine $line, string $label): ?array
+    {
+        $price = $line->getProduct() !== null && $line->isProduct()
+            ? CoursePriceObservationWriter::ticketPrice($line->getQuantity(), $line->getUnitPrice(), $line->getLineTotal(), $line->getDiscountAmount())
+            : null;
+        if ($price === null) {
+            return null;
+        }
+        $result = $priceCheck->check($this->getUser(), $line->getProduct(), (float) $price['unitPrice'], (string) $line->getUnit(), $label);
+
+        return $result['alert'] ? $result : null;
     }
 
     private function receiptOr404(string $publicId, CourseReceiptRepository $repository): CourseReceipt

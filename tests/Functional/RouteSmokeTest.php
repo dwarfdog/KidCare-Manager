@@ -16,8 +16,9 @@ final class RouteSmokeTest extends WebTestCase
         $client->request('GET', '/login');
         self::assertResponseIsSuccessful();
 
+        // L'inscription par l'ecran est fermee par defaut: la page renvoie a la connexion.
         $client->request('GET', '/register');
-        self::assertResponseIsSuccessful();
+        self::assertResponseRedirects('/login');
     }
 
     public function testProtectedAccountPageRedirectsAnonymousUserToLogin(): void

@@ -19,14 +19,14 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
     private const SUPPORTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/tiff'];
     private const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff'];
 
-    /** Langues ajoutees a celles de la configuration quand elles sont installees. */
-    private const EXTRA_LANGUAGES = ['deu'];
-
     /** Largeur de l'image reduite qui sert a chercher les colonnes. */
     private const ANALYSIS_WIDTH = 600;
 
     /** @var string[]|null */
     private ?array $languages = null;
+
+    /** Langues imposees pour un essai (jeu de tickets de reference), a la place de TESSERACT_LANGUAGES. */
+    private ?string $languagesOverride = null;
 
     public function __construct(
         private readonly string $tesseractBinaryPath,
@@ -94,14 +94,25 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
      */
     public function pieces(string $filePath): array
     {
-        $columns = $this->columns($filePath);
+        return array_column($this->piecesWithOffsets($filePath), 'path');
+    }
+
+    /**
+     * Les memes morceaux, avec leur decalage horizontal dans l'image d'origine: sert a replacer sur l'image
+     * entiere la position des lignes lues morceau par morceau (App\Service\Course\CourseReceiptViewer).
+     *
+     * @return list<array{path: string, left: int}>
+     */
+    public function piecesWithOffsets(string $filePath): array
+    {
+        $columns = $this->columnParts($filePath);
         // Deux morceaux d'un ticket occupent chacun une bonne part de la feuille. Un decoupage en
         // bandes etroites vient d'un ticket seul, imprime clair, dont une marge interieure parait vide.
         $full = (int) (@getimagesize($filePath)[0] ?? 0);
-        $wide = array_filter($columns, static fn (string $column): bool => $full > 0 && (int) (@getimagesize($column)[0] ?? 0) >= 0.3 * $full);
+        $wide = array_filter($columns, static fn (array $column): bool => $full > 0 && (int) (@getimagesize($column['path'])[0] ?? 0) >= 0.3 * $full);
         if (count($columns) !== 2 || count($wide) !== 2) {
             foreach ($columns as $column) {
-                @unlink($column);
+                @unlink($column['path']);
             }
 
             return [];
@@ -128,11 +139,14 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
 
             return (string) $ocr->run();
         } catch (\Throwable $e) {
+            // Seule la premiere ligne de l'erreur est montree: la suite recopie tout le PATH du serveur, qui
+            // n'a rien a faire a l'ecran. L'erreur complete reste attachee a l'exception pour les journaux.
+            $reason = trim((string) strtok(trim($e->getMessage()), "\r\n"));
             throw new \RuntimeException(sprintf(
                 "La lecture de l'image par Tesseract a échoué. Vérifiez que Tesseract est installé et accessible " .
                 "(TESSERACT_BINARY_PATH=%s). Erreur : %s",
                 $this->tesseractBinaryPath,
-                $e->getMessage()
+                mb_substr($reason, 0, 200)
             ), 0, $e);
         }
     }
@@ -191,32 +205,67 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
     }
 
     /**
-     * Langues de la configuration, plus l'allemand quand il est installe (tickets des magasins
-     * frontaliers). Sans liste lisible des langues installees, la configuration est gardee telle quelle.
+     * Langues de lecture: celles de TESSERACT_LANGUAGES qui sont vraiment installees. La ligne de
+     * configuration fait foi: aucune langue n'est ajoutee d'office. Sans liste lisible des langues
+     * installees, la configuration est gardee telle quelle.
      *
      * @return string[]
      */
-    private function languages(): array
+    public function languages(): array
     {
         if ($this->languages !== null) {
             return $this->languages;
         }
-        $languages = array_values(array_filter(array_map('trim', explode('+', $this->tesseractLanguages)), static fn (string $l): bool => $l !== ''));
+        $installed = null;
         try {
             $process = new Process([$this->binary(), '--list-langs']);
             $process->setTimeout(10);
             $process->run();
-            $installed = array_map('trim', preg_split('/\r\n|\r|\n/', $process->getOutput() . "\n" . $process->getErrorOutput()) ?: []);
-            foreach (self::EXTRA_LANGUAGES as $extra) {
-                if ($languages !== [] && !in_array($extra, $languages, true) && in_array($extra, $installed, true)) {
-                    $languages[] = $extra;
-                }
-            }
+            // La premiere ligne (« List of available languages in ... ») porte des espaces: elle est ecartee.
+            $installed = array_values(array_filter(
+                array_map('trim', preg_split('/\r\n|\r|\n/', $process->getOutput() . "\n" . $process->getErrorOutput()) ?: []),
+                static fn (string $line): bool => preg_match('/^[A-Za-z0-9_\/-]+$/', $line) === 1
+            ));
         } catch (\Throwable) {
             // Liste illisible: on lit avec les langues de la configuration.
         }
 
-        return $this->languages = $languages;
+        return $this->languages = self::resolveLanguages($this->languagesOverride ?? $this->tesseractLanguages, $installed);
+    }
+
+    /**
+     * Lit avec d'autres langues que celles de la configuration, le temps d'un essai (null: retour a la
+     * configuration). Sert a mesurer une combinaison de langues sur le jeu de tickets de reference.
+     */
+    public function useLanguages(?string $configured): void
+    {
+        $this->languagesOverride = $configured !== null && trim($configured) !== '' ? $configured : null;
+        $this->languages = null;
+    }
+
+    /**
+     * Choisit les langues passees a Tesseract. La configuration les separe par une virgule, un « + », un
+     * point-virgule ou un espace (« fra,deu », « fra+deu »). Une langue ecrite mais absente de la machine
+     * est ecartee, sinon Tesseract refuse toute la lecture. L'ordre de la configuration est garde.
+     *
+     * @param string[]|null $installed langues installees, null ou vide quand la liste n'a pas pu etre lue
+     *
+     * @return string[]
+     */
+    public static function resolveLanguages(string $configured, ?array $installed): array
+    {
+        $wanted = array_values(array_unique(array_filter(
+            preg_split('/[+,;\s]+/', strtolower(trim($configured))) ?: [],
+            static fn (string $language): bool => $language !== ''
+        )));
+        if ($installed === null || $installed === [] || $wanted === []) {
+            return $wanted;
+        }
+        $kept = array_values(array_filter($wanted, static fn (string $language): bool => in_array($language, $installed, true)));
+
+        // Aucune langue demandee n'est installee: la configuration est rendue telle quelle, pour que
+        // l'erreur de Tesseract nomme la langue manquante au lieu de lire en silence dans une autre langue.
+        return $kept !== [] ? $kept : $wanted;
     }
 
     /**
@@ -228,11 +277,19 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
      */
     private function columns(string $filePath): array
     {
+        return array_column($this->columnParts($filePath), 'path');
+    }
+
+    /**
+     * @return list<array{path: string, left: int}> les colonnes, avec leur bord gauche dans l'image
+     */
+    private function columnParts(string $filePath): array
+    {
         if (!function_exists('imagecreatefromstring')) {
             return [];
         }
         $content = @file_get_contents($filePath);
-        $image = $content !== false ? @imagecreatefromstring($content) : false;
+        $image = $content !== false && CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
         if ($image === false) {
             return [];
         }
@@ -254,7 +311,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
                 $path = @tempnam(sys_get_temp_dir(), 'course_col_');
                 if ($crop === false || $path === false) {
                     foreach ($files as $file) {
-                        @unlink($file);
+                        @unlink($file['path']);
                     }
 
                     return [];
@@ -263,7 +320,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
                 $path .= '.png';
                 imagepng($crop, $path);
                 imagedestroy($crop);
-                $files[] = $path;
+                $files[] = ['path' => $path, 'left' => (int) $from];
             }
 
             return $files;
@@ -282,7 +339,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
             return null;
         }
         $content = @file_get_contents($filePath);
-        $image = $content !== false ? @imagecreatefromstring($content) : false;
+        $image = $content !== false && CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
         if ($image === false) {
             return null;
         }
