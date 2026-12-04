@@ -5,7 +5,6 @@ namespace App\Service\Course;
 use App\Entity\CourseProduct;
 use App\Entity\CourseProductGroup;
 use App\Entity\CourseProductMergeSuggestion;
-use App\Entity\CourseStoreAlias;
 use App\Entity\User;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductMergeSuggestionRepository;
@@ -70,8 +69,10 @@ final class CourseProductOrganizer
     public function assign(User $user, CourseProduct $product, string $usualName): ?CourseProductGroup
     {
         $usualName = self::cleanName($usualName);
+        $previous = $product->getGroup();
         if ($usualName === '') {
             $product->setGroup(null);
+            $this->productManager->handOver($previous, $product, $product);
 
             return null;
         }
@@ -84,6 +85,8 @@ final class CourseProductOrganizer
             $groups[$key] = $group;
         }
         $product->setGroup($groups[$key]);
+        // Le nom usuel quitte ne regroupe peut-etre plus rien: ses lignes de liste et ses prix du jour suivent.
+        $this->productManager->handOver($previous, $product, $product);
 
         return $groups[$key];
     }
@@ -122,9 +125,14 @@ final class CourseProductOrganizer
         $byCode = [];
         foreach ($active as $product) {
             if ($product->getBarcode() !== null && $product->getBarcode() !== '') {
-                $byCode[$product->getBarcode()][] = $product;
-                if (isset($read[(int) $product->getId()][$product->getBarcode()])) {
-                    $buckets['code:' . $product->getBarcode()][] = $product;
+                // Deux ecritures du meme code (avec ou sans zeros devant) designent le meme article.
+                $code = ltrim($product->getBarcode(), '0');
+                $byCode['c' . $code][] = $product;
+                foreach (array_keys($read[(int) $product->getId()] ?? []) as $seen) {
+                    if (CourseBarcodeLookup::same((string) $seen, $product->getBarcode())) {
+                        $buckets['code:' . $code][] = $product;
+                        break;
+                    }
                 }
             }
             $brand = self::key((string) $this->brand($product));
@@ -154,10 +162,10 @@ final class CourseProductOrganizer
         foreach ($hints as [$a, $b, $reason]) {
             $pairs[] = [$a, $b, $reason];
         }
-        foreach ($byCode as $code => $same) {
+        foreach ($byCode as $same) {
             for ($i = 0, $count = count($same); $i < $count; ++$i) {
                 for ($j = $i + 1; $j < $count; ++$j) {
-                    $pairs[] = [$same[$i], $same[$j], sprintf('Même code-barres (%s), qui n\'a pas été lu sur un ticket pour chacune des deux fiches : à vérifier avant de les réunir.', $code)];
+                    $pairs[] = [$same[$i], $same[$j], sprintf('Même code-barres (%s), qui n\'a pas été lu sur un ticket pour chacune des deux fiches : à vérifier avant de les réunir.', (string) $same[$i]->getBarcode())];
                 }
             }
         }
@@ -210,15 +218,28 @@ final class CourseProductOrganizer
         return ['merged' => $merged, 'proposed' => $proposed];
     }
 
-    /** Accepte une proposition: la fiche est reprise par l'autre. */
-    public function accept(User $user, CourseProductMergeSuggestion $suggestion): void
+    /**
+     * Accepte une proposition: la fiche est reprise par l'autre. Quand la reunion n'est plus possible
+     * (une des deux fiches a ete archivee ou reunie ailleurs entre-temps), la proposition est close sans
+     * etre notee « acceptee », et l'appelant le sait.
+     *
+     * @return bool vrai si les deux fiches ont ete reunies
+     */
+    public function accept(User $user, CourseProductMergeSuggestion $suggestion): bool
     {
         $source = $suggestion->getProduct();
         $target = $suggestion->getTarget();
         if ($suggestion->isPending() && $source !== null && $target !== null && !$source->isArchived() && !$target->isArchived()) {
             $this->productManager->merge($user, $source, $target);
+            $suggestion->decide(true);
+
+            return true;
         }
-        $suggestion->decide(true);
+        if ($suggestion->isPending()) {
+            $suggestion->decide(false);
+        }
+
+        return false;
     }
 
     public function refuse(CourseProductMergeSuggestion $suggestion): void
@@ -268,7 +289,9 @@ final class CourseProductOrganizer
     public static function key(string $name): string
     {
         // Table ecrite a la main: iconv ne translittere pas de la meme facon d'une machine a l'autre.
-        $name = strtr(CourseStoreAlias::normalize($name), [
+        // Minuscules et espaces reduits d'abord: « × » doit encore etre la pour devenir « x » (la regle des
+        // alias, CourseStoreAlias::normalize(), en ferait un espace).
+        $name = strtr(mb_strtolower(trim(preg_replace('/\s+/', ' ', $name) ?? '')), [
             'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e', 'à' => 'a', 'â' => 'a', 'ä' => 'a', 'ç' => 'c', 'î' => 'i', 'ï' => 'i',
             'ô' => 'o', 'ö' => 'o', 'û' => 'u', 'ù' => 'u', 'ü' => 'u', 'ß' => 'ss', 'œ' => 'oe', 'æ' => 'ae', '×' => 'x',
         ]);

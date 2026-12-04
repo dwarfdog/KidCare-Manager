@@ -29,10 +29,11 @@ class CourseProductRepository extends ServiceEntityRepository
     /** @return CourseProduct[] */
     public function findActiveForUser(User $user): array
     {
-        // Le nom usuel vient avec le produit: sans cela chaque page le relisait fiche par fiche (400 requetes).
+        // Le nom usuel et la famille viennent avec le produit: sans cela chaque page les relisait un par un.
         return $this->createQueryBuilder('p')
-            ->addSelect('g')
+            ->addSelect('g', 'c')
             ->leftJoin('p.group', 'g')
+            ->leftJoin('p.category', 'c')
             ->andWhere('p.user = :user')
             ->andWhere('p.archivedAt IS NULL')
             ->setParameter('user', $user)
@@ -42,15 +43,16 @@ class CourseProductRepository extends ServiceEntityRepository
     }
 
     /**
-     * Tous les produits de l'utilisateur, archives compris, avec leur nom usuel, en une requete.
+     * Tous les produits de l'utilisateur, archives compris, avec leur nom usuel et leur famille, en une requete.
      *
      * @return CourseProduct[]
      */
     public function findAllForUser(User $user): array
     {
         return $this->createQueryBuilder('p')
-            ->addSelect('g')
+            ->addSelect('g', 'c')
             ->leftJoin('p.group', 'g')
+            ->leftJoin('p.category', 'c')
             ->andWhere('p.user = :user')
             ->setParameter('user', $user)
             ->getQuery()

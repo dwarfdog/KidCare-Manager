@@ -110,10 +110,8 @@ final class CourseCardController extends AbstractController
                 $group = $organizer->assign($user, $product, $name);
             }
             if ($previous !== null && $group !== null && $previous !== $group) {
-                if ($group->getCompareUnit() === null) {
-                    $group->setCompare($previous->getCompareUnit(), $previous->getCompareLabel())->setCompareByUser($previous->isCompareByUser());
-                }
-                // Les lignes de liste et les prix du jour de l'ancien nom usuel suivent le nouveau, sa photo aussi.
+                // Les lignes de liste et les prix du jour de l'ancien nom usuel suivent le nouveau, sa photo et
+                // son unite de comparaison aussi.
                 $productManager->replaceGroup($previous, $group);
             } elseif ($previous !== null && $group === $previous) {
                 // Meme nom a une majuscule ou un accent pres: c'est l'ecriture du nom usuel qui est corrigee.

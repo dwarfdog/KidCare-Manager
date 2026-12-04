@@ -27,6 +27,7 @@ final class CourseProductManager
     {
         $isNew = $product->getId() === null;
         $barcodeBefore = $product->getBarcode();
+        $contentBefore = [$product->getPackageQuantity(), $product->getContentUnit()];
         $product
             ->setUser($user)
             ->setEncryptedName($this->encryption->encrypt((string) ($data['name'] ?? '')) ?? '')
@@ -39,6 +40,11 @@ final class CourseProductManager
         if ($product->getBarcode() !== $barcodeBefore) {
             // Un code tape ou corrige sur la fiche vient de l'utilisateur.
             $product->setBarcodeSource($product->getBarcode() !== null ? CourseProduct::BARCODE_SOURCE_USER : null);
+        }
+        if ([$product->getPackageQuantity(), $product->getContentUnit()] !== $contentBefore) {
+            // Une contenance tapee ou corrigee sur le formulaire vient de l'utilisateur, comme sur la fiche et
+            // sur l'ecran « A completer »: Claude ne la remplace pas.
+            $product->setContentSource($product->getPackageQuantity() !== null ? 'user' : null);
         }
 
         $this->entityManager->persist($product);
@@ -74,6 +80,16 @@ final class CourseProductManager
         $move(CourseProductAlias::class);
         $move(CourseOffer::class);
         $move(CourseShoppingListItem::class);
+        // Une ligne de liste peut designer « ce nom usuel, cet article ». L'article repris change: le nom
+        // usuel de la ligne doit etre celui de la fiche gardee, sinon le couple ne correspond plus a rien et
+        // la ligne perd ses prix.
+        if ($target->getGroup() !== null) {
+            $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = :group WHERE e.product = :target AND e.group IS NOT NULL AND e.group <> :group', CourseShoppingListItem::class))
+                ->setParameter('group', $target->getGroup())->setParameter('target', $target)->execute();
+        } else {
+            $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = NULL WHERE e.product = :target AND e.group IS NOT NULL', CourseShoppingListItem::class))
+                ->setParameter('target', $target)->execute();
+        }
         // Les prix publics sont une copie locale: ceux du produit garde suffisent, ils se relisent d'un clic.
         $this->entityManager->createQuery(sprintf('DELETE FROM %s e WHERE e.product = :source AND e.source = :public', CoursePriceObservation::class))->setParameter('source', $source)->setParameter('public', CoursePriceObservation::SOURCE_PUBLIC)->execute();
         // Le releve des prix suit: les achats, les offres et les prix du web de cet article passent a la fiche
@@ -109,22 +125,35 @@ final class CourseProductManager
 
         // Le nom usuel de la fiche reprise ne regroupe peut-etre plus rien: ce qui le designait (lignes de
         // liste de courses, prix du jour) suit la fiche gardee au lieu de rester sur un nom usuel vide.
-        $left = $source->getGroup();
-        $kept = $target->getGroup();
-        if ($left !== null && $left !== $kept && !$left->isArchived() && !$this->hasOtherProducts($left, $source)) {
-            if ($kept !== null && !$kept->isArchived()) {
-                $this->replaceGroup($left, $kept);
-            } else {
-                $this->entityManager->flush();
-                foreach ([CourseShoppingListItem::class, CoursePriceObservation::class] as $class) {
-                    $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = NULL, e.product = :target WHERE e.group = :from', $class))->setParameter('target', $target)->setParameter('from', $left)->execute();
-                }
-                $this->priceWriter->touch();
-            }
-        }
+        $this->handOver($source->getGroup(), $source, $target);
         $this->auditLogger->record($user, 'courses.product.merge', 'course_product', $target->getPublicId(), ['merged' => $source->getPublicId(), 'lines' => $moved]);
 
         return $moved;
+    }
+
+    /**
+     * Un article quitte un nom usuel (il en recoit un autre, n'en a plus, ou sa fiche est reprise par une
+     * autre). Si ce nom usuel ne regroupe alors plus aucun article, ce qui le designait (lignes de liste de
+     * courses, prix du jour) passe a l'heritier: son nom usuel, ou l'article lui-meme s'il n'en a pas.
+     * Sans cela ces lignes restent accrochees a un nom usuel vide, bientot archive, et s'affichent
+     * « hors catalogue », sans prix.
+     */
+    public function handOver(?CourseProductGroup $left, CourseProduct $leaving, CourseProduct $heir): void
+    {
+        $kept = $heir->getGroup();
+        if ($left === null || $left === $kept || $left->getId() === null || $left->isArchived() || $this->hasOtherProducts($left, $leaving)) {
+            return;
+        }
+        if ($kept !== null && !$kept->isArchived()) {
+            $this->replaceGroup($left, $kept);
+
+            return;
+        }
+        $this->entityManager->flush();
+        foreach ([CourseShoppingListItem::class, CoursePriceObservation::class] as $class) {
+            $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = NULL, e.product = :target WHERE e.group = :from', $class))->setParameter('target', $heir)->setParameter('from', $left)->execute();
+        }
+        $this->priceWriter->touch();
     }
 
     /**
@@ -144,6 +173,10 @@ final class CourseProductManager
             $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = :to WHERE e.group = :from', $class))->setParameter('to', $to)->setParameter('from', $from)->execute();
         }
         $this->priceWriter->touch();
+        // L'unite de comparaison choisie pour l'ancien nom vaut pour le nouveau s'il n'en a pas encore.
+        if ($to->getCompareUnit() === null && $from->getCompareUnit() !== null) {
+            $to->setCompare($from->getCompareUnit(), $from->getCompareLabel())->setCompareByUser($from->isCompareByUser());
+        }
         if ($to->getPictureRef() === null && $from->getPictureRef() !== null) {
             $to->setPictureRef($from->getPictureRef());
             $from->setPictureRef(null);

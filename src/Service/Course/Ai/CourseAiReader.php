@@ -13,7 +13,6 @@ use App\Model\CourseParsedPayment;
 use App\Model\CourseParsedReceipt;
 use App\Repository\CourseAiUsageRepository;
 use App\Repository\CourseSettingsRepository;
-use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Relecture d'un ticket par Claude, en renfort de la lecture locale.
@@ -60,7 +59,6 @@ final class CourseAiReader
         private readonly CourseReceiptImageMasker $masker,
         private readonly CourseSettingsRepository $settings,
         private readonly CourseAiUsageRepository $usages,
-        private readonly EntityManagerInterface $entityManager,
         private readonly CourseAiBudget $budget,
     ) {
     }
@@ -112,6 +110,9 @@ final class CourseAiReader
         $settings = $this->settings->forUser($user);
         $model = $settings->getAiModel();
         $this->lastUsage = null;
+
+        // Sans budget ouvert, rien ne partira: inutile de preparer l'image (lecture optique de chaque bande).
+        $this->budget->assertOpen($user);
 
         $images = [];
         if ($filePath !== null && is_file($filePath)) {
@@ -221,7 +222,7 @@ final class CourseAiReader
                 $kind !== CourseReceiptLine::KIND_PRODUCT || $coherent ? CourseReceiptLine::CONFIDENCE_HIGH : CourseReceiptLine::CONFIDENCE_LOW,
                 min($discount, max(0.0, $total)),
                 $kind,
-                strlen($barcode) >= 8 ? $barcode : null,
+                strlen($barcode) >= 8 && strlen($barcode) <= 14 ? $barcode : null,
             );
         }
 

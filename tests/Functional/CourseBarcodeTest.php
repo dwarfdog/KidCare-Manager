@@ -165,6 +165,77 @@ final class CourseBarcodeTest extends WebTestCase
         @unlink($path);
     }
 
+    public function testACodeFollowsOneRuleWhereverItIsTypedAndAWrongOneNeverErasesTheFormerOne(): void
+    {
+        // Une suite de zeros a une cle juste, et ne designe rien.
+        self::assertFalse(CourseBarcodeLookup::valid('00000000'));
+        self::assertFalse(CourseBarcodeLookup::valid('0000000000000'));
+        // Un numero trop long n'est jamais coupe en un code-barres faux.
+        self::assertNull((new CourseProduct())->setBarcode('1234567890123456')->getBarcode());
+        self::assertNull((new CourseReceiptLine())->setBarcode('123456789012345')->getBarcode());
+
+        $user = $this->user('regle');
+        $dairy = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user]);
+        self::assertNotNull($dairy);
+        $milkCode = self::code('325039000010');
+        $spreadCode = self::code('301762042200');
+        $freeCode = self::code('304692002800');
+        $milk = $this->product($user, 'LAIT UHT', $dairy, null)->setBarcode($milkCode)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
+        $spread = $this->product($user, 'Pâte à tartiner', $dairy, null)->setBarcode($spreadCode);
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $products = static::getContainer()->get(CourseProductRepository::class);
+        $stored = function (CourseProduct $product) use ($products): ?string {
+            $this->entityManager->clear();
+
+            return $products->find($product->getId())->getBarcode();
+        };
+
+        // Ecran « Retrouver le code-barres par le nom »: un code a la cle fausse est refuse et la fiche garde le sien.
+        $url = '/courses/products/' . $milk->getPublicId() . '/barcode';
+        $token = $this->client->request('GET', '/courses/products/' . $milk->getPublicId() . '/edit')->filter('form[action$="/enrich"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', $url, ['_token' => $token, 'barcode' => '3017620422004']);
+        self::assertResponseRedirects();
+        self::assertSame($milkCode, $stored($milk));
+        $this->client->request('POST', $url, ['_token' => $token, 'barcode' => '1234']);
+        self::assertSame($milkCode, $stored($milk));
+        // Un code deja porte par une autre fiche est refuse lui aussi, meme ecrit avec un zero devant.
+        $this->client->request('POST', $url, ['_token' => $token, 'barcode' => '0' . $spreadCode]);
+        self::assertSame($milkCode, $stored($milk));
+        self::assertStringContainsString('Pâte à tartiner', (string) $this->client->followRedirect()->filter('body')->text());
+        // Un code juste et libre est pose.
+        $this->client->request('POST', $url, ['_token' => $token, 'barcode' => $freeCode]);
+        self::assertSame($freeCode, $stored($milk));
+
+        // Formulaire du produit: meme cle de controle; le code que la fiche porte deja n'est pas remis en cause.
+        $crawler = $this->client->request('GET', '/courses/products/' . $milk->getPublicId() . '/edit');
+        $form = $crawler->filter('form[name="course_product"]')->form();
+        $form['course_product[barcode]'] = '3017620422004';
+        $this->client->submit($form);
+        self::assertStringContainsString('est pas valide : vérifiez les chiffres recopiés', html_entity_decode((string) $this->client->getResponse()->getContent()));
+        self::assertSame($freeCode, $stored($milk));
+        $form['course_product[barcode]'] = $freeCode;
+        $this->client->submit($form);
+        self::assertResponseRedirects('/courses/products');
+        self::assertSame($freeCode, $stored($milk));
+
+        // Deux ecritures du meme code designent le meme article: au rapprochement d'une ligne de ticket...
+        // (Le noyau a redemarre a chaque requete: les services et les objets sont repris du conteneur courant.)
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $milk = $manager->getRepository(CourseProduct::class)->find($milk->getId());
+        $owner = $milk->getUser();
+        self::assertNotNull($owner);
+        $matcher = static::getContainer()->get(\App\Service\Course\CourseProductMatcher::class);
+        self::assertSame($milk, $matcher->matchExact($owner, 'LIBELLE INCONNU', [['product' => $milk, 'normalizedName' => 'lait uht']], null, '0' . $freeCode));
+        // ... et au rangement du catalogue, qui propose de reunir les deux fiches.
+        $double = (new CourseProduct())->setUser($owner)->setEncryptedName($this->encryption->encrypt('LAIT UHT BRIQUE') ?? '')->setCategory($milk->getCategory())->setDefaultUnit(CourseProduct::UNIT_PIECE)->setBarcode('0' . $freeCode);
+        $manager->persist($double);
+        $manager->flush();
+        $summary = static::getContainer()->get(\App\Service\Course\CourseProductOrganizer::class)->organize($owner);
+        self::assertSame(['merged' => 0, 'proposed' => 1], $summary);
+        self::assertFalse($double->isArchived());
+    }
+
     /** Douze chiffres, et leur cle de controle. */
     private static function code(string $twelve): string
     {

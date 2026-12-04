@@ -2,8 +2,8 @@
 
 namespace App\Service\Course;
 
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
-use thiagoalessio\TesseractOCR\TesseractOCR;
 
 /**
  * Lecture optique locale par le binaire Tesseract (aucun appel exterieur). Le binaire et les langues
@@ -19,8 +19,8 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
     private const SUPPORTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/tiff'];
     private const SUPPORTED_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff'];
 
-    /** Largeur de l'image reduite qui sert a chercher les colonnes. */
-    private const ANALYSIS_WIDTH = 600;
+    /** Duree maximale d'une lecture par Tesseract, en secondes. */
+    private const OCR_TIMEOUT = 120;
 
     /** @var string[]|null */
     private ?array $languages = null;
@@ -42,10 +42,6 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
 
     public function extract(string $filePath): string
     {
-        if (!class_exists(TesseractOCR::class)) {
-            throw new \RuntimeException('La librairie thiagoalessio/tesseract_ocr est manquante.');
-        }
-
         // Un long ticket coupe en deux morceaux poses cote a cote se lit morceau par morceau, le debut
         // (a gauche) puis la suite (a droite): lue d'un trait, l'image melangerait leurs lignes.
         $pieces = $this->pieces($filePath);
@@ -64,7 +60,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
 
     public function alternatives(string $filePath): iterable
     {
-        $columns = $this->columns($filePath);
+        $columns = CourseReceiptColumnSplitter::columns($filePath);
         if ($columns !== []) {
             try {
                 yield implode("\n", array_map(fn (string $path): string => $this->read($path), $columns));
@@ -75,7 +71,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
             }
         }
 
-        $softened = $this->softened($filePath);
+        $softened = CourseReceiptColumnSplitter::softened($filePath);
         if ($softened !== null) {
             try {
                 yield $this->read($softened);
@@ -105,7 +101,7 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
      */
     public function piecesWithOffsets(string $filePath): array
     {
-        $columns = $this->columnParts($filePath);
+        $columns = CourseReceiptColumnSplitter::columnParts($filePath);
         // Deux morceaux d'un ticket occupent chacun une bonne part de la feuille. Un decoupage en
         // bandes etroites vient d'un ticket seul, imprime clair, dont une marge interieure parait vide.
         $full = (int) (@getimagesize($filePath)[0] ?? 0);
@@ -124,28 +120,34 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
     private function read(string $filePath): string
     {
         try {
-            $ocr = new TesseractOCR($filePath);
-            $ocr->executable($this->binary());
             // PSM 6 (bloc de texte uniforme): sans cela, Tesseract regroupe le texte par colonnes
             // (tous les libelles, puis tous les prix) des qu'un ticket a un grand espace entre le
             // libelle et le prix aligne a droite, ce qui casse la lecture ligne par ligne.
-            // ->psm()/->lang() sont des methodes magiques (TesseractOCR::__call) sans annotation @method
-            // fournie par la librairie; call_user_func_array evite un faux positif d'analyse statique.
-            call_user_func_array([$ocr, 'psm'], [6]);
+            $command = [$this->binary(), $filePath, 'stdout', '--psm', '6'];
             $languages = $this->languages();
             if ($languages !== []) {
-                call_user_func_array([$ocr, 'lang'], $languages);
+                $command[] = '-l';
+                $command[] = implode('+', $languages);
+            }
+            // Lance par Symfony Process comme lineBoxes(), pour avoir un vrai delai: un Tesseract bloque
+            // est arrete au lieu de retenir la lecture (ou la demande) sans fin.
+            $process = new Process($command);
+            $process->setTimeout(self::OCR_TIMEOUT);
+            $process->run();
+            if (!$process->isSuccessful()) {
+                throw new \RuntimeException(trim($process->getErrorOutput()) ?: trim($process->getOutput()) ?: 'code de sortie ' . $process->getExitCode());
             }
 
-            return (string) $ocr->run();
+            return trim($process->getOutput(), " \t\n\r\0\x0B\x0C");
+        } catch (ProcessTimedOutException) {
+            throw new \RuntimeException(sprintf("La lecture de l'image par Tesseract a dépassé %d secondes et a été arrêtée. Réessayez avec une photo plus nette ou plus petite.", self::OCR_TIMEOUT));
         } catch (\Throwable $e) {
             // Seule la premiere ligne de l'erreur est montree: la suite recopie tout le PATH du serveur, qui
             // n'a rien a faire a l'ecran. L'erreur complete reste attachee a l'exception pour les journaux.
             $reason = trim((string) strtok(trim($e->getMessage()), "\r\n"));
             throw new \RuntimeException(sprintf(
                 "La lecture de l'image par Tesseract a échoué. Vérifiez que Tesseract est installé et accessible " .
-                "(TESSERACT_BINARY_PATH=%s). Erreur : %s",
-                $this->tesseractBinaryPath,
+                "(réglage TESSERACT_BINARY_PATH). Erreur : %s",
                 mb_substr($reason, 0, 200)
             ), 0, $e);
         }
@@ -167,10 +169,11 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
         }
         $command[] = 'tsv';
         $process = new Process($command);
-        $process->setTimeout(120);
+        $process->setTimeout(self::OCR_TIMEOUT);
         $process->run();
         if (!$process->isSuccessful()) {
-            throw new \RuntimeException('La position des lignes n\'a pas pu être lue par Tesseract : ' . trim($process->getErrorOutput()));
+            // Premiere ligne seulement: la suite de la sortie d'erreur recopie des chemins du serveur.
+            throw new \RuntimeException('La position des lignes n\'a pas pu être lue par Tesseract : ' . mb_substr(trim((string) strtok(trim($process->getErrorOutput()), "\r\n")), 0, 200));
         }
 
         $lines = [];
@@ -266,185 +269,5 @@ final class ImageTextExtractor implements CourseTextExtractorInterface, CourseAl
         // Aucune langue demandee n'est installee: la configuration est rendue telle quelle, pour que
         // l'erreur de Tesseract nomme la langue manquante au lieu de lire en silence dans une autre langue.
         return $kept !== [] ? $kept : $wanted;
-    }
-
-    /**
-     * Decoupe l'image en colonnes quand elle montre plusieurs morceaux de ticket cote a cote, separes
-     * par une bande blanche sur toute la hauteur. Renvoie les fichiers temporaires des colonnes, de
-     * gauche a droite, ou un tableau vide quand l'image ne se decoupe pas.
-     *
-     * @return string[]
-     */
-    private function columns(string $filePath): array
-    {
-        return array_column($this->columnParts($filePath), 'path');
-    }
-
-    /**
-     * @return list<array{path: string, left: int}> les colonnes, avec leur bord gauche dans l'image
-     */
-    private function columnParts(string $filePath): array
-    {
-        if (!function_exists('imagecreatefromstring')) {
-            return [];
-        }
-        $content = @file_get_contents($filePath);
-        $image = $content !== false && CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
-        if ($image === false) {
-            return [];
-        }
-
-        try {
-            $width = imagesx($image);
-            $height = imagesy($image);
-            if ($width < 400 || $height < 400) {
-                return [];
-            }
-            $ranges = $this->columnRanges($image, $width, $height);
-            if (count($ranges) < 2) {
-                return [];
-            }
-
-            $files = [];
-            foreach ($ranges as [$from, $to]) {
-                $crop = imagecrop($image, ['x' => $from, 'y' => 0, 'width' => $to - $from + 1, 'height' => $height]);
-                $path = @tempnam(sys_get_temp_dir(), 'course_col_');
-                if ($crop === false || $path === false) {
-                    foreach ($files as $file) {
-                        @unlink($file['path']);
-                    }
-
-                    return [];
-                }
-                @unlink($path);
-                $path .= '.png';
-                imagepng($crop, $path);
-                imagedestroy($crop);
-                $files[] = ['path' => $path, 'left' => (int) $from];
-            }
-
-            return $files;
-        } finally {
-            imagedestroy($image);
-        }
-    }
-
-    /**
-     * Copie de l'image en gris, reduite et legerement floutee: les points d'une impression matricielle
-     * se rejoignent et le verso vu par transparence s'efface.
-     */
-    private function softened(string $filePath): ?string
-    {
-        if (!function_exists('imagecreatefromstring')) {
-            return null;
-        }
-        $content = @file_get_contents($filePath);
-        $image = $content !== false && CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
-        if ($image === false) {
-            return null;
-        }
-        $width = imagesx($image);
-        $small = $width >= 800 ? imagescale($image, (int) ($width * 0.6)) : false;
-        imagedestroy($image);
-        if ($small === false) {
-            return null;
-        }
-        imagefilter($small, IMG_FILTER_GRAYSCALE);
-        $path = @tempnam(sys_get_temp_dir(), 'course_soft_');
-        if ($path === false) {
-            imagedestroy($small);
-
-            return null;
-        }
-        @unlink($path);
-        $path .= '.png';
-        imagepng($small, $path);
-        imagedestroy($small);
-
-        return $path;
-    }
-
-    /**
-     * @return array<int, array{0:int, 1:int}> bornes (en pixels de l'image d'origine) de chaque colonne
-     */
-    private function columnRanges(\GdImage $image, int $width, int $height): array
-    {
-        $smallWidth = min(self::ANALYSIS_WIDTH, $width);
-        $small = imagescale($image, $smallWidth);
-        if ($small === false) {
-            return [];
-        }
-        $smallHeight = imagesy($small);
-
-        // Nombre de points d'encre par colonne de pixels.
-        $ink = array_fill(0, $smallWidth, 0);
-        for ($y = 0; $y < $smallHeight; ++$y) {
-            for ($x = 0; $x < $smallWidth; ++$x) {
-                $rgb = imagecolorat($small, $x, $y);
-                $luminance = (int) (0.299 * (($rgb >> 16) & 0xFF) + 0.587 * (($rgb >> 8) & 0xFF) + 0.114 * ($rgb & 0xFF));
-                if ($luminance < 110) {
-                    ++$ink[$x];
-                }
-            }
-        }
-        imagedestroy($small);
-
-        $blankLimit = max(1, (int) ($smallHeight * 0.004));
-        $first = null;
-        $last = null;
-        foreach ($ink as $x => $count) {
-            if ($count > $blankLimit) {
-                $first ??= $x;
-                $last = $x;
-            }
-        }
-        if ($first === null || $last === null || $last - $first < $smallWidth * 0.3) {
-            return [];
-        }
-
-        // Bandes blanches a l'interieur du contenu, assez larges pour separer deux morceaux.
-        $minGutter = max(4, (int) ($smallWidth * 0.012));
-        $minPart = ($last - $first) * 0.25;
-        $cuts = [];
-        $runStart = null;
-        for ($x = $first; $x <= $last; ++$x) {
-            $blank = $ink[$x] <= $blankLimit;
-            if ($blank && $runStart === null) {
-                $runStart = $x;
-            } elseif (!$blank && $runStart !== null) {
-                if ($x - $runStart >= $minGutter) {
-                    $cuts[] = (int) (($runStart + $x) / 2);
-                }
-                $runStart = null;
-            }
-        }
-
-        // Une colonne etroite (les prix alignes a droite d'un ticket) n'est pas un morceau de ticket:
-        // elle rejoint la colonne a sa gauche, celle de ses libelles.
-        $ranges = [];
-        $from = $first;
-        foreach ([...$cuts, $last] as $cut) {
-            if ($cut - $from < $minPart && $ranges !== []) {
-                $ranges[array_key_last($ranges)][1] = $cut;
-            } else {
-                $ranges[] = [$from, $cut];
-            }
-            $from = $cut;
-        }
-        if (count($ranges) >= 2 && $ranges[0][1] - $ranges[0][0] < $minPart) {
-            $ranges[1][0] = $ranges[0][0];
-            array_shift($ranges);
-        }
-        if (count($ranges) < 2) {
-            return [];
-        }
-
-        $scale = $width / $smallWidth;
-        $margin = (int) ($smallWidth * 0.01);
-
-        return array_map(static fn (array $range): array => [
-            max(0, (int) (($range[0] - $margin) * $scale)),
-            min($width - 1, (int) (($range[1] + $margin) * $scale)),
-        ], $ranges);
     }
 }

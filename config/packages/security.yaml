@@ -48,6 +48,10 @@ security:
                 secret: '%kernel.secret%'
                 lifetime: 604800 # 1 week in seconds
                 always_remember_me: true
+                # Le cookie « rester connecte » cesse de valoir des que le mot de passe change, et aussi des que la
+                # seconde etape de connexion est activee, retiree ou remise a zero (decision du 04/12/2026): un
+                # appareil reste connecte avant l'activation doit repasser par le mot de passe et le code.
+                signature_properties: ['password', 'totpSecret']
                 # Cookie illisible par le JavaScript, jamais envoye depuis un autre site, et reserve au HTTPS des
                 # que le site est servi en HTTPS (« auto »: il reste utilisable en HTTP sur le poste).
                 httponly: true

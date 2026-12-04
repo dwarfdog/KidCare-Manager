@@ -27,7 +27,17 @@ final class AdminAccounts
 
     public function isListed(User $user): bool
     {
-        return in_array((string) $user->getUsername(), $this->logins(), true);
+        return $this->isListedLogin((string) $user->getUsername());
+    }
+
+    /**
+     * Vrai quand cet identifiant est celui d'un administrateur. Un tel identifiant ne se prend ni a
+     * l'inscription par l'ecran ni en se renommant (decision du 04/12/2026): le compte d'un administrateur se
+     * cree depuis le serveur (app:user:create).
+     */
+    public function isListedLogin(string $login): bool
+    {
+        return in_array($login, $this->logins(), true);
     }
 
     /**

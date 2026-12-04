@@ -17,13 +17,18 @@ use App\Model\CourseParsedReceipt;
  */
 final class GenericReader extends AbstractReceiptReader
 {
-    private const EXCLUDE_KEYWORDS = [
-        'tva', 'especes', 'espèces', 'carte bancaire', 'carte bleue', 'cb ', 'rendu', 'monnaie',
-        'merci', 'caisse', 'siret', 'siren', 'tel:', 'tel.', 'www.', 'ouvert', 'horaires', 'bienvenue',
-        'fidelite', 'fidélité', '*** vente ***',
-    ];
+    /**
+     * Mentions du ticket qui ne sont jamais un article: paiement, coordonnees, horaires, formule de
+     * politesse. En mots entiers: « COUVERTS JETABLES » n'est pas « ouvert », « CAISSETTE » n'est pas
+     * « caisse »; « merci » n'ecarte que la formule (« Merci de votre visite »), pas la marque.
+     */
+    private const EXCLUDED = '/(?<![\p{L}\d])(?:tva|esp[eè]ces|carte bancaire|carte bleue|cb|rendu|(?<!porte[ -])monnaie|caisses?|siret|siren|ouvert(?:e|s|es|ure)?|horaires|bienvenue|fid[eé]lit[eé]|merci(?=\s*(?:$|[!.,]|(?:de|du|et|pour|[aà]|beaucoup)(?!\p{L})|d[\'’])))(?![\p{L}\d])|(?<!\p{L})tel[:.]|www\.|\*\*\* vente \*\*\*/iu';
 
-    private const DISCOUNT_KEYWORDS = ['remise', 'reduction', 'réduction', 'rabais', 'rabatt', 'promo'];
+    /**
+     * Mots d'une ligne de remise. « Promo » n'en est un qu'en debut de ligne: « NESCAFE PROMO 3,00 »
+     * est un article vendu en promotion, pas une remise de 3,00.
+     */
+    private const DISCOUNT = '/(?<![\p{L}\d])(?:remises?|r[eé]ductions?|rabais|rabatte?)(?!\p{L})|^[^\p{L}\d]*promo/iu';
 
     /** Premiere occurrence trouvee = fin du panier, tout ce qui suit est ignore pour les lignes produit. */
     private const CUTOFF_MARKERS = [
@@ -79,7 +84,7 @@ final class GenericReader extends AbstractReceiptReader
         foreach ($lines as $index => $line) {
             $lower = mb_strtolower($line);
             foreach (self::CUTOFF_MARKERS as $marker) {
-                if (str_contains($lower, $marker)) {
+                if ($this->announces($lower, $marker)) {
                     return $index;
                 }
             }
@@ -102,7 +107,7 @@ final class GenericReader extends AbstractReceiptReader
             $subtotal = preg_match('/sous[\s-]?total|s\s?\/\s?total|zwischensumme/u', $lower) === 1;
             foreach (self::TOTAL_KEYWORDS as $keyword => $score) {
                 $score = $subtotal ? 10 : $score;
-                if (str_contains($lower, $keyword) && $score > $bestScore && preg_match('/(\d+[.,]\d{2})\s*(?:€|eur)?\s*$/i', $line, $m)) {
+                if ($score > $bestScore && $this->announces($lower, $keyword) && preg_match('/(\d+[.,]\d{2})\s*(?:€|eur)?\s*$/i', $line, $m)) {
                     $best = $this->money($m[1]);
                     $bestScore = $score;
                 }
@@ -110,6 +115,24 @@ final class GenericReader extends AbstractReceiptReader
         }
 
         return $best;
+    }
+
+    /**
+     * Vrai quand le mot de total ou de fin de panier ouvre la ligne, ou n'y est precede que de mots
+     * d'annonce (« MONTANT TOTAL », « RESTE A PAYER », « Zwischensumme »). Un article qui porte le mot
+     * dans son nom (« COLGATE TOTAL 75ML 3,50 ») n'est ni la fin du panier ni le total du ticket.
+     */
+    private function announces(string $lower, string $marker): bool
+    {
+        $at = mb_strpos($lower, $marker);
+        if ($at === false) {
+            return false;
+        }
+        $before = mb_substr($lower, 0, $at);
+        $before = preg_replace('/(?:sous|zwischen|gesamt|end)[\s-]*$/u', '', $before) ?? $before;
+        $before = preg_replace('/(?<!\p{L})(?:montant|somme|votre|soit|net|reste|nombre|nb|articles?|ttc|euros?|eur)(?!\p{L})/u', '', $before) ?? $before;
+
+        return preg_match('/\p{L}{3}/u', $before) !== 1;
     }
 
     /**
@@ -239,11 +262,8 @@ final class GenericReader extends AbstractReceiptReader
         if (preg_match('/^(?<label>.{2,80}?)\s+-\s?(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?\s*(?:\d{1,3})?$/iu', $line, $m) === 1) {
             return ['label' => $this->label($m['label']), 'amount' => $this->money($m['amount'])];
         }
-        $lower = mb_strtolower($line);
-        foreach (self::DISCOUNT_KEYWORDS as $keyword) {
-            if (str_contains($lower, $keyword) && preg_match('/^(?<label>.{2,80}?)\s+(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
-                return ['label' => $this->label($m['label']), 'amount' => $this->money($m['amount'])];
-            }
+        if (preg_match(self::DISCOUNT, $line) === 1 && preg_match('/^(?<label>.{2,80}?)\s+(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
+            return ['label' => $this->label($m['label']), 'amount' => $this->money($m['amount'])];
         }
 
         return null;
@@ -257,14 +277,9 @@ final class GenericReader extends AbstractReceiptReader
 
     private function isExcluded(string $line): bool
     {
-        $lower = mb_strtolower($line);
-        foreach ([...self::EXCLUDE_KEYWORDS, ...self::DISCOUNT_KEYWORDS] as $keyword) {
-            if (str_contains($lower, $keyword)) {
-                return true;
-            }
-        }
-
-        return preg_match('/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/', $line) === 1;
+        return preg_match(self::EXCLUDED, $line) === 1
+            || preg_match(self::DISCOUNT, $line) === 1
+            || preg_match('/^\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4}/', $line) === 1;
     }
 
     /**

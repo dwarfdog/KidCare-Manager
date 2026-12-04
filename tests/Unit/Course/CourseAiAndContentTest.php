@@ -20,7 +20,6 @@ use App\Service\Course\CourseContentParser;
 use App\Service\Course\CourseUnits;
 use App\Service\Course\ImageTextExtractor;
 use App\Service\Course\PdfTextExtractor;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -64,6 +63,34 @@ final class CourseAiAndContentTest extends TestCase
         }
         // La date de commande posee a cote de l'adresse du client est gardee seule.
         self::assertStringContainsString('[date] 27/10/2026', $clean);
+    }
+
+    /** Decision du 04/12/2026: « Client : nom » (avec l'adresse qui suit) et les IBAN sont retires eux aussi. */
+    public function testACustomerNamedAfterTheWordClientAndAnIbanAreRemoved(): void
+    {
+        $clean = (new CourseReceiptRedactor())->clean(implode("\n", [
+            'MAGASIN EXEMPLE',
+            'Client : Jean DUPONT',
+            '12 RUE DES LILAS',
+            '67000 EXEMPLEVILLE',
+            'PAIN DE MIE 1,20',
+            'Client : fidélité 0,50',
+            'Clients servis : 2',
+            'LR06 PILE ALCALINE 3,49',
+            'Virement sur IBAN ci-dessous',
+            'FR76 3000 6000 0112 3456 7890 189',
+            'DE89370400440532013000',
+            'Total 4,19 €',
+        ]));
+
+        foreach (['DUPONT', 'LILAS', 'EXEMPLEVILLE', 'IBAN', 'FR76', 'DE8937'] as $personal) {
+            self::assertStringNotContainsString($personal, $clean);
+        }
+        // Une ligne qui finit par un prix reste une ligne d'article, et un libelle qui a la forme d'un IBAN
+        // sans en avoir les chiffres (« LR06 PILE ALCALINE ») n'est pas pris pour un IBAN.
+        foreach (['MAGASIN EXEMPLE', 'PAIN DE MIE 1,20', 'Client : fidélité 0,50', 'Clients servis : 2', 'LR06 PILE ALCALINE 3,49', 'Total 4,19'] as $kept) {
+            self::assertStringContainsString($kept, $clean);
+        }
     }
 
     public function testClaudeReadingBecomesAParsedReceiptAndTheCallIsCounted(): void
@@ -154,6 +181,17 @@ final class CourseAiAndContentTest extends TestCase
         self::assertSame(['quantity' => 420.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('MAIS DOUX U BOITE 3 X 1/4 420G'));
         self::assertSame(['quantity' => 500.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('FARINE 500G XTRA FINE'));
         self::assertNull(CourseContentParser::parse('LAITUE ICEBERG'));
+        // En grammes et en millilitres, un point suivi de trois chiffres separe les milliers.
+        self::assertSame(['quantity' => 1000.0, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('FARINE T55 1.000 G'));
+        self::assertSame(['quantity' => 1500.0, 'unit' => CourseProduct::UNIT_ML], CourseContentParser::parse('EAU 1.500ML'));
+        self::assertSame(['quantity' => 1.5, 'unit' => CourseProduct::UNIT_KG], CourseContentParser::parse('POMMES 1.500 KG'));
+        self::assertSame(['quantity' => 1.25, 'unit' => CourseProduct::UNIT_L], CourseContentParser::parse('COLA 1.25L'));
+        self::assertSame(['quantity' => 0.5, 'unit' => CourseProduct::UNIT_G], CourseContentParser::parse('SAFRAN 0.500 G'));
+
+        // Une remise plus grande que la ligne ne donne jamais un prix paye negatif.
+        self::assertSame(0.0, \App\Service\Course\CoursePriceObservationWriter::ticketPrice(1, '1.00', '1.00', '1.50')['paid'] ?? null);
+        self::assertSame(0.0, \App\Service\Course\CoursePriceObservationWriter::ticketPrice(1, '1.00', '1.00', '1.50')['paidUnitPrice'] ?? null);
+        self::assertSame(['quantity' => 2.0, 'unitPrice' => 1.5, 'paidUnitPrice' => 1.25, 'discounted' => true, 'total' => 3.0, 'paid' => 2.5], \App\Service\Course\CoursePriceObservationWriter::ticketPrice(2, '1.50', '3.00', '0.50'));
 
         // 1,49 le paquet de 350 g: 4,2571 le kilo.
         self::assertSame(['price' => 4.2571, 'unit' => CourseProduct::UNIT_KG], CourseUnits::reference(1.49, CourseProduct::UNIT_PIECE, ['quantity' => 350.0, 'unit' => CourseProduct::UNIT_G]));
@@ -174,7 +212,6 @@ final class CourseAiAndContentTest extends TestCase
         $settingsRepository->method('forUser')->willReturn(new CourseSettings());
         $usageRepository = $this->createMock(CourseAiUsageRepository::class);
         $usageRepository->method('monthSummary')->willReturn(['calls' => 0, 'auto' => 0, 'inputTokens' => 0, 'outputTokens' => 0, 'cost' => 0.0]);
-        $entityManager = $this->createMock(EntityManagerInterface::class);
         // Le budget est simule: la reservation rend la ligne de suivi que la lecture remplit.
         $budget = $this->createMock(CourseAiBudget::class);
         $budget->method('isOpen')->willReturn($budgetOpen);
@@ -187,6 +224,6 @@ final class CourseAiAndContentTest extends TestCase
         $redactor = new CourseReceiptRedactor();
         $image = new ImageTextExtractor('tesseract', 'fra');
 
-        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settingsRepository, $usageRepository, $entityManager, $budget);
+        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settingsRepository, $usageRepository, $budget);
     }
 }

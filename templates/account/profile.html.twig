@@ -17,7 +17,7 @@
                     <h2 class="text-base font-semibold">Profil</h2>
                     <p class="mt-1 text-sm text-slate-500">
                         {% if emailRequired %}
-                            Email {{ app.user.emailVerified ? 'valide' : 'a valider' }}
+                            Email {{ app.user.emailVerified ? 'validé' : 'à valider' }}
                         {% else %}
                             Validation email inactive
                         {% endif %}
@@ -144,7 +144,8 @@
                         'data-controller': 'confirm',
                         'data-action': 'submit->confirm#submit',
                         'data-confirm-title-value': 'Supprimer le compte ?',
-                        'data-confirm-text-value': 'Les donnees privees de ce compte seront supprimees.',
+                        'data-confirm-text-value': 'Les données privées de ce compte seront supprimées.',
+                        'data-pwa-purge': '',
                         'data-confirm-confirm-text-value': 'Supprimer'
                     }
                 }) }}

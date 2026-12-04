@@ -169,6 +169,20 @@ final class CourseAiJournalTest extends WebTestCase
         self::assertStringContainsString('Rien n\'attend votre accord.', $page->filter('#journal-attente')->closest('section')->text());
         self::assertGreaterThanOrEqual(4, $page->filter('.line-through')->count());
         self::assertSame(1, $page->filter('span:contains("refusé le")')->count());
+
+        // Annuler vaut « ne plus proposer » (decision du 04/12/2026): un nouveau rangement ne redonne ni le nom
+        // annule, ni la contenance et la sous-categorie annulees, ni l'unite de comparaison, et ne represente
+        // pas le renommage accepte puis annule.
+        $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => 'journal']);
+        $third = static::getContainer()->get(CourseCatalogueTidier::class)->tidy($user);
+        self::assertSame([0, 0, 0], [$third['awaiting'], $third['named'], $third['units']]);
+        $this->entityManager->clear();
+        self::assertNull($products->find($e->getId())->getGroup());
+        $back = $products->find($b->getId());
+        self::assertSame([null, null], [$back->getPackageQuantity(), $back->getSubcategory()]);
+        self::assertSame(['Coquillettes 500 g', null], [$name($groups->find($small->getId())), $groups->find($small->getId())->getCompareUnit()]);
+        $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => 'journal']);
+        self::assertSame(0, static::getContainer()->get(CourseAiJournal::class)->pendingCount($user));
     }
 
     public function testAJoinMovesEverythingAndComesBackAndOnlyTheOwnerDecides(): void

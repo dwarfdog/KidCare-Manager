@@ -132,9 +132,7 @@ class CourseAiBudget
             );
             $limit = $this->limit($user);
             if ($limit === null) {
-                throw new CourseAiBudgetException($this->settings->forUser($user)->isAiPlanAwaitingPayment()
-                    ? 'Les fonctions de Claude sont fermées : votre palier est en attente de paiement.'
-                    : 'Les fonctions de Claude sont fermées : choisissez un palier dans Courses > Réglages ; il s\'ouvre dès qu\'il est marqué payé.');
+                throw new CourseAiBudgetException($this->closedMessage($user));
             }
             $spent = $this->spent($user);
             if ($spent + $estimate > $limit + 0.00005) {
@@ -192,6 +190,74 @@ class CourseAiBudget
         ], ['id' => $usage->getId()]);
     }
 
+    /**
+     * Regle une demande a laquelle Claude a repondu: ce qu'elle a consomme, son cout reel et son issue
+     * (aboutie, declinee, sans resultat). Un seul endroit pour la recherche des produits, le rangement du
+     * catalogue et les prix du jour, qui recopiaient chacun ces lignes.
+     *
+     * @param array{model: string, stopReason?: ?string, inputTokens: int, outputTokens: int, cachedTokens?: int, cacheWriteTokens?: int, webSearches?: int} $response
+     * @param bool $hasResult faux quand la reponse ne porte pas le resultat attendu
+     *
+     * @return float cout reel de la demande, en dollars
+     */
+    public function settleResponse(CourseAiUsage $usage, array $response, bool $hasResult): float
+    {
+        $model = (string) $response['model'] !== '' ? (string) $response['model'] : $usage->getModel();
+        $cost = CourseAiPricing::cost(['model' => $model] + $response);
+        $usage->setModel($model)
+            ->setInputTokens((int) $response['inputTokens'] + (int) ($response['cachedTokens'] ?? 0) + (int) ($response['cacheWriteTokens'] ?? 0))
+            ->setOutputTokens((int) $response['outputTokens'])
+            ->setWebSearches((int) ($response['webSearches'] ?? 0))
+            ->setEstimatedCost($cost)
+            ->setStatus($hasResult ? CourseAiUsage::STATUS_OK : (($response['stopReason'] ?? null) === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR));
+        $this->settle($usage);
+
+        return $cost;
+    }
+
+    /**
+     * Regle une demande qui a echoue. Une demande a plusieurs tours peut echouer apres des tours deja
+     * rendus (donc factures): ce qu'ils ont consomme est compte; sinon la reservation est rendue en entier.
+     */
+    public function settleFailure(CourseAiUsage $usage, CourseAiException $exception): void
+    {
+        $spent = $exception->spent();
+        $usage->setStatus(CourseAiUsage::STATUS_ERROR)->setEstimatedCost(0);
+        if ($spent !== []) {
+            $spent['model'] = (string) ($spent['model'] ?? '') !== '' ? (string) $spent['model'] : $usage->getModel();
+            $usage->setModel($spent['model'])
+                ->setInputTokens((int) ($spent['inputTokens'] ?? 0) + (int) ($spent['cachedTokens'] ?? 0) + (int) ($spent['cacheWriteTokens'] ?? 0))
+                ->setOutputTokens((int) ($spent['outputTokens'] ?? 0))
+                ->setWebSearches((int) ($spent['webSearches'] ?? 0))
+                ->setEstimatedCost(CourseAiPricing::cost($spent + ['inputTokens' => 0, 'outputTokens' => 0]));
+        }
+        $this->settle($usage);
+    }
+
+    /**
+     * A appeler avant un travail couteux qui precede la demande (masquage de l'image du ticket): il ne
+     * sert a rien de le faire quand rien ne peut partir.
+     *
+     * @throws CourseAiBudgetException
+     */
+    public function assertOpen(User $user): void
+    {
+        $limit = $this->limit($user);
+        if ($limit === null) {
+            throw new CourseAiBudgetException($this->closedMessage($user));
+        }
+        if ($this->spent($user) >= $limit) {
+            throw new CourseAiBudgetException(sprintf('Budget Claude du mois : il ne reste rien sur %s. La demande n\'a pas été lancée.', $this->money($limit)));
+        }
+    }
+
+    private function closedMessage(User $user): string
+    {
+        return $this->settings->forUser($user)->isAiPlanAwaitingPayment()
+            ? 'Les fonctions de Claude sont fermées : votre palier est en attente de paiement.'
+            : 'Les fonctions de Claude sont fermées : choisissez un palier dans Courses > Réglages ; il s\'ouvre dès qu\'il est marqué payé.';
+    }
+
     /** L'utilisateur choisit son palier: il attend alors d'etre paye. A enregistrer par l'appelant. */
     public function choose(User $user, int $plan): bool
     {
@@ -203,16 +269,24 @@ class CourseAiBudget
         return true;
     }
 
-    /** Le palier choisi est paye: il devient le palier actif. Point d'entree du futur module de paiement. */
-    public function markPaid(User $user): bool
+    /**
+     * Le palier choisi est paye: il devient le palier actif. Point d'entree du futur module de paiement.
+     * Un second envoi pour le meme palier ne change rien: la date du paiement reste celle du premier.
+     *
+     * @return 'paid'|'already'|'none' « none »: le compte n'a choisi aucun palier
+     */
+    public function markPaid(User $user): string
     {
         $settings = $this->settings->forUser($user);
         if ($settings->getAiPlanChosen() === null) {
-            return false;
+            return 'none';
+        }
+        if ($settings->getAiPlanPaid() === $settings->getAiPlanChosen()) {
+            return 'already';
         }
         $settings->setAiPlanPaid($settings->getAiPlanChosen());
 
-        return true;
+        return 'paid';
     }
 
     /** Retire le palier paye: les fonctions de Claude se referment pour ce compte. */

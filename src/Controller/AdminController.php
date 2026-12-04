@@ -5,7 +5,6 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Repository\CourseSettingsRepository;
 use App\Repository\UserRepository;
-use App\Security\AdminAccounts;
 use App\Security\SecondStep;
 use App\Service\Course\Ai\CourseAiBudget;
 use App\Service\Course\CourseAuditLogger;
@@ -54,7 +53,11 @@ final class AdminController extends AbstractController
     public function planPaid(int $id, Request $request): Response
     {
         $user = $this->guarded($id, $request);
-        if ($this->budget->markPaid($user)) {
+        $marked = $this->budget->markPaid($user);
+        if ($marked === 'already') {
+            // Second envoi du meme formulaire: rien n'est reecrit, ni la date du paiement ni le journal d'audit.
+            $this->addFlash('info', sprintf('Le palier de %s est déjà marqué payé.', $user->getUsername()));
+        } elseif ($marked === 'paid') {
             $plan = $this->budget->status($user)['chosen'];
             $this->audit->record($this->getUser(), 'admin.plan.paid', 'user', (string) $user->getId(), ['plan' => $plan]);
             $this->entityManager->flush();

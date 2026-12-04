@@ -7,6 +7,7 @@ use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProductAlias;
 use App\Entity\CourseReceipt;
 use App\Entity\CourseStore;
+use App\Entity\CourseStoreAisle;
 use App\Entity\CourseStoreAlias;
 use App\Entity\User;
 use App\Service\BankEncryptionService;
@@ -47,8 +48,8 @@ final class CourseStoreManager
 
     /**
      * Fusionne un magasin dans un autre: le meme magasin cree deux fois sous deux noms (l'en-tete du
-     * ticket lu de deux facons). Ses tickets, ses offres, ses prix publics, ses prix du jour et ses libelles
-     * appris passent a l'autre; son nom devient un en-tete reconnu de l'autre; il est archive. Rien ne change dans la Banque.
+     * ticket lu de deux facons). Ses tickets, ses offres, ses prix publics, ses prix du jour, ses libelles
+     * appris et l'ordre de ses rayons passent a l'autre; son nom devient un en-tete reconnu de l'autre; il est archive. Rien ne change dans la Banque.
      *
      * @return int nombre de tickets repris
      */
@@ -73,6 +74,13 @@ final class CourseStoreManager
             $this->entityManager->createQuery(sprintf('DELETE FROM %s a WHERE a.store = :source AND a.normalizedLabel IN (:known)', CourseProductAlias::class))->setParameter('source', $source)->setParameter('known', $known)->execute();
         }
         $move(CourseProductAlias::class);
+        // L'ordre des rayons appris suit de la meme facon: une famille deja classee dans le magasin garde y
+        // garde son rang, les autres le rejoignent (sans cela l'ordre appris sous l'autre nom etait perdu).
+        $ranked = array_column($this->entityManager->createQuery(sprintf('SELECT IDENTITY(a.category) AS category FROM %s a WHERE a.store = :target', CourseStoreAisle::class))->setParameter('target', $target)->getArrayResult(), 'category');
+        if ($ranked !== []) {
+            $this->entityManager->createQuery(sprintf('DELETE FROM %s a WHERE a.store = :source AND IDENTITY(a.category) IN (:ranked)', CourseStoreAisle::class))->setParameter('source', $source)->setParameter('ranked', $ranked)->execute();
+        }
+        $move(CourseStoreAisle::class);
 
         // Le nom du magasin fusionne devient un en-tete reconnu du magasin garde.
         $label = CourseStoreAlias::normalize($this->name($source));

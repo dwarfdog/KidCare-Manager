@@ -14,13 +14,11 @@ use App\Entity\CourseStoreAlias;
 use App\Entity\User;
 use App\Model\CourseParsedPayment;
 use App\Repository\BankAccountRepository;
-use App\Repository\BankCategoryRepository;
 use App\Repository\BankTransactionRepository;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseReceiptLineRepository;
 use App\Repository\CourseReceiptPaymentRepository;
-use App\Repository\CourseReceiptRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -56,6 +54,9 @@ final class CourseReceiptReviewService
     /** Magasin cree pendant la confirmation en cours. */
     private ?CourseStore $createdStore = null;
 
+    /** @var array<string, CourseProduct>|null produits du catalogue par nom normalise, lus une fois par confirmation */
+    private ?array $catalogByName = null;
+
     /** @var list<string> remarques a montrer apres la confirmation (operation restee dans la Banque...) */
     private array $notices = [];
 
@@ -64,17 +65,17 @@ final class CourseReceiptReviewService
         private readonly CourseCategoryRepository $categoryRepository,
         private readonly CourseProductRepository $productRepository,
         private readonly CourseStoreRepository $storeRepository,
-        private readonly BankCategoryRepository $bankCategoryRepository,
         private readonly BankAccountRepository $accountRepository,
         private readonly BankTransactionRepository $transactionRepository,
         private readonly CourseReceiptPaymentRepository $paymentRepository,
         private readonly CourseProductMatcher $productMatcher,
         private readonly CourseStoreMatcher $storeMatcher,
         private readonly CourseBankBridge $bankBridge,
+        private readonly CourseBankMatcher $bankMatcher,
         private readonly BankEncryptionService $encryption,
         private readonly CourseAuditLogger $auditLogger,
         private readonly EntityManagerInterface $entityManager,
-        private readonly CourseReceiptRepository $receiptRepository,
+        private readonly CourseBankDistribution $distribution,
     ) {
     }
 
@@ -101,6 +102,7 @@ final class CourseReceiptReviewService
         $this->notices = [];
         $this->createdProducts = [];
         $this->createdStore = null;
+        $this->catalogByName = null;
         if ($receipt->isArchived()) {
             throw new \DomainException('Ce ticket est archivé : il n\'est plus modifiable.');
         }
@@ -165,7 +167,8 @@ final class CourseReceiptReviewService
         }
 
         $payments = $this->normalizePayments($user, $receipt, $paymentRows, $totalToPay, $purchaseDate);
-        $totals = $this->categoryTotals($lines, $totalToPay);
+        $totals = $this->distribution->categoryTotals($lines, $totalToPay);
+        $this->distribution->assertSplittable($user, $receipt, $lines, $totals, $payments);
 
         // A partir d'ici, plus aucune saisie n'est refusee: on ecrit.
         foreach ($this->lineRepository->findForReceipt($receipt) as $existing) {
@@ -239,90 +242,6 @@ final class CourseReceiptReviewService
     }
 
     /**
-     * Un produit a change de categorie: ses lignes des tickets confirmes suivent (celles qui portaient
-     * encore l'ancienne categorie; une ligne classee autrement a la main est gardee), et la repartition
-     * des operations de ces tickets est refaite. Sans cela, une depense rangee dans "A classer" y
-     * resterait dans la Banque meme une fois le produit classe.
-     *
-     * @param list<array{product: CourseProduct, from: ?CourseCategory}> $changes produits deja reclasses, avec leur categorie d'avant
-     * @return array{lines: int, receipts: int} lignes reclassees et tickets dont la repartition a ete refaite
-     */
-    public function followProductCategories(User $user, array $changes): array
-    {
-        $from = [];
-        $products = [];
-        foreach ($changes as $change) {
-            if ($change['product']->getId() !== null && $change['product']->getCategory() !== null && $change['product']->getCategory() !== $change['from']) {
-                $from[$change['product']->getId()] = $change['from'];
-                $products[] = $change['product'];
-            }
-        }
-        if ($products === []) {
-            return ['lines' => 0, 'receipts' => 0];
-        }
-
-        $lines = 0;
-        $receipts = [];
-        foreach ($this->lineRepository->findConfirmedForProducts($user, $products) as $line) {
-            $product = $line->getProduct();
-            $receipt = $line->getReceipt();
-            if ($product === null || $receipt === null || $line->getCategory() !== $from[$product->getId()]) {
-                continue;
-            }
-            $line->setCategory($product->getCategory());
-            ++$lines;
-            $receipts[spl_object_id($receipt)] = $receipt;
-        }
-        foreach ($receipts as $receipt) {
-            $this->reapplyCategories($user, $receipt);
-        }
-        if ($lines > 0) {
-            $this->auditLogger->record($user, 'courses.product.recategorize', 'course_product', $products[0]->getPublicId(), ['products' => count($products), 'lines' => $lines, 'receipts' => count($receipts)]);
-        }
-
-        return ['lines' => $lines, 'receipts' => count($receipts)];
-    }
-
-    /**
-     * Refait la repartition par categorie des operations de tous les tickets confirmes. A appeler quand
-     * le rattachement des categories de Courses a celles de la Banque a change
-     * (app:courses:remap-categories): sans cela, les operations deja ecrites gardaient l'ancienne categorie.
-     *
-     * @return int nombre de tickets dont la repartition a ete refaite
-     */
-    public function reapplyAllCategories(User $user): int
-    {
-        $count = 0;
-        $offset = 0;
-        do {
-            $receipts = $this->receiptRepository->findConfirmedForUser($user, 200, $offset);
-            foreach ($receipts as $receipt) {
-                foreach ($receipt->getPayments() as $payment) {
-                    if ($payment->getBankTransaction() !== null && !$payment->getBankTransaction()->isArchived()) {
-                        $this->reapplyCategories($user, $receipt);
-                        ++$count;
-                        break;
-                    }
-                }
-            }
-            $offset += 200;
-        } while (count($receipts) === 200);
-
-        return $count;
-    }
-
-    /** Refait la repartition par categorie des operations d'un ticket confirme, d'apres ses lignes. */
-    private function reapplyCategories(User $user, CourseReceipt $receipt): void
-    {
-        foreach ($receipt->getPayments() as $payment) {
-            $transaction = $payment->getBankTransaction();
-            if ($transaction !== null && !$transaction->isArchived()) {
-                $this->applyCategoriesOf($user, $transaction, $receipt, true);
-            }
-        }
-    }
-
-    /**
      * Corrige, sur un ticket DEJA confirme, quel produit correspond a une ligne, sans rouvrir le ticket.
      * Ne touche ni aux montants ni a la categorie: la Banque n'est pas concernee. Met a jour la memoire
      * magasin + libelle -> produit pour les prochains tickets du meme magasin.
@@ -357,7 +276,7 @@ final class CourseReceiptReviewService
                 continue;
             }
             $rawLabel = trim((string) ($row['rawLabel'] ?? ''));
-            $lineTotal = round($this->toFloat((string) ($row['lineTotal'] ?? '0')), 2);
+            $lineTotal = round(CourseNumbers::parse((string) ($row['lineTotal'] ?? '0')), 2);
             if ($rawLabel === '' && abs($lineTotal) < 0.005) {
                 continue;
             }
@@ -381,7 +300,7 @@ final class CourseReceiptReviewService
             if ($category === null) {
                 throw new \InvalidArgumentException(sprintf('La ligne « %s » doit avoir une catégorie.', $rawLabel));
             }
-            $quantityRaw = $this->toFloat((string) ($row['quantity'] ?? '1'));
+            $quantityRaw = CourseNumbers::parse((string) ($row['quantity'] ?? '1'));
             if ($quantityRaw < 0) {
                 throw new \InvalidArgumentException(sprintf('La ligne « %s » doit avoir une quantité positive.', $rawLabel));
             }
@@ -398,7 +317,7 @@ final class CourseReceiptReviewService
             if ($lineTotal <= 0) {
                 throw new \InvalidArgumentException(sprintf('La ligne « %s » doit avoir un montant strictement positif. Pour une remise, utilisez le champ Remise de la ligne ou une ligne d\'ajustement.', $rawLabel));
             }
-            $discount = round($this->toFloat((string) ($row['discount'] ?? '0')), 2);
+            $discount = round(CourseNumbers::parse((string) ($row['discount'] ?? '0')), 2);
             if ($discount < 0 || $discount > $lineTotal + 0.005) {
                 throw new \InvalidArgumentException(sprintf('La remise de la ligne « %s » doit être comprise entre 0 et le montant de la ligne.', $rawLabel));
             }
@@ -418,10 +337,10 @@ final class CourseReceiptReviewService
                 $quantity,
                 in_array($unit, CourseProduct::UNITS, true) ? $unit : CourseProduct::UNIT_PIECE,
                 // Sans prix unitaire saisi, il se deduit du montant avant remise et de la quantite.
-                $unitPriceRaw !== '' ? $this->toFloat($unitPriceRaw) : round($lineTotal / $quantity, 4),
+                $unitPriceRaw !== '' ? CourseNumbers::parse($unitPriceRaw) : round($lineTotal / $quantity, 4),
                 $lineTotal,
                 $discount,
-                strlen($barcode) >= 8 ? $barcode : null,
+                strlen($barcode) >= 8 && strlen($barcode) <= 14 ? $barcode : null,
             );
         }
 
@@ -468,7 +387,7 @@ final class CourseReceiptReviewService
             if (!is_array($row)) {
                 continue;
             }
-            $amount = round($this->toFloat((string) ($row['amount'] ?? '0')), 2);
+            $amount = round(CourseNumbers::parse((string) ($row['amount'] ?? '0')), 2);
             $accountValue = trim((string) ($row['account'] ?? ''));
             if (abs($amount) < 0.005 && $accountValue === '') {
                 continue;
@@ -510,18 +429,18 @@ final class CourseReceiptReviewService
             $used[$operation->getPublicId()] = true;
             $isCurrent = isset($current[$operation->getPublicId()]);
             $createdByReceipt = $isCurrent && !$current[$operation->getPublicId()]->isAttachedExisting();
-            $editable = $createdByReceipt && !$this->bankBridge->isFrozen($operation) && !$operation->isArchived();
+            $editable = $createdByReceipt && !$this->bankMatcher->isFrozen($operation) && !$operation->isArchived();
             if (!$editable) {
                 // Operation deja dans la Banque (rattachee, verifiee, ou reconnue dans un releve): elle
                 // garde son compte et son montant, le paiement doit donc s'y accorder.
-                if (!$this->bankBridge->canCarry($operation)) {
+                if (!$this->bankMatcher->canCarry($operation)) {
                     throw new \InvalidArgumentException(sprintf('Paiement « %s » : l\'opération choisie ne peut pas porter ce ticket (archivée, virement ou recette).', $label));
                 }
                 // L'operation apporte son compte: celui choisi dans le formulaire s'efface devant lui.
                 $account = $operation->getAccount() ?? $account;
                 // Une operation peut porter plusieurs tickets (deux commandes reglees en une fois): le
                 // paiement doit tenir dans ce qu'il lui reste a porter.
-                $remaining = $this->bankBridge->remaining($user, $operation, $receipt);
+                $remaining = $this->bankMatcher->remaining($user, $operation, $receipt);
                 if ($remaining < 0.005) {
                     throw new \InvalidArgumentException(sprintf('Paiement « %s » : l\'opération choisie (%s €) est déjà portée en entier par un autre ticket. Si c\'est le même achat, ce ticket est un doublon : archivez-le.', $label, $this->euros($operation->getAbsoluteAmount())));
                 }
@@ -530,7 +449,7 @@ final class CourseReceiptReviewService
                 $partial = $amount < $remaining - 0.005;
                 $sharedWithOthers = false;
                 if ($partial) {
-                    foreach ($this->bankBridge->sharedCandidates($user, $amount, $purchaseDate, $receipt, $this->bankBridge->sharingPartners($user, $receipt, $purchaseDate)) as $option) {
+                    foreach ($this->bankMatcher->sharedCandidates($user, $amount, $purchaseDate, $receipt, $this->bankMatcher->sharingPartners($user, $receipt, $purchaseDate)) as $option) {
                         $sharedWithOthers = $sharedWithOthers || $option['transaction'] === $operation;
                     }
                 }
@@ -559,63 +478,6 @@ final class CourseReceiptReviewService
     }
 
     /**
-     * Montant paye par categorie de la Banque pour tout le ticket. Les lignes d'ajustement sans
-     * categorie sont reparties au prorata; la somme rendue est exactement le total a payer.
-     *
-     * @param list<array{kind:string, category:?CourseCategory, paid:float}> $lines
-     * @return list<array{category: BankCategory, cents: int}>
-     */
-    private function categoryTotals(array $lines, float $totalToPay): array
-    {
-        $byParent = [];
-        foreach ($lines as $line) {
-            $parent = $line['category']?->getParentCategory();
-            if ($parent === null) {
-                continue;
-            }
-            $key = $parent->getPublicId();
-            $byParent[$key] ??= ['category' => $parent, 'cents' => 0];
-            $byParent[$key]['cents'] += (int) round($line['paid'] * 100);
-        }
-        // Une categorie dont le solde est nul ou negatif (consigne rendue) ne porte rien.
-        $byParent = array_filter($byParent, static fn (array $entry): bool => $entry['cents'] > 0);
-        if ($byParent === []) {
-            return [];
-        }
-
-        return $this->allocate(array_values($byParent), (int) round($totalToPay * 100));
-    }
-
-    /**
-     * Repartit un montant (en centimes) entre des categories au prorata de leur poids, sans perdre
-     * un centime: les centimes restants vont aux plus gros restes.
-     *
-     * @param list<array{category: BankCategory, cents: int}> $weights
-     * @return list<array{category: BankCategory, cents: int}>
-     */
-    private function allocate(array $weights, int $cents): array
-    {
-        $total = array_sum(array_map(static fn (array $weight): int => $weight['cents'], $weights));
-        if ($total <= 0 || $cents <= 0) {
-            return [];
-        }
-        $shares = [];
-        $given = 0;
-        foreach ($weights as $index => $weight) {
-            $exact = $cents * $weight['cents'] / $total;
-            $shares[$index] = ['category' => $weight['category'], 'cents' => (int) floor($exact), 'rest' => $exact - floor($exact)];
-            $given += $shares[$index]['cents'];
-        }
-        $order = array_keys($shares);
-        usort($order, static fn (int $a, int $b): int => $shares[$b]['rest'] <=> $shares[$a]['rest']);
-        for ($i = 0; $given < $cents; ++$i, ++$given) {
-            ++$shares[$order[$i % count($order)]]['cents'];
-        }
-
-        return array_map(static fn (array $share): array => ['category' => $share['category'], 'cents' => $share['cents']], array_values($shares));
-    }
-
-    /**
      * Ecrit les paiements du ticket et leurs operations, et libere les operations des anciens paiements
      * qui ne sont plus utilisees.
      *
@@ -628,7 +490,7 @@ final class CourseReceiptReviewService
         foreach ($receipt->getPayments()->toArray() as $payment) {
             $transaction = $payment->getBankTransaction();
             if ($transaction !== null) {
-                $previous[$transaction->getPublicId()] = ['attached' => $payment->isAttachedExisting(), 'state' => $payment->getPreviousState(), 'payment' => $payment];
+                $previous[$transaction->getPublicId()] = ['attached' => $payment->isAttachedExisting(), 'state' => $payment->getPreviousState()];
             }
         }
         $kept = [];
@@ -667,7 +529,7 @@ final class CourseReceiptReviewService
                 // Operation que le ticket portait deja: elle garde son origine (creee ou rattachee).
                 $payment->setAttachedExisting($previous[$transaction->getPublicId()]['attached']);
                 $payment->setPreviousState($previous[$transaction->getPublicId()]['state']);
-                if (!$payment->isAttachedExisting() && !$this->bankBridge->isFrozen($transaction)) {
+                if (!$payment->isAttachedExisting() && !$this->bankMatcher->isFrozen($transaction)) {
                     $this->bankBridge->updateCreated($transaction, $data['account'], $data['amount'], $date, $store);
                 }
             } else {
@@ -685,76 +547,9 @@ final class CourseReceiptReviewService
             $transaction = $payment->getBankTransaction();
             if ($transaction !== null && !isset($done[spl_object_id($transaction)])) {
                 $done[spl_object_id($transaction)] = true;
-                $this->applyCategoriesOf($user, $transaction, $receipt, true);
+                $this->distribution->applyCategoriesOf($user, $transaction, $receipt, true);
             }
         }
-    }
-
-    /**
-     * Ecrit sur une operation la repartition par categorie de tous les tickets qui la portent: chaque
-     * paiement y apporte les categories de son ticket, au prorata; ce qu'aucun ticket ne porte encore
-     * (operation partagee dont un ticket n'est pas confirme) garde la categorie que l'operation avait.
-     *
-     * @param bool $withReceipt faux quand ce ticket quitte l'operation: seuls les autres comptent
-     * @return int nombre de paiements pris en compte
-     */
-    private function applyCategoriesOf(User $user, BankTransaction $transaction, CourseReceipt $receipt, bool $withReceipt): int
-    {
-        $payments = $this->paymentRepository->findForTransaction($user, $transaction, $receipt);
-        if ($withReceipt) {
-            foreach ($receipt->getPayments() as $payment) {
-                if ($payment->getBankTransaction() === $transaction) {
-                    $payments[] = $payment;
-                }
-            }
-        }
-        if ($payments === []) {
-            return 0;
-        }
-
-        $operationCents = (int) round($transaction->getAbsoluteAmount() * 100);
-        $fallback = $this->bankCategoryRepository->findOneByName($user, 'Alimentation');
-        $byCategory = [];
-        $add = static function (?BankCategory $category, int $cents) use (&$byCategory): void {
-            if ($category === null || $cents <= 0) {
-                return;
-            }
-            $byCategory[$category->getPublicId()] ??= ['category' => $category, 'cents' => 0];
-            $byCategory[$category->getPublicId()]['cents'] += $cents;
-        };
-        $covered = 0;
-        $state = null;
-        foreach ($payments as $payment) {
-            $owner = $payment->getReceipt();
-            if ($owner === null) {
-                continue;
-            }
-            $state ??= $payment->isAttachedExisting() ? $payment->getPreviousState() : null;
-            // Un ticket seul sur son operation la couvre en entier, comme avant; sinon chacun sa part.
-            $cents = count($payments) === 1 && $payment->getAmount() >= $transaction->getAbsoluteAmount() - 0.005
-                ? $operationCents
-                : min((int) round($payment->getAmount() * 100), $operationCents - $covered);
-            $lines = [];
-            foreach ($owner->getLines() as $line) {
-                $lines[] = ['kind' => $line->getKind(), 'category' => $line->getCategory(), 'paid' => $line->getPaidAmount()];
-            }
-            $shares = $this->allocate($this->categoryTotals($lines, $owner->getTotalAmount()), $cents);
-            if ($shares === []) {
-                $add($fallback, $cents);
-            }
-            foreach ($shares as $share) {
-                $add($share['category'], $share['cents']);
-            }
-            $covered += $cents;
-        }
-        // Le reste, que personne ne porte encore, garde la categorie d'avant le premier rattachement.
-        if ($covered < $operationCents) {
-            $before = is_string($state['category'] ?? null) ? $this->bankCategoryRepository->findOneForUserByPublicId($user, $state['category']) : null;
-            $add($before ?? $transaction->getCategory() ?? $fallback, $operationCents - $covered);
-        }
-        $this->bankBridge->applyCategories($user, $transaction, array_map(static fn (array $entry): array => ['category' => $entry['category'], 'amount' => $entry['cents'] / 100], array_values($byCategory)));
-
-        return count($payments);
     }
 
     /**
@@ -767,7 +562,7 @@ final class CourseReceiptReviewService
         $others = $payment->isAttachedExisting() ? count($this->paymentRepository->findForTransaction($user, $transaction, $receipt)) : 0;
         $outcome = $this->bankBridge->release($user, $payment, $archiveCreated);
         if ($others > 0 && $outcome === CourseBankBridge::RELEASE_DETACHED) {
-            $this->applyCategoriesOf($user, $transaction, $receipt, false);
+            $this->distribution->applyCategoriesOf($user, $transaction, $receipt, false);
             $this->notices[] = sprintf('L\'opération du %s (%s €) est détachée de ce ticket ; elle reste portée par %d autre(s) ticket(s), et sa répartition a été refaite.', $transaction->getDate()->format('d/m/Y'), $this->euros($transaction->getAbsoluteAmount()), $others);
 
             return;
@@ -819,10 +614,15 @@ final class CourseReceiptReviewService
         if (isset($this->createdProducts[$key])) {
             return $this->createdProducts[$key];
         }
-        foreach ($this->productMatcher->buildCatalog($user) as $entry) {
-            if ($entry['normalizedName'] === $key) {
-                return $entry['product'];
+        // Le catalogue est lu et dechiffre une fois par confirmation, pas une fois par ligne.
+        if ($this->catalogByName === null) {
+            $this->catalogByName = [];
+            foreach ($this->productMatcher->buildCatalog($user) as $entry) {
+                $this->catalogByName[$entry['normalizedName']] ??= $entry['product'];
             }
+        }
+        if (isset($this->catalogByName[$key])) {
+            return $this->catalogByName[$key];
         }
 
         $product = (new CourseProduct())
@@ -875,13 +675,4 @@ final class CourseReceiptReviewService
         return number_format($amount, 2, ',', ' ');
     }
 
-    private function toFloat(string $value): float
-    {
-        $value = trim(str_replace(["\xc2\xa0", ' '], '', $value));
-        if (str_contains($value, ',') && str_contains($value, '.')) {
-            $value = str_replace('.', '', $value);
-        }
-
-        return (float) str_replace(',', '.', $value);
-    }
 }

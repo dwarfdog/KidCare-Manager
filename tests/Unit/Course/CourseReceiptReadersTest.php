@@ -6,6 +6,7 @@ use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedLine;
 use App\Model\CourseParsedPayment;
+use App\Service\Course\CourseChains;
 use App\Service\Course\CourseReceiptParser;
 use App\Service\Course\Reader\ConfigurableReader;
 use PHPUnit\Framework\TestCase;
@@ -309,6 +310,52 @@ final class CourseReceiptReadersTest extends TestCase
         // Une ligne de la zone des articles restee sans emploi est signalee.
         $above->read(['Lidl Plus', 'lidl.fr', 'Ticket de vente', 'Sauté de poulet', '1x 5,65 5,65', 'Ligne perdue', 'A payer 5,65']);
         self::assertSame([6], $above->unreadLines());
+    }
+
+    /**
+     * Paiement en especes: tous les lecteurs retirent la monnaie rendue de la somme remise, sinon le
+     * paiement lu (20,00) ne vaut plus le total du ticket.
+     */
+    public function testEveryReaderTakesTheChangeOffACashPayment(): void
+    {
+        $norma = $this->parser->parse("99000 EXEMPLEVILLE\nwww.norma.fr\nOignons rouge 1kg 1,89 1\nBanane le kg 1,29 1\nS/Total EURO 3,18\nEspèces EURO 20,00\nRendu EURO 16,82");
+        self::assertSame(['norma', 3.18, [[CourseParsedPayment::KIND_CASH, 3.18]]], [$norma->format, $norma->total, $this->payments($norma->payments)]);
+
+        $action = $this->parser->parse("TICKET-VENTE\n40/4 Exempleville\n23-11-2026 12:17:51 40/0000-00000000\nARTICLES\n3220201 6,95 1 1 6,95\nanimal en peluche\nTOTAL TTC 6,95\nMODE DE PAIEMENT\nEspèces 10.00\nRendu 3.05\nAction France SAS");
+        self::assertSame(['action', [[CourseParsedPayment::KIND_CASH, 6.95]]], [$action->format, $this->payments($action->payments)]);
+
+        $gifi = $this->parser->parse("SAS GIFI MAG\n1 RUE DE L'EXEMPLE\n99000 EXEMPLEVILLE\nSABLIER VER,PP 6.99E\n0000000649007 / 3617170662104\n=TOTAL( 1 6.99E\nESPECES 10.00E\nRENDU 3.01E\n001 / 000015 / 26/11/2026 / 09:45:38");
+        self::assertSame(['gifi', [[CourseParsedPayment::KIND_CASH, 6.99]]], [$gifi->format, $this->payments($gifi->payments)]);
+
+        // dm: « Rückgeld » etait lu comme un second paiement.
+        $dm = $this->parser->parse("dm-drogerie markt\nBeispielweg 1\n99999 Beispielstadt\n25.09.2026 16:26 0000/1 000000/5 1265\nLabello Kirsche 2,95 1\nSUMME EUR 2,95\nBAR EUR -20,00\nRückgeld EUR 17,05\nMwSt-Satz Brutto Netto MwSt");
+        self::assertSame(['dm', [[CourseParsedPayment::KIND_CASH, 2.95]]], [$dm->format, $this->payments($dm->payments)]);
+
+        $kik = $this->parser->parse("KiK Filiale 0000\n99999 Beispielstadt\nF 0000 Kasse 1\n1226947. 516. 10090. 00599\nKinder-Hose\n1x 5.99 5.99\nSumme : 5.99\nBar 10.00\nRückgeld 4.01\nDatum 25.08. 26 16:25 Uhr");
+        self::assertSame(['kik', [[CourseParsedPayment::KIND_CASH, 5.99]]], [$kik->format, $this->payments($kik->payments)]);
+    }
+
+    public function testAUserFormatTakesTheTotalNotTheSubtotalAndKeepsTheDiscountsPrintedBetweenThem(): void
+    {
+        $format = new ConfigurableReader('F4', 'Marché Exemple', 'MARCHE EXEMPLE', 'FR', ['label' => 'same', 'after' => ['total']]);
+        $receipt = $this->parser->parse("MARCHE EXEMPLE\nLAIT 1,20\nPAIN 2,00\nSOUS-TOTAL 3,20\nREMISE FIDELITE -0,20\nTOTAL 3,00\nCB 3,00", [$format]);
+
+        self::assertSame(['custom:F4', 3.0, true], [$receipt->format, $receipt->total, $receipt->balanced()]);
+        self::assertSame([['LAIT', 1.2], ['PAIN', 2.0], ['REMISE FIDELITE', -0.2]], array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->lineTotal], $receipt->lines));
+        self::assertSame(CourseReceiptLine::KIND_ADJUSTMENT, $receipt->lines[2]->kind);
+        self::assertSame([[CourseParsedPayment::KIND_CARD, 3.0]], $this->payments($receipt->payments));
+    }
+
+    public function testStoreAndChainNamesKeepTheirWords(): void
+    {
+        $drive = $this->parser->parse("Auchan Drive Saint Avold\n12:24:40 12/10/2026\nSite : 000\nCaisse : 1 Ticket : 8240\nOEUFS X6 1 1,08 1,08\nTOTAL 1 PRODUIT 1,08 €");
+        self::assertSame(['auchan_drive_ticket', 'Auchan Drive Saint Avold'], [$drive->format, $drive->storeNameGuess]);
+        // Un titre aux lettres espacees par la lecture optique est toujours recolle.
+        $spaced = $this->parser->parse("Auchan Drive E X E M P L E\n12:24:40 12/10/2026\nSite : 000\nCaisse : 1 Ticket : 8240\nOEUFS X6 1 1,08 1,08\nTOTAL 1 PRODUIT 1,08 €");
+        self::assertSame('Auchan Drive Exemple', $spaced->storeNameGuess);
+
+        self::assertSame(['Auchan', 'Auchan', 'Leclerc', 'Chronodrive'], [CourseChains::canonical('AuchanDrive'), CourseChains::canonical('AUCHAN Drive') === 'AUCHAN' ? 'Auchan' : '', CourseChains::canonical('Leclerc Drive'), CourseChains::canonical('Chronodrive')]);
+        self::assertSame('chronodrive', CourseChains::key('Chronodrive'));
     }
 
     /**

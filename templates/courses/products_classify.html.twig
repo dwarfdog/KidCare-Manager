@@ -26,7 +26,7 @@
                         <select id="classify-{{ product.publicId }}" name="category[{{ product.publicId }}]" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm sm:col-span-4">
                             <option value="">Laisser dans « Autres »</option>
                             {% for category in categories %}
-                                {% if category.name|lower != 'autres' %}<option value="{{ category.publicId }}">{{ category.name }}</option>{% endif %}
+                                {% if not category.catchAll %}<option value="{{ category.publicId }}">{{ category.name }}</option>{% endif %}
                             {% endfor %}
                         </select>
                     </div>

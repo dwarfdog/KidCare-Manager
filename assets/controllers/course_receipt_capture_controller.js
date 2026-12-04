@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import Cropper from 'cropperjs';
+import { holdFocus } from '../lib/dialog';
 import { SENT_MAX_SIDE, WORK_MAX_SIDE, canvasToJpeg, decodeImage, drawScaled, isImageFile, jpegName, putFile, sizeLabel } from '../lib/image';
 
 // Envoi d'un ticket en photo (templates/courses/upload.html.twig), proposition E:
@@ -110,7 +111,7 @@ export default class extends Controller {
                 + ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((side) => '<cropper-handle action="' + side + '-resize"></cropper-handle>').join('')
                 + '</cropper-selection></cropper-canvas>',
         });
-        this.validateTarget.focus();
+        if (!this.release) this.release = holdFocus(this.dialogTarget, this.validateTarget);
     }
 
     quarter(event) {
@@ -190,6 +191,8 @@ export default class extends Controller {
             this.dialogTarget.classList.remove('flex');
         }
         document.documentElement.classList.remove('overflow-hidden');
+        if (this.release) this.release();
+        this.release = null;
     }
 
     escape(event) {

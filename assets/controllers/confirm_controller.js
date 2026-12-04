@@ -1,4 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
+import { ask } from '../lib/confirm';
 
 export default class extends Controller {
     static values = {
@@ -17,18 +18,7 @@ export default class extends Controller {
         }
 
         event.preventDefault();
-        const { default: Swal } = await import('sweetalert2');
-        const result = await Swal.fire({
-            title: this.titleValue || 'Confirmer',
-            text: this.textValue || '',
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: this.confirmTextValue || 'Confirmer',
-            cancelButtonText: 'Annuler',
-            confirmButtonColor: '#dc2626',
-        });
-
-        if (result.isConfirmed) {
+        if (await ask(this.titleValue || 'Confirmer', this.textValue || '', this.confirmTextValue || 'Confirmer')) {
             this.confirmed = true;
             this.element.requestSubmit();
         }

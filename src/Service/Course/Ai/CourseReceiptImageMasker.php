@@ -100,6 +100,12 @@ final class CourseReceiptImageMasker
 
         try {
             $boxes = $this->imageExtractor->lineBoxes($imagePath);
+            if ($boxes === []) {
+                // La lecture optique n'a reconnu aucune ligne (photo sombre, floue, penchee): rien ne dit ou
+                // sont le nom, l'adresse ou le bloc de la carte. Une image dont le masquage n'a pas pu etre
+                // fait ne part pas: meme regle que lorsque Tesseract est absent.
+                return [];
+            }
             $flags = $this->redactor->personalFlags(array_column($boxes, 'text'));
             $white = imagecolorallocate($image, 255, 255, 255);
             foreach ($boxes as $index => $box) {

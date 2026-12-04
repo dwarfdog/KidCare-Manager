@@ -3,6 +3,7 @@ import collapse from '@alpinejs/collapse'
 // Composants Alpine nommes (enregistres avant Alpine.start(), les imports etant evalues d'abord).
 import './alpine/kidcare_templates.js';
 import './alpine/course_shop.js';
+import './alpine/course_compare.js';
 
 Alpine.plugin(collapse);
 window.Alpine = Alpine;

@@ -26,10 +26,32 @@ class CourseCategoryRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
+    /**
+     * Les familles en service rattachees a chaque categorie de la Banque: la Banque les nomme avant
+     * d'archiver une categorie (un ticket de ces familles ne pourrait plus etre confirme).
+     *
+     * @return array<int, list<string>> noms des familles, par identifiant de categorie de la Banque
+     */
+    public function namesByBankCategory(User $user): array
+    {
+        $names = [];
+        foreach ($this->findActiveForUser($user) as $category) {
+            $bank = $category->getParentCategory();
+            if ($bank !== null && $bank->getId() !== null) {
+                $names[(int) $bank->getId()][] = $category->getName();
+            }
+        }
+
+        return $names;
+    }
+
     /** @return CourseCategory[] */
     public function findActiveForUser(User $user): array
     {
+        // La categorie de la Banque vient avec la famille: l'ecran des familles l'affiche pour chacune.
         $categories = $this->createQueryBuilder('c')
+            ->addSelect('b')
+            ->leftJoin('c.parentCategory', 'b')
             ->andWhere('c.user = :user')
             ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)

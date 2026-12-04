@@ -15,6 +15,7 @@
     </div>
 
     <form method="get" data-action="submit->busy#show" class="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-5 text-sm sm:grid-cols-6">
+        <input type="hidden" name="_token" value="{{ csrf_token('courses_nearby') }}">
         <div class="sm:col-span-3">
             <label class="text-xs text-slate-500" for="nearby-place">Commune (France, Allemagne, pays voisins)</label>
             <input id="nearby-place" name="place" value="{{ query }}" required minlength="2" placeholder="Par exemple : Haguenau, ou Kehl" class="{{ input_class }}">
@@ -42,7 +43,7 @@
             <div class="mt-2 flex flex-wrap gap-2">
                 {% for place in savedPlaces %}
                     <span class="inline-flex items-center overflow-hidden rounded-full border border-slate-300 text-xs font-medium">
-                        <a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds}) }}" data-action="click->busy#show" class="px-3 py-1 hover:bg-slate-50">{{ place.label }}</a>
+                        <a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds, _token: csrf_token('courses_nearby')}) }}" data-action="click->busy#show" class="px-3 py-1 hover:bg-slate-50">{{ place.label }}</a>
                         <form method="post" action="{{ path('app_courses_stores_nearby_forget') }}">
                             <input type="hidden" name="_token" value="{{ csrf_token('courses_nearby') }}">
                             <input type="hidden" name="lat" value="{{ place.lat }}"><input type="hidden" name="lon" value="{{ place.lon }}">
@@ -59,7 +60,7 @@
             <p class="font-medium">Plusieurs lieux portent ce nom. Lequel ?</p>
             <ul class="mt-2 space-y-1">
                 {% for place in places %}
-                    <li><a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds}) }}" data-action="click->busy#show" class="underline">{{ place.label }}</a></li>
+                    <li><a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds, _token: csrf_token('courses_nearby')}) }}" data-action="click->busy#show" class="underline">{{ place.label }}</a></li>
                 {% endfor %}
             </ul>
         </div>

@@ -3,8 +3,6 @@
 namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
-use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -63,6 +61,8 @@ final class ActionReader extends AbstractReceiptReader
                 $payments[] = $this->payment($m['label'], $this->money($m['amount']));
             }
         }
+
+        $payments = $this->withChange($payments, $this->changeIn($lines, $end + 1, $end + 8));
 
         $place = '';
         foreach (array_slice($lines, 0, 5) as $line) {

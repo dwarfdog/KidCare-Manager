@@ -128,7 +128,7 @@ final class CourseCatalogueTidier
                         $known[] = $entry['name'];
                     }
                 }
-                $entries = array_values(array_filter($entries, static fn (array $entry): bool => !$entry['named'] || $entry['sub'] === null || !$entry['unitChosen']));
+                $entries = array_values(array_filter($entries, fn (array $entry): bool => $this->pending($user, $entry)));
             }
             if ($contentsOnly) {
                 $entries = array_values(array_filter($entries, static fn (array $entry): bool => $entry['missing'] > 0));
@@ -200,28 +200,22 @@ final class CourseCatalogueTidier
                 $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_groups', 'Record the tidied catalogue: one entry per group of the request, each with one entry per article. Call it exactly once; nothing is saved otherwise.', self::schema(array_keys($subs)), 0, self::MAX_TOKENS, 0, $estimate);
             } catch (CourseAiException $exception) {
                 $this->errors[] = $family['name'] . ' : ' . $exception->getMessage();
-                $this->budget->settle($usage);
+                $this->budget->settleFailure($usage, $exception);
+                $summary['cost'] = round($summary['cost'] + $usage->getEstimatedCost(), 4);
                 $this->entityManager->flush();
                 continue;
             }
-            $cost = CourseAiPricing::cost($response);
-            $usage->setModel($response['model'] !== '' ? $response['model'] : $model)
-                ->setInputTokens($response['inputTokens'] + $response['cachedTokens'] + $response['cacheWriteTokens'])
-                ->setOutputTokens($response['outputTokens'])
-                ->setEstimatedCost($cost);
+            $rows = is_array($response['result']['groups'] ?? null) ? $response['result']['groups'] : null;
+            // Consommation, cout reel et issue de la demande: regles en un seul endroit (CourseAiBudget).
+            $cost = $this->budget->settleResponse($usage, $response, $rows !== null);
             $summary['inputTokens'] += $response['inputTokens'] + $response['cachedTokens'] + $response['cacheWriteTokens'];
             $summary['outputTokens'] += $response['outputTokens'];
             $summary['cost'] = round($summary['cost'] + $cost, 4);
-            $rows = is_array($response['result']['groups'] ?? null) ? $response['result']['groups'] : null;
             if ($rows === null) {
-                $usage->setStatus($response['stopReason'] === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR);
                 $this->errors[] = $family['name'] . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la demande.' : ($response['stopReason'] === 'max_tokens' ? 'la réponse de Claude a été coupée (famille trop grande).' : ($response['stopReason'] === 'budget' ? 'demande arrêtée, elle allait dépasser la somme réservée sur votre budget.' : 'Claude n\'a pas rendu de résultat.')));
-                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
-            $usage->setStatus(CourseAiUsage::STATUS_OK);
-            $this->budget->settle($usage);
             ++$summary['families'];
             $say(sprintf('== %s (%d noms usuels, %d articles)', $family['name'], count($entries), $articleCount));
 
@@ -241,7 +235,7 @@ final class CourseCatalogueTidier
                 ++$summary['groups'];
                 $sub = $contentsOnly ? null : ($subs[(string) ($row['subcategory'] ?? '')] ?? null);
                 foreach ($entry['articles'] as $article) {
-                    if ($sub !== null && $article['product']->getSubcategory() !== $sub && $article['product']->getCategory() === $family['category']) {
+                    if ($sub !== null && $article['product']->getSubcategory() !== $sub && $article['product']->getCategory() === $family['category'] && $this->journal->mayFill($user, $article['product'], 'subcategory')) {
                         $article['product']->setSubcategory($sub);
                         ++$summary['filed'];
                     }
@@ -258,14 +252,17 @@ final class CourseCatalogueTidier
                     // L'unite de comparaison qui vaut: celle deja posee en mode "contenances", celle que Claude rend sinon.
                     $compareUnit = $contentsOnly ? $entry['unit'] : (string) ($row['compare_unit'] ?? '');
                     $lot = $product->getContentUnit() === CourseProduct::UNIT_PIECE && $product->getPackageQuantity() !== null;
+                    // Ce que l'utilisateur a annule sur cette fiche n'est ni repose ni propose a nouveau.
+                    $mayContent = $this->journal->mayFill($user, $product, 'quantity');
+                    $mayCount = $this->journal->mayFill($user, $product, 'unitCount');
                     if (($articleRow['confidence'] ?? '') === 'medium') {
                         // Une estimation: gardee comme proposition, a confirmer par l'utilisateur.
                         $proposed = false;
-                        if ($product->getPackageQuantity() === null && $quantity > 0 && in_array($compareUnit, [CourseProductGroup::COMPARE_KG, CourseProductGroup::COMPARE_L], true)) {
+                        if ($mayContent && $product->getPackageQuantity() === null && $quantity > 0 && in_array($compareUnit, [CourseProductGroup::COMPARE_KG, CourseProductGroup::COMPARE_L], true)) {
                             $product->proposeContent($quantity, $unit);
                             $proposed = $product->getProposedContent() !== null;
                         }
-                        if ($product->getUnitCount() === null && !$lot && $count > 0 && $compareUnit === CourseProductGroup::COMPARE_UNIT) {
+                        if ($mayCount && $product->getUnitCount() === null && !$lot && $count > 0 && $compareUnit === CourseProductGroup::COMPARE_UNIT) {
                             $product->proposeCount($count);
                             $proposed = true;
                         }
@@ -276,12 +273,12 @@ final class CourseCatalogueTidier
                         continue;
                     }
                     $filled = [];
-                    if ($product->getPackageQuantity() === null && $quantity > 0 && in_array($unit, [CourseProduct::UNIT_G, CourseProduct::UNIT_KG, CourseProduct::UNIT_ML, CourseProduct::UNIT_L], true)) {
+                    if ($mayContent && $product->getPackageQuantity() === null && $quantity > 0 && in_array($unit, [CourseProduct::UNIT_G, CourseProduct::UNIT_KG, CourseProduct::UNIT_ML, CourseProduct::UNIT_L], true)) {
                         $product->setPackageQuantity($quantity)->setContentUnit($unit)->setContentSource('claude');
                         $filled[] = CourseUnits::content($quantity, $unit);
                     }
                     // "Lot de 40" dit deja le nombre d'unites: rien a ajouter.
-                    if ($product->getUnitCount() === null && !$lot && $count > 0 && $compareUnit === CourseProductGroup::COMPARE_UNIT) {
+                    if ($mayCount && $product->getUnitCount() === null && !$lot && $count > 0 && $compareUnit === CourseProductGroup::COMPARE_UNIT) {
                         $product->setUnitCount($count)->setContentSource('claude');
                         $filled[] = rtrim(rtrim(number_format($count, 2, ',', ''), '0'), ',') . ' ' . (string) ($row['unit_label'] ?? 'unité') . '(s)';
                     }
@@ -352,7 +349,7 @@ final class CourseCatalogueTidier
                     $say(sprintf('   à valider : renommer %s -> %s', $survivorName, $finalName));
                 }
                 $existing[$key] = $survivor;
-                if (!$survivor->isCompareByUser() && in_array($bucket[0]['unit'], CourseProductGroup::COMPARE_UNITS, true)
+                if (!$survivor->isCompareByUser() && $this->journal->mayUnit($user, $survivor) && in_array($bucket[0]['unit'], CourseProductGroup::COMPARE_UNITS, true)
                     && ($survivor->getCompareUnit() !== $bucket[0]['unit'] || ($bucket[0]['unit'] === CourseProductGroup::COMPARE_UNIT && $survivor->getCompareLabel() !== $bucket[0]['label']))) {
                     [$unitBefore, $labelBefore] = [$survivor->getCompareUnit(), $survivor->getCompareLabel()];
                     $survivor->setCompare($bucket[0]['unit'], $bucket[0]['label']);
@@ -366,12 +363,20 @@ final class CourseCatalogueTidier
                     }
                     if ($group === null) {
                         // Premier nom usuel d'un article: fait tout de suite, et annulable depuis le journal.
+                        $given = 0;
                         foreach ($row['entry']['articles'] as $article) {
+                            // Un nom donne par Claude puis annule par l'utilisateur n'est pas redonne.
+                            if (!$this->journal->mayName($user, $article['product'])) {
+                                continue;
+                            }
                             $article['product']->setGroup($survivor);
                             $this->journal->named($user, $article['product'], $survivor, $created);
+                            ++$given;
                         }
-                        ++$summary['named'];
-                        $say(sprintf('   nommé : %s -> %s', $row['entry']['name'], $this->encryption->decrypt($survivor->getEncryptedName())));
+                        if ($given > 0) {
+                            ++$summary['named'];
+                            $say(sprintf('   nommé : %s -> %s', $row['entry']['name'], $this->encryption->decrypt($survivor->getEncryptedName())));
+                        }
                         continue;
                     }
                     // Reunir deux noms usuels existants attend l'accord de l'utilisateur (journal de Claude).
@@ -389,6 +394,25 @@ final class CourseCatalogueTidier
         $summary['proposed'] = $finish['proposed'];
 
         return $summary;
+    }
+
+    /**
+     * Vrai s'il reste a ce nom usuel quelque chose que Claude peut encore poser: un nom, une sous-categorie, une
+     * unite de comparaison. Ce que l'utilisateur a annule dans le journal ne compte plus (la fiche ne repart pas
+     * chez Claude a chaque rangement pour rien).
+     *
+     * @param array<string, mixed> $entry
+     */
+    private function pending(User $user, array $entry): bool
+    {
+        $products = array_map(static fn (array $article): CourseProduct => $article['product'], $entry['articles']);
+        $any = static fn (callable $test): bool => array_filter($products, $test) !== [];
+        $nameable = !$entry['named'] && $any(fn (CourseProduct $product): bool => $this->journal->mayName($user, $product));
+        $group = $entry['group'] ?? null;
+
+        return $nameable
+            || ($entry['sub'] === null && $any(fn (CourseProduct $product): bool => $this->journal->mayFill($user, $product, 'subcategory')))
+            || (!$entry['unitChosen'] && ($group instanceof CourseProductGroup ? $this->journal->mayUnit($user, $group) : $nameable));
     }
 
     /**

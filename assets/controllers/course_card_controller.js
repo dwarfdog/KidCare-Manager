@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { sessionExpired, showSessionExpired } from '../lib/session';
+import { holdFocus } from '../lib/dialog';
 
 // Fenetre de la fiche d'un produit (App\Controller\CourseCardController). Elle est posee une fois par
 // page (templates/courses/_card_modal.html.twig) et s'ouvre depuis n'importe quel lien portant
@@ -32,7 +33,8 @@ export default class extends Controller {
 
     async open(url) {
         this.url = url;
-        this.opener = document.activeElement;
+        // Une fiche ouverte depuis une autre fiche: le focus reviendra a l'element d'origine, hors de la fenetre.
+        if (!this.release) this.release = holdFocus(this.dialogTarget, null);
         this.isOpen = true;
         this.dialogTarget.classList.remove('hidden');
         this.dialogTarget.classList.add('flex');
@@ -60,7 +62,8 @@ export default class extends Controller {
         this.dialogTarget.classList.remove('flex');
         this.bodyTarget.innerHTML = '';
         document.documentElement.classList.remove('overflow-hidden');
-        if (this.opener && this.opener.focus) this.opener.focus();
+        if (this.release) this.release();
+        this.release = null;
         if (this.changed) {
             this.changed = false;
             window.dispatchEvent(new CustomEvent('course:changed'));

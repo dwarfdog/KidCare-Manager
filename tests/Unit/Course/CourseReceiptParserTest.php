@@ -71,6 +71,38 @@ final class CourseReceiptParserTest extends TestCase
         self::assertSame([], $result->lines);
     }
 
+    /**
+     * Un mot du pied de ticket peut aussi se trouver dans le nom d'un article: « total » dans « COLGATE
+     * TOTAL », « ouvert » dans « COUVERTS », « caisse » dans « CAISSETTE », « merci » la marque,
+     * « promo » sur un article vendu en promotion. Aucun ne doit couper la lecture ni perdre l'article.
+     */
+    public function testAWordOfTheFooterInsideAnItemNameNeitherCutsTheBasketNorLosesTheItem(): void
+    {
+        $parser = new CourseReceiptParser();
+        foreach ([
+            'MERCI FINEST SELECTION 4,99' => 'MERCI FINEST SELECTION',
+            'COUVERTS JETABLES X24 2,50' => 'COUVERTS JETABLES X24',
+            'DECOUVERTE PUZZLE 6,00' => 'DECOUVERTE PUZZLE',
+            'CAISSETTE FRAISES 2,10' => 'CAISSETTE FRAISES',
+            'COLGATE TOTAL 75ML 3,50' => 'COLGATE TOTAL 75ML',
+            'NESCAFE PROMO 3,00' => 'NESCAFE PROMO',
+        ] as $line => $label) {
+            $result = $parser->parse("SUPERMARCHE TEST\nLAIT 1L 1,20\n" . $line . "\nPAIN 1,00\nTOTAL TTC 99,00\nCB 99,00");
+            self::assertSame(['LAIT 1L', $label, 'PAIN'], array_map(static fn ($parsed): string => $parsed->rawLabel, $result->lines), $line);
+            self::assertGreaterThan(0.0, $result->lines[1]->lineTotal, $line);
+            self::assertSame(99.0, $result->total, $line);
+        }
+
+        // Sans « TOTAL TTC »: le total est la ligne de total, pas l'article qui porte le mot.
+        $result = $parser->parse("SUPERMARCHE TEST\nLAIT 1L 1,20\nCOLGATE TOTAL 75ML 3,50\nPAIN 1,00\nTOTAL 5,70\nCB 5,70");
+        self::assertSame([5.7, 3, true], [$result->total, count($result->lines), $result->balanced()]);
+
+        // Les vraies mentions restent ecartees, et les vraies fins de panier coupent toujours.
+        $result = $parser->parse("SUPERMARCHE TEST\nOuverture du lundi au samedi 8.30 20.00\nCaisse 3 12.05\nMerci de votre visite 1,00\nLAIT 1L 1,20\nPromo fidélité 0,20\nMONTANT TOTAL 1,00\nPAIN 1,00");
+        self::assertSame(['LAIT 1L'], array_map(static fn ($parsed): string => $parsed->rawLabel, $result->lines));
+        self::assertSame([0.2, 1.0], [$result->lines[0]->discount, $result->total]);
+    }
+
     public function testReturnsNoDataForEmptyText(): void
     {
         $parser = new CourseReceiptParser();

@@ -2,16 +2,16 @@
 
 namespace App\Service\Course;
 
-use App\Entity\CourseReceipt;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\PhpExecutableFinder;
 use Symfony\Component\Process\Process;
 
 /**
- * Lance la lecture d'un ticket a part de la page (commande app:courses:read), pour que l'envoi d'une
- * photo ne fasse pas attendre. Si le lancement n'est pas possible sur la machine (PHP en ligne de
- * commande introuvable, lancement de programmes interdit), la commande reste disponible pour une
- * tache planifiee, et l'ecran des tickets propose "Lire maintenant".
+ * Lance a part de la page une commande de la partie Courses (l'ouvrier de la file de lecture des tickets,
+ * la recherche des produits par Claude), pour que l'ecran ne fasse pas attendre. Si le lancement n'est
+ * pas possible sur la machine (PHP en ligne de commande introuvable, lancement de programmes interdit),
+ * les commandes restent disponibles pour une tache planifiee, et l'ecran des tickets propose
+ * « Lire maintenant ». La lecture d'un ticket lancee seule (app:courses:read) est passee par la file.
  */
 final class CourseBackgroundReader
 {
@@ -25,20 +25,6 @@ final class CourseBackgroundReader
     public function canLaunch(): bool
     {
         return $this->environment !== 'test' && (new PhpExecutableFinder())->find(false) !== false;
-    }
-
-    /** @return bool faux quand la lecture n'a pas pu etre lancee */
-    public function launch(CourseReceipt $receipt): bool
-    {
-        // En test, rien n'est lance a part: les tests lisent le ticket eux-memes.
-        if ($this->environment === 'test') {
-            return false;
-        }
-        $php = (new PhpExecutableFinder())->find(false);
-        if ($php === false) {
-            return false;
-        }
-        return $this->start($php, ['app:courses:read', $receipt->getPublicId()]);
     }
 
     /**

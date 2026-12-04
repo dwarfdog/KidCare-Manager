@@ -3,6 +3,7 @@
 namespace App\Tests\Unit\Course;
 
 use App\Entity\CourseAiUsage;
+use App\Entity\CourseReceipt;
 use App\Entity\CourseSettings;
 use App\Entity\CourseReceiptLine;
 use App\Entity\User;
@@ -13,13 +14,14 @@ use App\Service\Course\Ai\CourseAiClientInterface;
 use App\Service\Course\Ai\CourseAiReader;
 use App\Service\Course\Ai\CourseReceiptImageMasker;
 use App\Service\Course\Ai\CourseReceiptRedactor;
+use App\Service\Course\CourseReceiptExtractorResolver;
 use App\Service\Course\CourseReceiptFilePreparer;
 use App\Service\Course\CourseStructuredRowReader;
+use App\Service\Course\DocxTextExtractor;
 use App\Service\Course\ImageTextExtractor;
 use App\Service\Course\PdfTextExtractor;
 use App\Service\Course\PlainTextExtractor;
 use App\Service\Course\Reader\GenericReader;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -50,6 +52,14 @@ final class CourseReadingSafeguardsTest extends TestCase
         }
     }
 
+    public function testAnItemCalledPanIsNotTakenForTheCardNumberLine(): void
+    {
+        $redactor = new CourseReceiptRedactor();
+        // « PAN » n'annonce le numero de carte que devant un numero (masque ou non).
+        self::assertSame([false, false, true, true, true], $redactor->personalFlags(['PAN DE MIE 1,89', 'PAN BAGNAT THON 3,20', 'PAN ############0000', 'PAN: ****1234', 'PAN seq. 01']));
+        self::assertStringContainsString('PAN DE MIE 1,89', $redactor->clean("SUPER EXEMPLE\nPAN DE MIE 1,89\nTOTAL 1,89"));
+    }
+
     public function testATextFileSavedByWindowsKeepsItsAccentedLines(): void
     {
         $utf8 = "Crème fraîche 1,20\nPâté de campagne 2,35";
@@ -64,6 +74,39 @@ final class CourseReadingSafeguardsTest extends TestCase
         $read = (new CourseStructuredRowReader())->inspectCsv($csv);
         self::assertSame(['Libellé', 'Quantité', 'Total'], $read['headers']);
         self::assertSame('Crème fraîche', $read['rows'][0]['Libellé']);
+    }
+
+    public function testACsvWithEmptyOrRepeatedHeadersIsStillRead(): void
+    {
+        $reader = new CourseStructuredRowReader();
+        // Cellules vides en fin d'en-tete (export de tableur) et colonne repetee: le fichier etait rejete.
+        $read = $reader->inspectCsv("Produit;Prix;;\nPain;1,20;;\nLait;0,95;x;\n");
+        self::assertSame(['Produit', 'Prix', 'Colonne 3', 'Colonne 4'], $read['headers']);
+        self::assertSame([['Produit' => 'Pain', 'Prix' => '1,20', 'Colonne 3' => '', 'Colonne 4' => ''], ['Produit' => 'Lait', 'Prix' => '0,95', 'Colonne 3' => 'x', 'Colonne 4' => '']], $read['rows']);
+        self::assertSame(['Produit', 'Prix', 'Prix (2)'], $reader->inspectCsv("Produit;Prix;Prix\nPain;1,20;1,30\n")['headers']);
+
+        // Le vrai signe moins d'un tableur est un montant negatif, pas zero.
+        $lines = $reader->mapRows([['Article' => 'Remise', 'Total' => "\u{2212}1,50"]], ['label' => 'Article', 'total' => 'Total']);
+        self::assertSame(-1.5, $lines[0]->lineTotal);
+    }
+
+    public function testTheContentOfAFileDecidesHowItIsReadBeforeItsName(): void
+    {
+        $image = new ImageTextExtractor('tesseract', 'fra');
+        $pdf = new PdfTextExtractor($image, '');
+        $plain = new PlainTextExtractor();
+        $resolver = new CourseReceiptExtractorResolver($image, $pdf, new DocxTextExtractor(), $plain);
+
+        // Un PDF ou un texte nomme « .jpg » n'est pas confie a la lecture optique d'image.
+        self::assertSame($pdf, $resolver->resolve('application/pdf', 'jpg'));
+        self::assertSame($plain, $resolver->resolve('text/plain', 'jpg'));
+        self::assertSame($image, $resolver->resolve('image/jpeg', 'pdf'));
+        // Quand le contenu ne dit rien, le nom du fichier decide, comme avant.
+        self::assertSame($image, $resolver->resolve('application/octet-stream', 'jpg'));
+        self::assertSame($pdf, $resolver->resolve('application/octet-stream', 'pdf'));
+        self::assertNull($resolver->resolve('application/octet-stream', 'bin'));
+
+        self::assertSame([CourseReceipt::SOURCE_PDF, CourseReceipt::SOURCE_PHOTO, CourseReceipt::SOURCE_PDF], [$resolver->sourceFormatFor('application/pdf', 'jpg'), $resolver->sourceFormatFor('image/jpeg', 'pdf'), $resolver->sourceFormatFor('application/octet-stream', 'pdf')]);
     }
 
     public function testAmountsAreReadTheFrenchAndTheEnglishWay(): void
@@ -131,6 +174,39 @@ final class CourseReadingSafeguardsTest extends TestCase
         }
     }
 
+    /**
+     * Un DOCX ou un XLSX de quelques kilo-octets qui en cache des dizaines de millions: refuse d'apres
+     * l'index de l'archive, sans rien decompresser (la lecture epuisait la memoire et arretait la file).
+     */
+    public function testAnArchiveHidingTooMuchIsRefusedBeforeItIsOpened(): void
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            self::markTestSkipped('Extension zip absente.');
+        }
+        $huge = str_repeat(' ', \App\Service\Course\CourseZipGuard::MAX_BYTES + 1024);
+        foreach (['docx' => 'word/document.xml', 'xlsx' => 'xl/worksheets/sheet1.xml'] as $extension => $entry) {
+            $path = sys_get_temp_dir() . '/course-zip-' . bin2hex(random_bytes(4)) . '.' . $extension;
+            $zip = new \ZipArchive();
+            self::assertTrue($zip->open($path, \ZipArchive::CREATE));
+            $zip->addFromString($entry, $huge);
+            $zip->close();
+            self::assertLessThan(1024 * 1024, filesize($path));
+            try {
+                $extension === 'docx' ? (new DocxTextExtractor())->extract($path) : (new CourseStructuredRowReader())->inspectXlsx($path);
+                self::fail('Le fichier ' . $extension . ' aurait dû être refusé.');
+            } catch (\RuntimeException $exception) {
+                self::assertStringContainsString('une fois décompressé', $exception->getMessage());
+            } finally {
+                @unlink($path);
+            }
+        }
+        // Un fichier qui n'est pas une archive n'est pas concerne par ce controle.
+        $plain = tempnam(sys_get_temp_dir(), 'txt');
+        file_put_contents($plain, 'pas une archive');
+        \App\Service\Course\CourseZipGuard::assertReasonable($plain);
+        @unlink($plain);
+    }
+
     public function testAPictureTooLargeForTheMemoryIsNotOpened(): void
     {
         $previous = (string) ini_get('memory_limit');
@@ -188,7 +264,7 @@ final class CourseReadingSafeguardsTest extends TestCase
         $redactor = new CourseReceiptRedactor();
         $image = new ImageTextExtractor('tesseract', 'fra');
 
-        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settings, $usages, $this->createMock(EntityManagerInterface::class), $budget);
+        return new CourseAiReader($client, $redactor, new CourseReceiptImageMasker($image, new PdfTextExtractor($image, ''), $redactor), $settings, $usages, $budget);
     }
 
     public function testTesseractLanguagesAcceptCommaAndKeepOnlyInstalledOnes(): void

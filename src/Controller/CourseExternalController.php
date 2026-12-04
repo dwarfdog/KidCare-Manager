@@ -6,6 +6,7 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseSettingsRepository;
 use App\Repository\CourseStoreRepository;
+use App\Service\Course\CourseBarcodeLookup;
 use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseStoreManager;
 use App\Service\Course\External\CourseExternalException;
@@ -37,12 +38,20 @@ class CourseExternalController extends AbstractController
         $kinds = array_values(array_intersect((array) $request->query->all('kinds'), array_keys(CourseOsmClient::KINDS))) ?: ['food'];
         $lat = $request->query->get('lat');
         $lon = $request->query->get('lon');
-        $label = trim((string) $request->query->get('label', ''));
+        $label = mb_substr(trim((string) $request->query->get('label', '')), 0, 120);
+        // Une recherche interroge l'exterieur et memorise le lieu et le rayon: elle n'est faite que si la
+        // demande vient de cet ecran (jeton). Un lien venu d'ailleurs ouvre la page, rien de plus.
+        $asked = $query !== '' || $lat !== null;
+        $trusted = $this->isCsrfTokenValid('courses_nearby', (string) $request->query->get('_token'));
+        if ($asked && !$trusted) {
+            $this->addFlash('info', 'Lancez la recherche avec le bouton « Chercher » de cette page.');
+            $lat = $lon = null;
+        }
 
         $places = [];
         $shops = null;
         try {
-            if ($lat === null && $query !== '') {
+            if ($trusted && $lat === null && $query !== '') {
                 $places = $nearby->findPlaces($query);
                 if (count($places) === 1) {
                     [$lat, $lon, $label] = [$places[0]['lat'], $places[0]['lon'], $places[0]['label']];
@@ -126,7 +135,8 @@ class CourseExternalController extends AbstractController
         // Retour a la page d'ou l'on vient, seulement si c'est une adresse de cette application.
         $back = (string) $request->request->get('back');
 
-        return $this->redirect(preg_match('#^/(?![/\\\\])#', $back) === 1 ? $back : $this->generateUrl('app_courses_stores_nearby'));
+        // (Ni espace ni caractere de controle ni barre inverse: « /<tabulation>/ailleurs » ne passe pas pour une adresse d'ici.)
+        return $this->redirect(preg_match('#^/courses/[^\x00-\x20\\\\]*$#', $back) === 1 && !str_contains($back, '//') ? $back : $this->generateUrl('app_courses_stores_nearby'));
     }
 
     #[Route('/stores/nearby/forget', name: 'stores_nearby_forget', methods: ['POST'])]
@@ -184,7 +194,7 @@ class CourseExternalController extends AbstractController
 
     /** Recherche d'un code-barres par le nom du produit, puis choix dans la liste trouvee. */
     #[Route('/products/{publicId}/barcode', name: 'product_barcode', methods: ['GET', 'POST'])]
-    public function barcode(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseExternalPriceService $external, EntityManagerInterface $entityManager): Response
+    public function barcode(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseExternalPriceService $external, CourseBarcodeLookup $lookup, EntityManagerInterface $entityManager): Response
     {
         $product = $productRepository->findOneForUserByPublicId($this->getUser(), $publicId);
         if (!$product instanceof CourseProduct) {
@@ -194,9 +204,19 @@ class CourseExternalController extends AbstractController
             if (!$this->isCsrfTokenValid('courses_product_external_' . $publicId, (string) $request->request->get('_token'))) {
                 throw $this->createAccessDeniedException('Token CSRF invalide.');
             }
-            $product->setBarcode((string) $request->request->get('barcode'))->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
-            $entityManager->flush();
-            $this->addFlash($product->getBarcode() !== null ? 'success' : 'error', $product->getBarcode() !== null ? 'Code-barres enregistré sur la fiche du produit.' : 'Ce code-barres n\'est pas valide.');
+            // Meme regle que le lecteur de code-barres: un code mal forme ou deja porte par une autre fiche
+            // est refuse, et la fiche garde le code qu'elle avait.
+            $code = preg_replace('/\D/', '', (string) $request->request->get('barcode')) ?? '';
+            $other = CourseBarcodeLookup::valid($code) ? $lookup->holder($this->getUser(), $product, $code) : null;
+            if (!CourseBarcodeLookup::valid($code)) {
+                $this->addFlash('error', 'Ce code-barres n\'est pas valide : la fiche n\'a pas été modifiée.');
+            } elseif ($other !== null) {
+                $this->addFlash('error', sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même produit, réunissez les deux fiches dans le catalogue.', $productManager->name($other)));
+            } else {
+                $product->setBarcode($code)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
+                $entityManager->flush();
+                $this->addFlash('success', 'Code-barres enregistré sur la fiche du produit.');
+            }
 
             return $this->redirectToRoute('app_courses_product_edit', ['publicId' => $publicId]);
         }

@@ -3,8 +3,6 @@
 namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
-use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -53,6 +51,8 @@ final class KikReader extends AbstractReceiptReader
                 $payments[] = $this->payment($m['label'], $this->money($m['amount']));
             }
         }
+
+        $payments = $this->withChange($payments, $this->changeIn($lines, $end + 1, $end + 7));
 
         $city = $this->cityFromPostalLine($lines, 5);
 

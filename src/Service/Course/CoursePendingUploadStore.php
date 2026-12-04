@@ -10,7 +10,8 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 /**
  * Garde une heure un fichier de ticket dont l'envoi attend une decision: le meme fichier a deja ete
  * envoye, et l'utilisateur doit dire s'il l'envoie quand meme. Sans cela il devrait le choisir a nouveau,
- * ce qui est penible sur un telephone. Le fichier est garde chiffre, hors de la base.
+ * ce qui est penible sur un telephone. Le fichier est garde chiffre, hors de la base, et ce qui l'accompagne
+ * (nom d'origine, compte, contexte de l'envoi) l'est aussi depuis le 04/12/2026.
  */
 final class CoursePendingUploadStore
 {
@@ -36,12 +37,12 @@ final class CoursePendingUploadStore
         }
         $token = bin2hex(random_bytes(16));
         file_put_contents($this->path($token, 'bin'), $this->encryption->encrypt((string) file_get_contents($file->getPathname())));
-        file_put_contents($this->path($token, 'json'), json_encode([
+        file_put_contents($this->path($token, 'json'), $this->encryption->encrypt(json_encode([
             'user' => $user->getId(),
             'name' => $file->getClientOriginalName(),
             'mime' => $file->getMimeType(),
             'context' => $context,
-        ], JSON_THROW_ON_ERROR));
+        ], JSON_THROW_ON_ERROR)));
 
         return $token;
     }
@@ -59,7 +60,9 @@ final class CoursePendingUploadStore
             return null;
         }
         try {
-            $meta = json_decode((string) file_get_contents($this->path($token, 'json')), true, 8, JSON_THROW_ON_ERROR);
+            $raw = (string) file_get_contents($this->path($token, 'json'));
+            // Un envoi garde avant le 04/12/2026 (une heure au plus) est encore en clair: il commence par une accolade.
+            $meta = json_decode(str_starts_with(ltrim($raw), '{') ? $raw : $this->encryption->decrypt($raw), true, 8, JSON_THROW_ON_ERROR);
             if (!is_array($meta) || ($meta['user'] ?? null) !== $user->getId()) {
                 return null;
             }

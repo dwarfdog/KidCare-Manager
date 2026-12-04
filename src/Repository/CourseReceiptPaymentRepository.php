@@ -17,27 +17,35 @@ class CourseReceiptPaymentRepository extends ServiceEntityRepository
         parent::__construct($registry, CourseReceiptPayment::class);
     }
 
-    /** Paiement de ticket (non archive) qui porte cette operation de la Banque. */
-    public function findOneForTransaction(User $user, BankTransaction $transaction): ?CourseReceiptPayment
-    {
-        return $this->createQueryBuilder('p')
-            ->innerJoin('p.receipt', 'r')
-            ->andWhere('p.user = :user')
-            ->andWhere('p.bankTransaction = :transaction')
-            ->andWhere('r.archivedAt IS NULL')
-            ->setParameter('user', $user)
-            ->setParameter('transaction', $transaction)
-            ->setMaxResults(1)
-            ->getQuery()
-            ->getOneOrNullResult();
-    }
-
     /**
      * Paiements de tickets (non archives) que porte cette operation: plusieurs quand des tickets se la
      * partagent (deux commandes reglees en une seule fois).
      *
      * @return CourseReceiptPayment[]
      */
+    /**
+     * Ce que ces tickets ont regle hors Banque: la somme de leurs paiements qu'aucune operation de la Banque
+     * ne porte (especes, titres-restaurant, bons d'achat, ou partie declaree « hors Banque »).
+     *
+     * @param CourseReceipt[] $receipts
+     */
+    public function sumOutsideBank(User $user, array $receipts): float
+    {
+        if ($receipts === []) {
+            return 0.0;
+        }
+
+        return round((float) $this->createQueryBuilder('p')
+            ->select('COALESCE(SUM(p.amount), 0)')
+            ->andWhere('p.user = :user')
+            ->andWhere('p.receipt IN (:receipts)')
+            ->andWhere('p.bankTransaction IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('receipts', $receipts)
+            ->getQuery()
+            ->getSingleScalarResult(), 2);
+    }
+
     public function findForTransaction(User $user, BankTransaction $transaction, ?CourseReceipt $except = null): array
     {
         if ($transaction->getId() === null) {
@@ -82,58 +90,5 @@ class CourseReceiptPaymentRepository extends ServiceEntityRepository
         }
 
         return $carried;
-    }
-
-    /**
-     * Identifiants des operations deja portees par un ticket, pour ne pas les proposer a un autre.
-     *
-     * @return int[]
-     */
-    public function findLinkedTransactionIds(User $user, ?CourseReceipt $except = null): array
-    {
-        $builder = $this->createQueryBuilder('p')
-            ->select('IDENTITY(p.bankTransaction) AS id')
-            ->innerJoin('p.receipt', 'r')
-            ->andWhere('p.user = :user')
-            ->andWhere('p.bankTransaction IS NOT NULL')
-            ->andWhere('r.archivedAt IS NULL')
-            ->setParameter('user', $user);
-        if ($except !== null && $except->getId() !== null) {
-            $builder->andWhere('r != :except')->setParameter('except', $except);
-        }
-
-        return array_map(static fn (array $row): int => (int) $row['id'], $builder->getQuery()->getArrayResult());
-    }
-
-    /**
-     * Tickets portes par des operations, pour montrer le lien depuis la Banque.
-     *
-     * @param int[] $transactionIds
-     * @return array<int, CourseReceipt> ticket par identifiant d'operation
-     */
-    public function receiptsByTransactionIds(User $user, array $transactionIds): array
-    {
-        if ($transactionIds === []) {
-            return [];
-        }
-        $payments = $this->createQueryBuilder('p')
-            ->innerJoin('p.receipt', 'r')->addSelect('r')
-            ->andWhere('p.user = :user')
-            ->andWhere('IDENTITY(p.bankTransaction) IN (:ids)')
-            ->andWhere('r.archivedAt IS NULL')
-            ->setParameter('user', $user)
-            ->setParameter('ids', $transactionIds)
-            ->getQuery()
-            ->getResult();
-
-        $map = [];
-        foreach ($payments as $payment) {
-            $transaction = $payment->getBankTransaction();
-            if ($transaction !== null && $transaction->getId() !== null && $payment->getReceipt() !== null) {
-                $map[$transaction->getId()] = $payment->getReceipt();
-            }
-        }
-
-        return $map;
     }
 }

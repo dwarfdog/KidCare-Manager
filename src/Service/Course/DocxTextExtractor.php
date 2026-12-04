@@ -18,6 +18,7 @@ final class DocxTextExtractor implements CourseTextExtractorInterface
 
     public function extract(string $filePath): string
     {
+        CourseZipGuard::assertReasonable($filePath);
         $phpWord = IOFactory::load($filePath, 'Word2007');
         $lines = [];
         foreach ($phpWord->getSections() as $section) {

@@ -4,7 +4,6 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**

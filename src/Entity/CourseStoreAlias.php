@@ -85,9 +85,20 @@ class CourseStoreAlias
         return $this;
     }
 
+    /**
+     * Forme sous laquelle deux libelles sont compares: sans accents, sans ponctuation, en minuscules.
+     * « Crème UHT 18% » et « CREME UHT 18 % » sont le meme libelle, « COCA-COLA » et « COCA COLA » aussi
+     * (decision du 04/12/2026). Tout signe qui n'est ni une lettre ni un chiffre devient un espace.
+     * Les alias enregistres portent cette forme: la changer demande de les recalculer
+     * (migrations/Version20261204120000.php, qui recopie cette regle).
+     */
     public static function normalize(string $label): string
     {
-        return mb_strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? ''));
+        $plain = \Normalizer::normalize($label, \Normalizer::FORM_D);
+        $plain = preg_replace('/\p{M}+/u', '', is_string($plain) ? $plain : $label) ?? $label;
+        $plain = preg_replace('/[^\p{L}\p{N}]+/u', ' ', $plain) ?? $plain;
+
+        return mb_strtolower(trim($plain));
     }
 
     public function getCreatedAt(): \DateTimeInterface

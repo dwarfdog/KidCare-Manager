@@ -27,6 +27,32 @@ final class CourseReceiptPriceCheck
     ) {
     }
 
+    /** @var array<int, array<int, array<int, array<string, mixed>>>> derniers prix deja lus, par compte puis par produit */
+    private array $primed = [];
+
+    /**
+     * Lit en une fois le dernier prix de tous les produits d'un ticket: sa relecture n'interroge plus le
+     * releve des prix une fois par ligne. Sans cet appel, check() lit le releve pour son seul produit.
+     *
+     * @param array<int, ?CourseProduct> $products
+     */
+    public function prime(User $user, array $products): void
+    {
+        $wanted = [];
+        foreach ($products as $product) {
+            if ($product !== null && $product->getId() !== null) {
+                $wanted[(int) $product->getId()] = $product;
+            }
+        }
+        if ($wanted === []) {
+            return;
+        }
+        $latest = $this->book->latest($user, array_values($wanted))['products'];
+        foreach (array_keys($wanted) as $id) {
+            $this->primed[(int) $user->getId()][$id] = $latest[$id] ?? [];
+        }
+    }
+
     /**
      * @return array{known: bool, alert: bool, last?: string, lastDate?: string, lastStore?: string, lastSource?: string, ratio?: float, kind?: string, unit?: string}
      */
@@ -38,7 +64,8 @@ final class CourseReceiptPriceCheck
         $oldBefore = (new \DateTimeImmutable('today'))->modify('-' . $this->settings->forUser($user)->getPriceMaxAgeDays() . ' days');
         $read = CoursePriceBook::measure($label, $unit, $unitPrice, CoursePriceBook::productContent($product));
         $last = null;
-        foreach ($this->book->latest($user, [$product])['products'][(int) $product->getId()] ?? [] as $price) {
+        $prices = $this->primed[(int) $user->getId()][(int) $product->getId()] ?? $this->book->latest($user, [$product])['products'][(int) $product->getId()] ?? [];
+        foreach ($prices as $price) {
             if ($price['source'] === CoursePriceObservation::SOURCE_OFFER || ($price['discounted'] ?? false) || $price['date'] < $oldBefore || $price['unitPrice'] <= 0) {
                 continue;
             }

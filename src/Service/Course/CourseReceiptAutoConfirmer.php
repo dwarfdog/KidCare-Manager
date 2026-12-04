@@ -3,6 +3,7 @@
 namespace App\Service\Course;
 
 use App\Entity\CourseCategory;
+use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
 use App\Entity\CourseReceiptLine;
 use App\Entity\CourseStore;
@@ -22,9 +23,16 @@ use Doctrine\ORM\EntityManagerInterface;
  *    a defaut d'operation de ce montant, une seule operation qui regle en une fois ce ticket et un ou
  *    plusieurs autres tickets a relire de la meme enseigne, a un jour d'ecart au plus (deux commandes
  *    retirees ensemble): les tickets se partagent alors l'operation;
- *  - aucun autre ticket deja confirme ne lui ressemble (meme enseigne, meme total, a trois jours pres).
- * Un ticket date d'avant la premiere operation de la Banque n'a rien a retrouver: lu juste, il est
- * confirme "hors Banque" (le catalogue et les prix sont remplis, rien n'est ecrit dans la Banque).
+ *  - aucun autre ticket deja confirme ne lui ressemble (meme enseigne, meme total, a trois jours pres);
+ *  - son magasin est reconnu a coup sûr (en-tete deja associe, ou meme nom): un nom lu mais inconnu
+ *    (« L1DL ») ne cree plus de magasin sans relecture;
+ *  - aucun prix lu ne declenche l'alerte de la relecture (prix au moins double ou au plus moitie du
+ *    dernier prix connu du produit, App\Service\Course\CourseReceiptPriceCheck).
+ * Un ticket date d'avant la premiere operation de la Banque (ou une Banque vide, ou une annee mal lue)
+ * n'a rien pour le prouver: il reste a relire, sauf s'il est regle en entier par des moyens qui ne
+ * passent par aucun compte (especes, titres-restaurant, bon d'achat, cagnotte); celui-la est confirme
+ * "hors Banque" (le catalogue et les prix sont remplis, rien n'est ecrit dans la Banque).
+ * Ces trois dernieres regles datent du 04/12/2026 (docs/audit-courses.md, section 16).
  *
  * Les lignes sont confirmees telles qu'elles ont ete lues: chaque ligne sans produit reconnu cree un
  * produit qui porte le libelle du ticket; une ligne sans categorie proposee va dans "Autres".
@@ -32,8 +40,6 @@ use Doctrine\ORM\EntityManagerInterface;
  */
 final class CourseReceiptAutoConfirmer
 {
-    private const FALLBACK_CATEGORY = 'Autres';
-
     /** Debut de la remarque laissee sur un ticket qui reste a relire. */
     public const NOTE_PREFIX = 'Non confirmé sans relecture';
 
@@ -50,7 +56,7 @@ final class CourseReceiptAutoConfirmer
 
     public function __construct(
         private readonly CourseReceiptReviewService $reviewService,
-        private readonly CourseBankBridge $bankBridge,
+        private readonly CourseBankMatcher $bankMatcher,
         private readonly CourseReceiptRepository $receipts,
         private readonly CourseCategoryRepository $categories,
         private readonly CourseProductMatcher $productMatcher,
@@ -59,6 +65,7 @@ final class CourseReceiptAutoConfirmer
         private readonly BankEncryptionService $encryption,
         private readonly CourseAuditLogger $auditLogger,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseReceiptPriceCheck $priceCheck,
     ) {
     }
 
@@ -90,8 +97,8 @@ final class CourseReceiptAutoConfirmer
         if (abs($paid - $total) >= 0.005) {
             return $this->no(sprintf('ses lignes font %s € pour un total lu de %s €', $this->euros($paid), $this->euros($total)));
         }
-        // Le magasin: celui que l'en-tete designe a coup sûr, sinon un magasin cree au nom lu. Une
-        // ressemblance ("Auchan" et "Auchan Drive") ne suffit pas.
+        // Le magasin: celui que l'en-tete designe a coup sûr. Une ressemblance ("Auchan" et "Auchan Drive")
+        // ne suffit pas, et un nom inconnu ne cree plus de magasin sans relecture (voir plus bas).
         $storeGuess = trim($this->encryption->decrypt($receipt->getEncryptedStoreNameGuess()));
         if ($storeGuess === '') {
             return $this->no('le magasin n\'a pas été reconnu');
@@ -100,6 +107,10 @@ final class CourseReceiptAutoConfirmer
         $duplicate = $this->receipts->findPossibleDuplicates($user, $receipt, true)[0] ?? null;
         if ($duplicate !== null) {
             return $this->no(sprintf('il ressemble à un ticket déjà confirmé (même enseigne, %s € le %s) : doublon possible', $this->euros($duplicate->getTotalAmount()), $duplicate->getPurchaseDate()?->format('d/m/Y') ?? '?'));
+        }
+
+        if ($store === null) {
+            return $this->no(sprintf('le magasin « %s » n\'est pas reconnu à coup sûr : à vous de le choisir ou de le créer', $storeGuess));
         }
 
         $payments = $this->paymentRows($user, $receipt, $date, $total, $outsideWithoutCard);
@@ -176,19 +187,26 @@ final class CourseReceiptAutoConfirmer
             return sprintf('les paiements lus font %s € pour un total de %s €', $this->euros($sum), $this->euros($total));
         }
 
-        $first = $this->bankBridge->firstOperationDate($user);
+        $first = $this->bankMatcher->firstOperationDate($user);
         $beforeBank = $first === null || \DateTimeImmutable::createFromInterface($date)->setTime(0, 0) < $first;
+        if ($beforeBank && array_filter($parts, static fn (array $part): bool => !in_array($part['kind'], self::OUTSIDE_KINDS, true)) !== []) {
+            // Rien dans la Banque ne peut prouver ce ticket (ou son annee est mal lue): il n'est plus confirme
+            // d'office « hors Banque ». Regle en entier sans carte, il n'a rien a y chercher et passe plus bas.
+            return $first === null
+                ? 'la Banque ne contient encore aucune opération : rien ne peut le prouver'
+                : sprintf('il est daté du %s, avant la première opération de la Banque (%s) : rien ne peut le prouver', $date->format('d/m/Y'), $first->format('d/m/Y'));
+        }
         $rows = [];
         $used = [];
         $attached = 0;
         foreach ($parts as $part) {
             $outside = ['kind' => $part['kind'], 'amount' => (string) $part['amount'], 'account' => CourseReceiptReviewService::ACCOUNT_OUTSIDE, 'operation' => ''];
-            if (in_array($part['kind'], self::OUTSIDE_KINDS, true) || $beforeBank) {
+            if (in_array($part['kind'], self::OUTSIDE_KINDS, true)) {
                 $rows[] = $outside;
                 continue;
             }
             $found = [];
-            foreach ($this->bankBridge->candidates($user, null, $part['amount'], $date, $receipt) as $candidate) {
+            foreach ($this->bankMatcher->candidates($user, null, $part['amount'], $date, $receipt) as $candidate) {
                 $transaction = $candidate['transaction'];
                 if ($candidate['proposed'] && $transaction->isReal() && $transaction->getAccount() !== null && !isset($used[$transaction->getPublicId()])) {
                     $found[] = $transaction;
@@ -196,7 +214,7 @@ final class CourseReceiptAutoConfirmer
             }
             if ($found === []) {
                 // L'operation existe mais un autre ticket la porte deja en entier: doublon probable.
-                $taken = $this->bankBridge->takenBy($user, $part['amount'], $date, $receipt)[0] ?? null;
+                $taken = $this->bankMatcher->takenBy($user, $part['amount'], $date, $receipt)[0] ?? null;
                 if ($taken !== null && $taken['receipts'] !== []) {
                     $other = $taken['receipts'][0];
 
@@ -210,7 +228,7 @@ final class CourseReceiptAutoConfirmer
                 }
                 // Seconde possibilite: une operation qui regle en une fois ce ticket et d'autres.
                 $shared = array_values(array_filter(
-                    $this->bankBridge->sharedCandidates($user, $part['amount'], $date, $receipt, $this->bankBridge->sharingPartners($user, $receipt)),
+                    $this->bankMatcher->sharedCandidates($user, $part['amount'], $date, $receipt, $this->bankMatcher->sharingPartners($user, $receipt)),
                     static fn (array $option): bool => $option['transaction']->isReal() && $option['transaction']->getAccount() !== null && !isset($used[$option['transaction']->getPublicId()]),
                 ));
                 if (count($shared) > 1) {
@@ -248,11 +266,24 @@ final class CourseReceiptAutoConfirmer
         $fallback = null;
         $rows = [];
         $catalog = $this->productMatcher->buildCatalog($user);
-        foreach ($receipt->getLines() as $line) {
-            $label = trim($this->encryption->decrypt($line->getEncryptedRawLabel()));
+        $labels = [];
+        $matched = [];
+        foreach ($receipt->getLines() as $index => $line) {
+            $labels[$index] = trim($this->encryption->decrypt($line->getEncryptedRawLabel()));
             // Sans relecture, seule une correspondance sûre est gardee (code-barres, libelle deja associe
             // dans ce magasin, nom identique): une ressemblance ne suffit pas a meler deux produits.
-            $product = $line->isProduct() ? $this->productMatcher->matchExact($user, $label, $catalog, $store, $line->getBarcode()) : null;
+            $matched[$index] = $line->isProduct() ? $this->productMatcher->matchExact($user, $labels[$index], $catalog, $store, $line->getBarcode()) : null;
+        }
+        // Les derniers prix des produits reconnus, lus en une fois (et relus a chaque ticket: le ticket
+        // confirme juste avant a pu en ecrire).
+        $this->priceCheck->prime($user, $matched);
+        foreach ($receipt->getLines() as $index => $line) {
+            $label = $labels[$index];
+            $product = $matched[$index];
+            $alert = $product !== null ? $this->priceAlert($user, $line, $product, $label) : null;
+            if ($alert !== null) {
+                return $alert;
+            }
             // La categorie: celle du produit reconnu a coup sûr, sinon celle que les mots du libelle proposent.
             $category = $product?->getCategory() ?? $this->categorySuggester->suggest($user, $label, $line->getKind());
             if ($category === null && $line->getKind() !== CourseReceiptLine::KIND_ADJUSTMENT) {
@@ -281,10 +312,33 @@ final class CourseReceiptAutoConfirmer
         return $rows;
     }
 
+    /** La raison de laisser le ticket a relire quand le prix lu d'une ligne declenche l'alerte de la relecture, sinon null. */
+    private function priceAlert(User $user, CourseReceiptLine $line, CourseProduct $product, string $label): ?string
+    {
+        $price = CoursePriceObservationWriter::ticketPrice($line->getQuantity(), $line->getUnitPrice(), $line->getLineTotal(), $line->getDiscountAmount());
+        if ($price === null) {
+            return null;
+        }
+        $check = $this->priceCheck->check($user, $product, (float) $price['unitPrice'], (string) $line->getUnit(), $label);
+        if (!$check['alert']) {
+            return null;
+        }
+
+        return sprintf(
+            'le prix lu pour « %s » (%s €) vaut %s fois le dernier prix connu (%s €%s, le %s) : à vérifier',
+            $label,
+            $this->euros((float) $price['unitPrice']),
+            rtrim(rtrim(number_format((float) ($check['ratio'] ?? 0), 2, ',', ' '), '0'), ','),
+            $this->euros((float) ($check['last'] ?? 0)),
+            in_array($check['unit'] ?? '', ['kg', 'l'], true) ? ' le ' . ($check['unit'] === 'kg' ? 'kilo' : 'litre') : '',
+            (new \DateTimeImmutable((string) ($check['lastDate'] ?? 'today')))->format('d/m/Y'),
+        );
+    }
+
     private function fallbackCategory(User $user): ?CourseCategory
     {
         foreach ($this->categories->findActiveForUser($user) as $category) {
-            if (mb_strtolower($category->getName()) === mb_strtolower(self::FALLBACK_CATEGORY)) {
+            if ($category->isCatchAll()) {
                 return $category;
             }
         }

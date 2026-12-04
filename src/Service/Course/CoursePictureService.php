@@ -52,7 +52,9 @@ final class CoursePictureService
         if ($info === false || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
             throw new \InvalidArgumentException('Ce fichier n\'est pas une image JPEG, PNG, WebP ou GIF.');
         }
-        if ($info[0] * $info[1] > 60_000_000) {
+        // Trop de points, ou plus que la memoire permise a PHP n'en peut ouvrir: refusee ici, avant
+        // l'erreur fatale (une image de 56 millions de points pese 180 Ko en fichier et 280 Mo ouverte).
+        if ($info[0] * $info[1] > 60_000_000 || !CourseReceiptFilePreparer::fitsInMemory($binary)) {
             throw new \InvalidArgumentException('Cette image est trop grande pour être traitée.');
         }
         $image = @imagecreatefromstring($binary);

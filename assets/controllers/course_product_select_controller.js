@@ -23,4 +23,13 @@ export default class extends Controller {
         }
         select.value = current;
     }
+
+    // Le produit vient d'etre choisi a la main: la mention « rapprochement approche, a verifier » n'a plus lieu d'etre.
+    chosen(event) {
+        const row = event.currentTarget.closest('[data-review-row]');
+        const note = row ? row.querySelector('[data-review-approximate]') : null;
+        if (note) {
+            note.remove();
+        }
+    }
 }

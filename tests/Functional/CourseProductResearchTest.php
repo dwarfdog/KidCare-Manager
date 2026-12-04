@@ -88,7 +88,7 @@ final class CourseProductResearchTest extends WebTestCase
                 'Lait demi ecreme' => ['Lait demi-écrémé 1 L', 'Milbona', 1, 'l', 'Boissons', '4056489000011', 'high'],
                 'LAIT 1/2 ECR MILBONA 1L' => ['lait demi-écrémé 1 L', 'Milbona', 1, 'l', 'Boissons', '4056489000011', 'high'],
                 'K.Fettarme Milch' => ['Lait demi-écrémé 1 L', 'K-Classic', 1, 'l', 'Boissons', null, 'high'],
-                'KLC Milch 1,5%' => ['Lait demi-écrémé 1 L', 'K-Classic', null, null, 'Boissons', null, 'medium'],
+                'KLC Milch 1,5%' => ['Lait demi-écrémé 1 L', 'K-Classic', null, null, 'Boissons', null, 'high'],
                 'ART 4711 DIV' => ['', null, null, null, 'Autres', null, 'low'],
                 'Savon doux' => ['Savon doux 250 g', 'Cien', 250, 'g', 'Hygiène & Beauté', null, 'high'],
             ];
@@ -202,13 +202,47 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertCount(4, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
     }
 
+    /** Decision du 04/12/2026: une contenance changee sur le formulaire du produit est celle de l'utilisateur. */
+    public function testAContentTypedOnTheProductFormIsTheUsersOwn(): void
+    {
+        [$user] = $this->fixture('contenance');
+        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $rice = $this->product($user, 'RIZ LONG', $other)->setPackageQuantity(1)->setContentUnit('kg')->setContentSource('claude');
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $save = function (array $values) use ($rice): CourseProduct {
+            $crawler = $this->client->request('GET', '/courses/products/' . $rice->getPublicId() . '/edit');
+            $form = $crawler->filter('form[name="course_product"]')->form();
+            foreach ($values as $field => $value) {
+                $form['course_product[' . $field . ']'] = $value;
+            }
+            $this->client->submit($form);
+            self::assertResponseRedirects('/courses/products');
+            static::getContainer()->get(EntityManagerInterface::class)->clear();
+
+            return static::getContainer()->get(CourseProductRepository::class)->find($rice->getId());
+        };
+
+        // Enregistrer sans toucher a la contenance: elle reste celle que Claude a posee.
+        $saved = $save(['brand' => 'Golden Sun']);
+        self::assertSame([1.0, 'kg', 'claude'], [$saved->getPackageQuantity(), $saved->getContentUnit(), $saved->getContentSource()]);
+        // Corrigee a la main: elle devient celle de l'utilisateur, que Claude ne remplace pas.
+        $saved = $save(['packageQuantity' => '2']);
+        self::assertSame([2.0, 'kg', 'user'], [$saved->getPackageQuantity(), $saved->getContentUnit(), $saved->getContentSource()]);
+        // Videe: plus de contenance, donc plus d'origine.
+        $saved = $save(['packageQuantity' => '']);
+        self::assertSame([null, null], [$saved->getPackageQuantity(), $saved->getContentSource()]);
+    }
+
     public function testABarcodeNotReadOnATicketOrAnUnsureSizeIsProposedNotApplied(): void
     {
         [$user] = $this->fixture('prudence');
         $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $ground = $this->product($user, 'CAFE MOULU', $other);
+        // Une marque deja ecrite sur la fiche n'est jamais remplacee par celle que trouve la recherche.
         $beans = $this->product($user, 'CAFE GRAINS', $other);
+        $beans->setEncryptedBrand($this->encryption->encrypt('Maison du café'));
         $rice = $this->product($user, 'RIZ LONG', $other);
         $this->receipt($user, $lidl, '2026-09-05', [['CAFE MOULU', $ground, 3.00], ['CAFE GRAINS', $beans, 5.00], ['RIZ LONG', $rice, 1.20]]);
         $this->entityManager->flush();
@@ -252,6 +286,10 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertNull($active['RIZ LONG']->getPackageQuantity());
         self::assertSame(['quantity' => 1.0, 'unit' => 'kg'], $active['RIZ LONG']->getProposedContent());
         self::assertSame('Riz long', $this->encryption->decrypt($active['RIZ LONG']->getGroup()->getEncryptedName()));
+        // Marque: posee seulement quand la recherche est sûre, et jamais a la place d'une marque deja ecrite.
+        self::assertNull($active['RIZ LONG']->getEncryptedBrand());
+        self::assertSame('Bellarom', $this->encryption->decrypt((string) $active['CAFE MOULU']->getEncryptedBrand()));
+        self::assertSame('Maison du café', $this->encryption->decrypt((string) $active['CAFE GRAINS']->getEncryptedBrand()));
         // Taille de confiance haute: appliquee.
         self::assertSame([250.0, 'g'], [$active['CAFE MOULU']->getPackageQuantity(), $active['CAFE MOULU']->getContentUnit()]);
 
@@ -338,6 +376,35 @@ final class CourseProductResearchTest extends WebTestCase
         static::getContainer()->get(EntityManagerInterface::class)->flush();
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertSame(0, $researcher()->automaticAllowance($owner()));
+    }
+
+    /**
+     * Recherche interrompue apres un premier tour deja facture (reseau coupe pendant le second): l'erreur
+     * est dite, et le cout des tours rendus est inscrit au budget du compte au lieu de 0 $.
+     */
+    public function testAResearchCutAfterABilledTurnIsCountedInTheBudget(): void
+    {
+        [$user] = $this->fixture('coupure');
+        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $store = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $pasta = $this->product($user, 'Fusilli 500g', $other);
+        $this->receipt($user, $store, '2026-09-05', [['Fusilli 500g', $pasta, 0.89]]);
+        $this->entityManager->flush();
+
+        FakeProductAiClient::$responder = static function (): array {
+            throw (new \App\Service\Course\Ai\CourseAiException('Le service Claude n\'a pas pu être joint (réseau, délai dépassé).'))
+                ->withSpent(['model' => 'claude-opus-5-5', 'inputTokens' => 20000, 'cachedTokens' => 0, 'cacheWriteTokens' => 0, 'outputTokens' => 2000, 'webSearches' => 1, 'openSearches' => 0, 'turns' => 2]);
+        };
+        $researcher = static::getContainer()->get(CourseProductResearcher::class);
+        $summary = $researcher->research($user, [$pasta]);
+
+        self::assertSame(['Le service Claude n\'a pas pu être joint (réseau, délai dépassé).'], $researcher->errors());
+        $row = static::getContainer()->get(\Doctrine\DBAL\Connection::class)->fetchAssociative('SELECT status, estimated_cost, input_tokens, web_searches FROM course_ai_usage');
+        self::assertIsArray($row);
+        self::assertSame(['error', 20000, 1], [$row['status'], (int) $row['input_tokens'], (int) $row['web_searches']]);
+        self::assertGreaterThan(0.05, (float) $row['estimated_cost']);
+        self::assertSame(round((float) $row['estimated_cost'], 4), $summary['cost']);
+        self::assertSame(round((float) $row['estimated_cost'], 4), static::getContainer()->get(\App\Service\Course\Ai\CourseAiBudget::class)->spent($user));
     }
 
     /** @return array{0: User, 1: BankAccount} */

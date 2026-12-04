@@ -1,0 +1,50 @@
+{# Fenetre « Prix vu en rayon ». Inclus par prepare.html.twig, dans le composant Alpine courseShop. #}
+        <div x-show="shelf.open" x-ref="shelfDialog" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-3 sm:p-4" @click.self="closeShelf()" @keydown.escape.window="closeShelf()" role="dialog" aria-modal="true" aria-labelledby="shelf-dialog-title">
+            <div class="max-h-full w-full max-w-md overflow-y-auto rounded-xl bg-white p-5 shadow-xl">
+                <h2 id="shelf-dialog-title" class="text-lg font-semibold">Prix vu en rayon</h2>
+                <template x-if="shelf.step === 'article'">
+                    <div>
+                        <p class="mt-1 text-sm text-slate-600">Ce nom usuel regroupe plusieurs articles : lequel avez-vous vu ?</p>
+                        <ul class="mt-3 space-y-1.5">
+                            <template x-for="article in shelf.choices" :key="article.id">
+                                <li><button type="button" @click="chooseShelfArticle(article)" class="flex min-h-[2.75rem] w-full items-center rounded-md border border-slate-300 px-3 py-2 text-left text-sm font-medium hover:bg-slate-50" x-text="article.name"></button></li>
+                            </template>
+                        </ul>
+                    </div>
+                </template>
+                <form x-show="shelf.step === 'form'" @submit.prevent="saveShelf()" novalidate class="mt-1 space-y-3 text-sm">
+                    <p class="text-slate-700"><span class="font-medium text-slate-950" x-text="shelf.articleName"></span></p>
+                    <label class="block"><span class="mb-0.5 block text-slate-600">Magasin</span>
+                        <select x-model="shelf.store" :disabled="shelf.fixedStore" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                            <option value="">Choisir le magasin…</option>
+                            <template x-for="row in shelf.stores" :key="row.id"><option :value="row.id" :selected="shelf.store === row.id" x-text="row.name"></option></template>
+                        </select>
+                    </label>
+                    <div class="flex gap-2">
+                        <label class="block min-w-0 flex-1"><span class="mb-0.5 block text-slate-600">Prix vu</span>
+                            <input type="text" inputmode="decimal" autocomplete="off" x-model="shelf.price" placeholder="1,89" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base tabular-nums" x-effect="shelf.open && shelf.step === 'form' && $nextTick(() => $el.focus())">
+                        </label>
+                        <label class="block w-36 shrink-0"><span class="mb-0.5 block text-slate-600">Prix au</span>
+                            <select x-model="shelf.unit" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                                <option value="">Unité de la fiche</option>
+                                <option value="piece">la pièce</option>
+                                <option value="kg">kg</option>
+                                <option value="l">litre</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="flex min-h-[2.75rem] items-center gap-2"><input type="checkbox" x-model="shelf.promo" @change="shelfPromo()" class="h-5 w-5 shrink-0"><span>C'est une promotion</span></label>
+                    <label class="block" x-show="shelf.promo"><span class="mb-0.5 block text-slate-600">Promotion valable jusqu'au</span>
+                        <input type="date" x-model="shelf.until" :min="shelfToday()" class="w-full rounded-md border border-slate-300 px-2 py-2 text-base">
+                        <span class="mt-0.5 block text-xs text-slate-500">Une promotion est rangée avec vos offres.</span>
+                    </label>
+                    <p class="text-xs text-slate-500">Saisi par erreur ? Un prix vu en rayon se retire depuis la fiche du produit.</p>
+                    <p class="rounded-md bg-rose-50 px-3 py-2 text-rose-800" x-show="shelf.error" role="alert" x-text="shelf.error"></p>
+                    <div class="flex justify-end gap-2 pt-1">
+                        <button type="button" @click="closeShelf()" class="min-h-[2.75rem] rounded-md border border-slate-300 bg-white px-4 py-2 font-medium text-slate-700 hover:bg-slate-50">Annuler</button>
+                        <button type="submit" :disabled="shelf.busy" class="min-h-[2.75rem] rounded-md bg-teal-700 px-4 py-2 font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-40" x-text="shelf.busy ? 'Enregistrement…' : 'Enregistrer'"></button>
+                    </div>
+                </form>
+                <div class="mt-3 flex justify-end" x-show="shelf.step === 'article'"><button type="button" @click="closeShelf()" class="min-h-[2.75rem] rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Annuler</button></div>
+            </div>
+        </div>

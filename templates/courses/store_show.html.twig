@@ -6,12 +6,12 @@
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
 {% set countries = {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'} %}
-<div class="space-y-5" x-data="{ q: '', cat: '', cheaper: false }">
+<div class="space-y-5" x-data="{ q: '', cat: '', cheaper: false, plain: (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '') }">
     <section class="rounded-lg border border-slate-200 bg-white p-5">
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <h1 class="text-2xl font-semibold">{{ storeName }}</h1>
-                <p class="mt-1 text-sm text-slate-500">{{ store.chain ?? 'Enseigne non renseignée' }} · {{ countries[store.country] ?? store.country }} · {{ rows|length }} produit{{ rows|length > 1 ? 's' }} acheté{{ rows|length > 1 ? 's' }} ici d'après les tickets confirmés</p>
+                <p class="mt-1 text-sm text-slate-500">{{ chain ? chain.name : (store.chain ?? 'Enseigne non renseignée') }}{% if chain and store.chain and store.chain != chain.name %} <span class="text-xs">({{ store.chain }})</span>{% endif %} · {{ countries[store.country] ?? store.country }} · {{ rows|length }} produit{{ rows|length > 1 ? 's' }} acheté{{ rows|length > 1 ? 's' }} ici d'après les tickets confirmés</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 <a href="{{ path('app_courses_stores') }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-medium hover:bg-slate-50">Tous les magasins</a>
@@ -38,8 +38,8 @@
 
     <section class="rounded-lg border border-slate-200 bg-white">
         <div class="border-b border-slate-200 px-5 py-4">
-            <h2 class="text-base font-semibold">Produits achetés dans ce magasin</h2>
-            <p class="text-xs text-slate-500">Dernier prix normal (hors remise) payé ici. « Ailleurs » : le dernier prix le plus bas relevé dans un autre magasin pour le même produit, au kilo ou au litre quand la contenance est connue des deux côtés, sinon dans la même unité. Deux produits créés séparément pour le même article ne se comparent qu'une fois fusionnés (fiche du produit).</p>
+            <h2 class="text-base font-semibold">Produits de ce magasin</h2>
+            <p class="text-xs text-slate-500">Dernier prix normal connu ici, le même que dans le catalogue et la liste : ticket (hors remise), prix vu en rayon, prix du web ou offre en cours. « Ailleurs » : le dernier prix le plus bas relevé dans un autre magasin pour le même produit, toujours dans la même unité : au kilo ou au litre quand la contenance est connue des deux côtés, sinon à unité de vente égale, sinon rien. Deux produits créés séparément pour le même article ne se comparent qu'une fois fusionnés (fiche du produit).</p>
         </div>
         <div class="overflow-x-auto">
             <table class="min-w-full divide-y divide-slate-200 text-sm">
@@ -56,13 +56,13 @@
                 </thead>
                 <tbody class="divide-y divide-slate-100">
                     {% for row in rows %}
-                        <tr class="hover:bg-slate-50" x-show="(q === '' || $el.dataset.text.includes(q.toLowerCase())) && (cat === '' || $el.dataset.category === cat) && (!cheaper || $el.dataset.cheaper === '1')" data-text="{{ (row.name ~ ' ' ~ row.label)|lower }}" data-category="{{ row.category ?? 'Sans catégorie' }}" data-cheaper="{{ row.elsewhere and row.elsewhere.difference > 0 ? '1' : '0' }}">
+                        <tr class="hover:bg-slate-50" x-show="(q === '' || plain($el.dataset.text).includes(plain(q))) && (cat === '' || $el.dataset.category === cat) && (!cheaper || $el.dataset.cheaper === '1')" data-text="{{ (row.name ~ ' ' ~ row.label)|lower }}" data-category="{{ row.category ?? 'Sans catégorie' }}" data-cheaper="{{ row.elsewhere and row.elsewhere.difference > 0 ? '1' : '0' }}">
                             <td class="px-5 py-2"><a href="{{ course_card_url(row.product) }}" data-card-url="{{ course_card_url(row.product) }}" class="font-medium text-teal-700 hover:underline">{{ row.name }}</a></td>
                             <td class="px-5 py-2 text-slate-500">{{ row.label }}</td>
                             <td class="px-5 py-2 text-slate-500">{{ row.category ?? '—' }}</td>
                             <td class="px-5 py-2 text-right tabular-nums">
                                 {{ row.unitPrice|course_unit_price(row.unit) }}
-                                <span class="block text-xs text-slate-500">le {{ row.date|date('d/m/Y') }}{% if row.old %} · ancien{% endif %}{% if row.promoUnitPrice is not null %} · payé {{ row.promoUnitPrice|course_unit_price(row.unit) }} avec remise{% endif %}</span>
+                                <span class="block text-xs text-slate-500">le {{ row.date|date('d/m/Y') }}{% if row.source == 'offer' %} · offre saisie{% if row.until %}, jusqu'au {{ row.until|date('d/m/Y') }}{% endif %}{% elseif row.source == 'shelf' %} · vu en rayon{% elseif row.source == 'web' %} · trouvé sur le web{% elseif row.source == 'public' %} · prix public{% endif %}{% if row.old %} · ancien{% endif %}{% if row.promoUnitPrice is not null %} · payé {{ row.promoUnitPrice|course_unit_price(row.unit) }} en promotion{% endif %}</span>
                             </td>
                             <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.referencePrice is not null ? row.referencePrice|course_unit_price(row.referenceUnit) : '—' }}</td>
                             <td class="px-5 py-2 text-right tabular-nums text-slate-500">{{ row.purchases }}</td>
@@ -74,12 +74,12 @@
                                         <span class="font-normal text-slate-500">· relevé le {{ row.elsewhere.date|date('d/m/Y') }}</span>
                                     </span>
                                 {% else %}
-                                    <span class="text-slate-400">Pas acheté ailleurs</span>
+                                    <span class="text-slate-400">Pas de prix comparable ailleurs</span>
                                 {% endif %}
                             </td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Aucun ticket confirmé dans ce magasin pour l'instant.</td></tr>
+                        <tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Aucun prix connu dans ce magasin pour l'instant.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

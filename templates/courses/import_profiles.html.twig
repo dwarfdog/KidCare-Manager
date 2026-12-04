@@ -17,7 +17,7 @@
         {% for profile in profiles %}
             <div class="flex items-center justify-between px-5 py-3 text-sm">
                 <span class="font-medium">{{ profile.name }}</span>
-                <form method="post" action="{{ path('app_courses_import_profile_delete', {publicId: profile.publicId}) }}" data-controller="confirm" data-confirm-title-value="Supprimer ce profil ?" data-confirm-text-value="Cette action est definitive." data-confirm-confirm-text-value="Supprimer" data-action="confirm#submit">
+                <form method="post" action="{{ path('app_courses_import_profile_delete', {publicId: profile.publicId}) }}" data-controller="confirm" data-confirm-title-value="Supprimer ce profil ?" data-confirm-text-value="Cette action est définitive." data-confirm-confirm-text-value="Supprimer" data-action="confirm#submit">
                     <input type="hidden" name="_token" value="{{ csrf_token('courses_import_profile_delete_' ~ profile.publicId) }}">
                     {{ icons.button('trash-can', 'Supprimer ' ~ profile.name, 'danger') }}
                 </form>

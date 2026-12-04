@@ -2,6 +2,7 @@ import { Controller } from '@hotwired/stimulus';
 import { cleanCode, reasonOf, startScan, support, validCode } from '../lib/barcode';
 import { canvasToJpeg, decodeImage, drawScaled } from '../lib/image';
 import { sessionExpired, showSessionExpired } from '../lib/session';
+import { holdFocus } from '../lib/dialog';
 import { defaultUntil, lastStore, rememberStore, shelfBody, shelfProblem, today } from '../lib/shelf';
 
 // Code-barres au telephone (proposition D), fenetre plein ecran ouverte depuis « Mes courses »
@@ -13,7 +14,7 @@ import { defaultUntil, lastStore, rememberStore, shelfBody, shelfProblem, today 
 //  - contenance d'Open Food Facts: proposee, jamais appliquee seule (decision 17).
 // L'ajout a la liste passe par l'evenement « course:scan-add » que recoit l'ecran « Mes courses »: lui seul parle a la liste.
 export default class extends Controller {
-    static targets = ['dialog', 'video', 'status', 'result', 'manual', 'manualInput', 'torch', 'camera', 'stage', 'picture'];
+    static targets = ['dialog', 'video', 'status', 'result', 'manualInput', 'torch', 'stage', 'picture'];
     static values = { lookupUrl: String, barcodeSetUrl: String, sizeSetUrl: String, pictureSetUrl: String, tokenUrl: String, engine: String, shelfUrl: String, newProductUrl: String };
 
     connect() {
@@ -32,6 +33,7 @@ export default class extends Controller {
         this.dialogTarget.classList.remove('hidden');
         this.dialogTarget.classList.add('flex');
         document.documentElement.classList.add('overflow-hidden');
+        if (!this.release) this.release = holdFocus(this.dialogTarget);
         this.clearResult();
         await this.startCamera();
     }
@@ -41,6 +43,8 @@ export default class extends Controller {
         this.dialogTarget.classList.add('hidden');
         this.dialogTarget.classList.remove('flex');
         document.documentElement.classList.remove('overflow-hidden');
+        if (this.release) this.release();
+        this.release = null;
     }
 
     escape(event) {
@@ -49,6 +53,9 @@ export default class extends Controller {
 
     async startCamera() {
         this.stopCamera();
+        // Numero de cette ouverture: une fermeture (ou une autre ouverture) pendant que l'appareil photo
+        // demarre la perime, et la camera qui arrive ensuite est aussitot rendue.
+        const run = this.run;
         this.keepNote = false;
         this.stageTarget.classList.remove('hidden');
         const available = support();
@@ -62,11 +69,17 @@ export default class extends Controller {
         }
         this.say('Ouverture de l\'appareil photo…');
         try {
-            this.session = await startScan(this.videoTarget, (code) => this.found(code), { engine: this.engineValue || undefined });
+            const session = await startScan(this.videoTarget, (code) => this.found(code), { engine: this.engineValue || undefined });
+            if (run !== this.run) {
+                try { session.stop(); } catch (error) { /* deja arretee */ }
+                return;
+            }
+            this.session = session;
             // Un message de saisie refusee, ecrit pendant l'ouverture de la camera, n'est pas efface.
             if (!this.keepNote) this.say('Visez le code-barres du produit, bien à plat, dans le cadre.');
             if (this.hasTorchTarget) this.torchTarget.classList.toggle('hidden', !this.session.torch);
         } catch (error) {
+            if (run !== this.run) return;
             this.stageTarget.classList.add('hidden');
             const reason = reasonOf(error);
             this.say(reason === 'denied' ? 'L\'accès à l\'appareil photo est refusé : autorisez-le dans les réglages du navigateur, ou tapez le code ci-dessous.'
@@ -77,6 +90,7 @@ export default class extends Controller {
     }
 
     stopCamera() {
+        this.run = (this.run || 0) + 1;
         try { this.session?.stop(); } catch (error) { /* deja arrete */ }
         this.session = null;
         this.torchOn = false;
@@ -349,14 +363,24 @@ export default class extends Controller {
 
     // --- Gestes ---
 
-    addToList(detail, name) {
+    // L'ecran « Mes courses » fait l'ajout et rend sa promesse dans detail.result: le message dit ce qui s'est
+    // reellement passe (son propre message d'erreur est cache derriere cette fenetre).
+    async addToList(detail, name) {
         window.dispatchEvent(new CustomEvent('course:scan-add', { detail }));
-        this.say('« ' + name + ' » ajouté à la liste.');
-        this.flash('Ajouté à la liste');
+        let added = false;
+        try { added = Boolean(await detail.result); } catch (error) { added = false; }
+        if (added) {
+            this.say('« ' + name + ' » ajouté à la liste.');
+            this.flash('Ajouté à la liste');
+        } else {
+            this.say('« ' + name + ' » n\'a pas été ajouté à la liste : vérifiez la connexion, ou fermez cette fenêtre et rechargez la page.', true);
+            this.flash('Non ajouté à la liste', true);
+        }
     }
 
-    flash(text) {
-        const note = this.el('p', 'rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900', text);
+    flash(text, bad = false) {
+        const note = this.el('p', 'rounded-md px-3 py-2 text-sm ' + (bad ? 'bg-rose-50 text-rose-800' : 'bg-teal-50 text-teal-900'), text);
+        if (bad) note.setAttribute('role', 'alert');
         this.resultTarget.querySelector('div')?.prepend(note);
         window.setTimeout(() => note.remove(), 2500);
     }

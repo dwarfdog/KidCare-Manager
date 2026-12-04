@@ -205,6 +205,39 @@ final class SecondStepTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    /** Decision du 04/12/2026: activer ou retirer la seconde etape rend caducs les cookies « rester connecte ». */
+    public function testRememberMeCookiesStopWorkingWhenTheSecondStepIsTurnedOnOrOff(): void
+    {
+        $toLogin = function (): void {
+            $this->client->getCookieJar()->expire('MOCKSESSID');
+            $this->client->request('GET', '/account');
+            self::assertResponseRedirects();
+            self::assertStringContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
+        };
+        // Sans seconde etape: le cookie pose a la connexion ramene le compte sans mot de passe.
+        $this->password('lea');
+        self::assertNotNull($this->client->getCookieJar()->get('REMEMBERME'));
+        $this->client->getCookieJar()->expire('MOCKSESSID');
+        $this->client->request('GET', '/account');
+        self::assertResponseIsSuccessful();
+
+        // La seconde etape est activee: ce cookie ne vaut plus rien, il faut le mot de passe puis le code.
+        [$secret] = $this->enable('lea');
+        $toLogin();
+
+        // Connexion complete: nouveau cookie, qui tombe a son tour quand la seconde etape est retiree.
+        $this->client->restart();
+        $this->password('lea');
+        $this->client->submit($this->codeForm($this->client->request('GET', '/2fa')), ['_auth_code' => $this->code($secret)]);
+        self::assertNotNull($this->client->getCookieJar()->get('REMEMBERME'));
+        $this->client->getCookieJar()->expire('MOCKSESSID');
+        $this->client->request('GET', '/account');
+        self::assertResponseIsSuccessful();
+        $this->secondStep()->disable($this->user('lea'));
+        static::getContainer()->get(EntityManagerInterface::class)->flush();
+        $toLogin();
+    }
+
     public function testABackupCodeWorksOnceAndWrongCodesAreCounted(): void
     {
         [$secret, $codes] = $this->enable('lea');
@@ -312,6 +345,46 @@ final class SecondStepTest extends WebTestCase
         $this->password('lea');
         $this->client->request('GET', '/account');
         self::assertResponseIsSuccessful();
+    }
+
+    /**
+     * Le mot de passe redemande a un utilisateur connecte n'est pas essayable sans fin: cinq mots de passe
+     * faux, et plus aucun n'est examine pendant un moment, meme le bon, sur tous les ecrans qui le redemandent.
+     */
+    public function testAPasswordAskedAgainIsNoLongerExaminedAfterFiveWrongTries(): void
+    {
+        $this->password('lea');
+        $crawler = $this->client->request('GET', '/account');
+        self::assertResponseIsSuccessful();
+        $delete = static fn (Crawler $page) => $page->filter('form[name="delete_account"]')->form();
+        for ($try = 1; $try <= 5; ++$try) {
+            $crawler = $this->client->submit($delete($crawler), ['delete_account[currentPassword]' => 'pas-le-bon-' . $try]);
+            self::assertStringContainsString('Mot de passe actuel incorrect', $crawler->filter('form[name="delete_account"]')->text(), 'essai ' . $try);
+        }
+        // Le sixieme essai porte le bon mot de passe: il n'est plus examine, le compte n'est pas supprime.
+        $crawler = $this->client->submit($delete($crawler), ['delete_account[currentPassword]' => self::PASSWORD]);
+        self::assertStringContainsString('Trop de mots de passe faux', $crawler->filter('form[name="delete_account"]')->text());
+        $this->user('lea');
+
+        // Le meme compteur vaut pour le changement de mot de passe...
+        $crawler = $this->client->request('GET', '/account');
+        $change = ['change_password[currentPassword]' => self::PASSWORD, 'change_password[newPassword][first]' => 'un-nouveau-mot-de-passe', 'change_password[newPassword][second]' => 'un-nouveau-mot-de-passe'];
+        $crawler = $this->client->submit($crawler->filter('form[name="change_password"]')->form(), $change);
+        self::assertStringContainsString('Trop de mots de passe faux', $crawler->filter('form[name="change_password"]')->text());
+        self::assertTrue(static::getContainer()->get(UserPasswordHasherInterface::class)->isPasswordValid($this->user('lea'), self::PASSWORD));
+        // ... et pour l'activation de la seconde etape.
+        $this->client->submit($this->client->request('GET', '/account')->filter('form[action="/account/second-step/start"]')->form());
+        $crawler = $this->client->followRedirect();
+        $this->client->submit($crawler->filter('form[action="/account/second-step/enable"]')->form(), ['password' => self::PASSWORD, 'code' => '000000']);
+        self::assertStringContainsString('Trop de mots de passe faux', $this->flashes($this->client->followRedirect()));
+        self::assertFalse($this->secondStep()->isEnabled($this->user('lea')));
+
+        // Le delai passe (ici: les essais comptes sont oublies): le bon mot de passe est accepte de nouveau.
+        static::getContainer()->get('cache.rate_limiter')->clear();
+        $crawler = $this->client->request('GET', '/account');
+        $this->client->submit($crawler->filter('form[name="change_password"]')->form(), $change);
+        self::assertResponseRedirects('/account');
+        self::assertTrue(static::getContainer()->get(UserPasswordHasherInterface::class)->isPasswordValid($this->user('lea'), 'un-nouveau-mot-de-passe'));
     }
 
     public function testALostPhoneIsHandledByTheAdministratorOrFromTheServer(): void

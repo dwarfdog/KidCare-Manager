@@ -31,7 +31,7 @@
                                 <form method="post" action="{{ path('app_bank_category_archive', {publicId: category.publicId}) }}"
                                       data-controller="confirm" data-action="submit->confirm#submit"
                                       data-confirm-title-value="Archiver la catégorie « {{ category.name }} » ?"
-                                      data-confirm-text-value="Elle ne sera plus proposée. Les opérations qui la portent la conservent. L'archivage est sans retour."
+                                      {% set bound = courseFamilies[category.id]|default([]) %}data-confirm-text-value="Elle ne sera plus proposée. Les opérations qui la portent la conservent. L'archivage est sans retour.{% if bound %} Attention : {{ bound|length > 1 ? 'les familles' : 'la famille' }} des Courses {{ bound|map(name => '« ' ~ name ~ ' »')|join(', ') }} y {{ bound|length > 1 ? 'sont rattachées' : 'est rattachée' }} : un ticket qui en contient ne pourra plus être confirmé tant que ce rattachement n'est pas changé (Courses, « Familles et sous-catégories »).{% endif %}"
                                       data-confirm-confirm-text-value="Archiver">
                                     <input type="hidden" name="_token" value="{{ csrf_token('bank_category_archive_' ~ category.publicId) }}">
                                     {{ icons.button('box-archive', 'Archiver ' ~ category.name, 'danger') }}

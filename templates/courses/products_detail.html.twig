@@ -5,7 +5,7 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="rounded-lg border border-slate-200 bg-white" x-data="{ q: '', cat: '' }">
+<div class="rounded-lg border border-slate-200 bg-white" x-data="{ q: '', cat: '', plain: (s) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '') }">
     <div class="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 px-5 py-4">
         <div>
             <h1 class="text-lg font-semibold">Produits, vue détaillée <span class="text-sm font-normal text-slate-500">({{ products|length }})</span></h1>
@@ -24,7 +24,7 @@
                 </select>
             </label>
             <a href="{{ path('app_courses_products') }}" class="rounded-md border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50"><i class="fa-solid fa-layer-group"></i> Vue par nom usuel</a>
-            {% set unclassified = products|filter(p => p.category is null or p.category.name|lower == 'autres')|length %}
+            {% set unclassified = products|filter(p => p.unclassified)|length %}
             {% if unclassified %}<a href="{{ path('app_courses_products_classify') }}" class="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-100"><i class="fa-solid fa-tags"></i> Classer {{ unclassified }} produit{{ unclassified > 1 ? 's' }} en « Autres »</a>{% endif %}
             <a href="{{ path('app_courses_product_new') }}" class="rounded-md bg-teal-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-teal-800"><i class="fa-solid fa-plus"></i> Nouveau produit</a>
         </div>
@@ -46,7 +46,7 @@
             </thead>
             <tbody class="divide-y divide-slate-100">
                 {% for product in products %}
-                    <tr class="hover:bg-slate-50" x-show="(q === '' || $el.dataset.text.includes(q.toLowerCase())) && (cat === '' || $el.dataset.category === cat)" data-text="{{ (productManager.name(product) ~ ' ' ~ organizer.usualName(product) ~ ' ' ~ organizer.brand(product))|lower }}" data-category="{{ product.category ? product.category.name : 'Sans catégorie' }}">
+                    <tr class="hover:bg-slate-50" x-show="(q === '' || plain($el.dataset.text).includes(plain(q))) && (cat === '' || $el.dataset.category === cat)" data-text="{{ (productManager.name(product) ~ ' ' ~ organizer.usualName(product) ~ ' ' ~ organizer.brand(product))|lower }}" data-category="{{ product.category ? product.category.name : 'Sans catégorie' }}">
                         <td class="px-5 py-3 text-sm font-medium">{{ productManager.name(product) }}</td>
                         <td class="px-5 py-3 text-sm text-slate-500">{% if product.group %}<a href="{{ course_card_url(product) }}" data-card-url="{{ course_card_url(product) }}" class="text-teal-700 hover:underline">{{ organizer.usualName(product) }}</a>{% else %}—{% endif %}</td>
                         <td class="px-5 py-3 text-sm text-slate-500">{{ organizer.brand(product) ?? '—' }}</td>

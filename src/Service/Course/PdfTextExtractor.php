@@ -3,6 +3,7 @@
 namespace App\Service\Course;
 
 use Smalot\PdfParser\Parser as PdfParser;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 /**
@@ -16,6 +17,9 @@ final class PdfTextExtractor implements CourseTextExtractorInterface, CourseAlte
 {
     private const MIN_NATIVE_TEXT_LENGTH = 20;
     private const RASTER_RESOLUTION = 300;
+
+    /** Duree maximale de la conversion d'un PDF en images, en secondes. */
+    private const RASTER_TIMEOUT = 180;
 
     public function __construct(
         private readonly ImageTextExtractor $imageExtractor,
@@ -172,15 +176,23 @@ final class PdfTextExtractor implements CourseTextExtractorInterface, CourseAlte
             // contextes serveur (ex: process Apache lance manuellement, sans session utilisateur normale)
             // n'ont pas ces variables definies, ce qui fait echouer Ghostscript des le demarrage. On les
             // force explicitement plutot que de dependre de l'environnement du process parent.
-            $process->run(null, ['TEMP' => sys_get_temp_dir(), 'TMP' => sys_get_temp_dir()]);
+            // 60 secondes (le delai d'origine) ne suffisent pas toujours a une petite machine pour un PDF de
+            // quelques pages a 300 points par pouce.
+            $process->setTimeout(self::RASTER_TIMEOUT);
+            try {
+                $process->run(null, ['TEMP' => sys_get_temp_dir(), 'TMP' => sys_get_temp_dir()]);
+            } catch (ProcessTimedOutException) {
+                // Le message d'origine recopie toute la ligne de commande: il n'a rien a faire a l'ecran.
+                throw new \RuntimeException(sprintf('La conversion de ce PDF en image par Ghostscript a dépassé %d secondes et a été arrêtée. Importez le ticket en photo, ou un PDF de moins de pages.', self::RASTER_TIMEOUT));
+            }
 
             if (!$process->isSuccessful()) {
                 throw new \RuntimeException(sprintf(
                     "Ce PDF ne contient pas de texte lisible directement (c'est sans doute un ticket scanné) et " .
                     "sa conversion en image par Ghostscript a échoué. Vérifiez l'installation de " .
-                    "Ghostscript (GHOSTSCRIPT_BINARY_PATH=%s), ou importez le ticket en photo. Erreur : %s",
-                    $this->ghostscriptBinaryPath,
-                    trim($process->getErrorOutput()) ?: trim($process->getOutput())
+                    "Ghostscript (réglage GHOSTSCRIPT_BINARY_PATH), ou importez le ticket en photo. Erreur : %s",
+                    // Premiere ligne seulement, sans le chemin du programme: le reste n'a rien a faire a l'ecran.
+                    mb_substr(trim((string) strtok(trim($process->getErrorOutput()) ?: trim($process->getOutput()), "\r\n")), 0, 200)
                 ));
             }
 

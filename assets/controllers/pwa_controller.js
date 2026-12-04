@@ -11,12 +11,15 @@ import { count, clear } from '../lib/offline';
 // « unsupported » (navigateur sans service worker).
 const DISMISS_KEY = 'pwa-install-later';
 const DISMISS_DAYS = 30;
+// Compte dont les donnees sont gardees dans cet appareil (pages de la liste, gestes en attente).
+const ACCOUNT_KEY = 'pwa-account';
 
 export default class extends Controller {
-    static values = { workerUrl: String, courses: Boolean };
+    static values = { workerUrl: String, courses: Boolean, account: String };
 
     connect() {
         this.prompt = null;
+        this.otherAccount();
         const root = document.documentElement;
         if (!window.isSecureContext) {
             root.dataset.pwa = 'insecure';
@@ -28,19 +31,47 @@ export default class extends Controller {
         this.onLogout = (event) => this.logout(event);
         document.addEventListener('click', this.onLogout, true);
         document.addEventListener('submit', this.onLogout, true);
+        // Ecoute apres les autres: la demande de confirmation annule le premier envoi du formulaire, et seul
+        // l'envoi confirme arrive ici sans etre annule.
+        this.onPurge = (event) => this.purgeThenSubmit(event);
+        document.addEventListener('submit', this.onPurge);
         this.onPrompt = (event) => {
             event.preventDefault();
             this.prompt = event;
             this.offerInstall();
         };
         window.addEventListener('beforeinstallprompt', this.onPrompt);
-        window.addEventListener('appinstalled', () => this.dismissBanner());
+        this.onInstalled = () => this.dismissBanner();
+        window.addEventListener('appinstalled', this.onInstalled);
     }
 
     disconnect() {
         document.removeEventListener('click', this.onLogout, true);
         document.removeEventListener('submit', this.onLogout, true);
+        document.removeEventListener('submit', this.onPurge);
         window.removeEventListener('beforeinstallprompt', this.onPrompt);
+        window.removeEventListener('appinstalled', this.onInstalled);
+    }
+
+    // Un autre compte s'est connecte sur cet appareil sans que le precedent soit passe par « Deconnexion »
+    // (session expiree, puis autre connexion): rien du compte precedent ne doit rester, ni la page gardee de
+    // sa liste, ni ses gestes en attente.
+    async otherAccount() {
+        if (!this.accountValue) return;
+        let previous = null;
+        try {
+            previous = window.localStorage.getItem(ACCOUNT_KEY);
+            window.localStorage.setItem(ACCOUNT_KEY, this.accountValue);
+        } catch (error) {
+            return;
+        }
+        if (previous === null || previous === this.accountValue) return;
+        try { window.localStorage.removeItem('courses-shop'); } catch (error) { /* rien */ }
+        try { await clear(); } catch (error) { /* rien */ }
+        try {
+            // Les fichiers compiles ne sont a personne: seules les pages et le fichier partage sont retires.
+            if (window.caches) await Promise.all((await caches.keys()).filter((name) => !name.startsWith('courses-statique-')).map((name) => caches.delete(name)));
+        } catch (error) { /* rien */ }
     }
 
     async register() {
@@ -83,6 +114,24 @@ export default class extends Controller {
             return;
         }
         this.leaving = true;
+        await this.empty();
+        if (found.element.tagName === 'FORM') found.element.submit();
+        else window.location.href = found.url.href;
+    }
+
+    // Suppression du compte (formulaire marque data-pwa-purge): comme a la deconnexion, ni les pages gardees
+    // ni les gestes en attente de ce compte ne restent dans l'appareil.
+    async purgeThenSubmit(event) {
+        const form = event.target;
+        if (!form || !form.matches || !form.matches('form[data-pwa-purge]') || event.defaultPrevented || this.leaving) return;
+        event.preventDefault();
+        this.leaving = true;
+        try { window.localStorage.removeItem('courses-shop'); } catch (error) { /* rien */ }
+        await this.empty();
+        form.submit();
+    }
+
+    async empty() {
         try { await clear(); } catch (error) { /* rien */ }
         try {
             const registration = await navigator.serviceWorker?.getRegistration();
@@ -90,8 +139,6 @@ export default class extends Controller {
             // Le message part, mais la page change tout de suite: on vide aussi d'ici, ce qui ne depend de personne.
             if (window.caches) await Promise.all((await caches.keys()).map((name) => caches.delete(name)));
         } catch (error) { /* rien */ }
-        if (found.element.tagName === 'FORM') found.element.submit();
-        else window.location.href = found.url.href;
     }
 
     // --- Installation ---

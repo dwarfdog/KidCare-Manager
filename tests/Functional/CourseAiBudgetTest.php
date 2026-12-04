@@ -7,6 +7,7 @@ use App\Entity\User;
 use App\Service\Course\Ai\AnthropicProductClient;
 use App\Service\Course\Ai\CourseAiBudget;
 use App\Service\Course\Ai\CourseAiBudgetException;
+use App\Service\Course\Ai\CourseAiException;
 use App\Service\Course\Ai\CourseAiPricing;
 use App\Service\Course\Ai\CourseAiReader;
 use App\Tests\Support\FakeReceiptAiClient;
@@ -133,6 +134,20 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertSame([10, 10, false, 10.0, 0.0, 10.0, true, 9.2], [$status['chosen'], $status['paid'], $status['awaiting'], $status['limit'], $status['spent'], $status['remaining'], $status['open'], $status['limitEuro']]);
         self::assertNotNull($status['paidAt']);
 
+        // Le meme formulaire envoye une seconde fois (double appui): rien n'est reecrit, la date du paiement reste.
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $settings = $manager->getRepository(\App\Entity\CourseSettings::class)->findOneBy(['user' => $this->user('simple')]);
+        (new \ReflectionProperty(\App\Entity\CourseSettings::class, 'aiPlanPaidAt'))->setValue($settings, new \DateTime('2026-01-02 03:04:05'));
+        $manager->flush();
+        $this->client->submit($row->filter('form[action$="/plan-paid"]')->form());
+        self::assertResponseRedirects('/admin');
+        $again = $this->client->followRedirect();
+        self::assertStringContainsString('déjà marqué payé', implode(' | ', array_merge(...array_values(json_decode((string) $again->filter('#flash-messages')->attr('data-flashes'), true) ?: [[]]))));
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $manager->clear();
+        $settings = $manager->getRepository(\App\Entity\CourseSettings::class)->findOneBy(['user' => $this->user('simple')]);
+        self::assertSame([10, '2026-01-02'], [$settings->getAiPlanPaid(), $settings->getAiPlanPaidAt()?->format('Y-m-d')]);
+
         // Autre palier choisi: l'ancien reste actif tant que le nouveau n'est pas paye.
         self::assertTrue($this->budget()->choose($this->user('simple'), 15));
         static::getContainer()->get(EntityManagerInterface::class)->flush();
@@ -208,6 +223,42 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertCount(1, FakeReceiptAiClient::$calls);
         self::assertSame(0.04, $budget->spent($simple));
         self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM course_ai_usage WHERE status = ?', [CourseAiUsage::STATUS_RESERVED]));
+    }
+
+    /**
+     * Une demande a plusieurs tours (recherche sur le web) peut echouer apres des tours deja rendus, donc
+     * factures par Anthropic: ce qu'ils ont consomme reste compte dans le budget. Avant, l'echec valait 0 $.
+     */
+    public function testACallThatFailsAfterBilledTurnsStillCountsWhatTheyCost(): void
+    {
+        $budget = $this->budget();
+        $simple = $this->user('simple');
+        $budget->choose($simple, 5);
+        $budget->markPaid($simple);
+        static::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        $usage = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRODUCTS, CourseAiUsage::TRIGGER_MANUAL, 0.93, 8);
+        self::assertSame(0.93, $budget->spent($simple));
+        $spent = ['model' => 'claude-opus-5-5', 'inputTokens' => 20000, 'cachedTokens' => 0, 'cacheWriteTokens' => 0, 'outputTokens' => 2000, 'webSearches' => 3, 'openSearches' => 1, 'turns' => 2];
+        $budget->settleFailure($usage, (new CourseAiException('Le service Claude n\'a pas pu être joint (réseau, délai dépassé).'))->withSpent($spent));
+        $cost = CourseAiPricing::cost($spent);
+        self::assertGreaterThan(0.05, $cost);
+        self::assertSame($cost, $budget->spent($simple));
+        self::assertSame(['error', 20000, 2000, 3], array_values($this->connection()->fetchAssociative('SELECT status, input_tokens, output_tokens, web_searches FROM course_ai_usage WHERE id = ?', [$usage->getId()]) ?: []));
+
+        // Un echec avant toute reponse (premier tour) n'a rien coute: la reservation est rendue en entier.
+        $second = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRICES, CourseAiUsage::TRIGGER_MANUAL, 2.0);
+        $budget->settleFailure($second, (new CourseAiException('La demande à Claude a échoué.'))->withSpent(['model' => 'claude-opus-5-5', 'inputTokens' => 0, 'cachedTokens' => 0, 'cacheWriteTokens' => 0, 'outputTokens' => 0, 'webSearches' => 0, 'turns' => 1]));
+        self::assertSame([$cost, CourseAiUsage::STATUS_ERROR, 0.0], [$budget->spent($simple), $second->getStatus(), $second->getEstimatedCost()]);
+
+        // Budget epuise: la demande est arretee avant tout travail de preparation (masquage de l'image).
+        $this->connection()->executeStatement('UPDATE course_ai_usage SET estimated_cost = 5 WHERE id = ?', [$usage->getId()]);
+        try {
+            $budget->assertOpen($simple);
+            self::fail('Un budget epuise ne laisse rien preparer.');
+        } catch (CourseAiBudgetException $exception) {
+            self::assertStringContainsString('il ne reste rien sur 4,60 €', $exception->getMessage());
+        }
     }
 
     public function testAnAdministratorHasNoPlanButAGuardHeCanChange(): void

@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { sessionExpired, showSessionExpired } from '../lib/session';
+import { unitPriceText } from '../lib/money-text';
 
 // La relecture avec le ticket sous les yeux (proposition F), sur le formulaire de relecture
 // (templates/courses/review.html.twig, _review_viewer.html.twig):
@@ -207,9 +208,8 @@ export default class extends Controller {
             return;
         }
         cell.dataset.last = data.last;
-        const money = (value) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(Number(value));
-        // « 1,42 € » pour une piece, « 1,42 € / kg » quand le serveur a compare au kilo ou au litre.
-        const price = money(data.last) + (data.unit && data.unit !== 'piece' ? ' / ' + data.unit : '');
+        // Ecrit comme partout ailleurs: « 1,42 € / pièce », « 1,42 € / kg » quand le serveur a compare au kilo ou au litre.
+        const price = unitPriceText(data.last, data.unit || 'piece');
         const date = data.lastDate ? new Date(data.lastDate + 'T12:00:00').toLocaleDateString('fr-FR') : '';
         const where = data.lastStore ? ' chez ' + data.lastStore : '';
         const direction = data.kind === 'low' ? 'beaucoup plus bas' : 'beaucoup plus élevé';

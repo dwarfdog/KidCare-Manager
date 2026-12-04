@@ -19,6 +19,8 @@ const PAGE_PATTERN = /^\/courses(\/shopping-lists\/[0-9A-HJKMNP-TV-Z]{26})?\/?$/
 const SHARE_PATH = '/courses/upload/partage';
 // Au-dela de ce delai sans reponse du serveur (mauvais reseau en magasin), la copie gardee est servie.
 const NETWORK_TIMEOUT = 4000;
+// Un fichier compile pour la production porte son empreinte dans son nom (app.1a2b3c4d.js).
+const HASHED = /\.[0-9a-f]{8,}(\.[a-z0-9]+)+$/i;
 
 self.addEventListener('install', () => {
     self.skipWaiting();
@@ -54,7 +56,7 @@ async function precache(urls) {
         if (!isBuild && !isPage) continue;
         try {
             const cache = await caches.open(isBuild ? STATIC : PAGES);
-            if (isBuild && await cache.match(url.pathname)) continue;
+            if (isBuild && HASHED.test(url.pathname) && await cache.match(url.pathname)) continue;
             const response = await fetch(url.pathname + (isPage ? url.search : ''), { credentials: 'same-origin', headers: { 'X-Requested-With': 'precache' } });
             if (keepable(response, isPage)) await cache.put(isPage ? pageKey(url) : url.pathname, response);
         } catch (error) { /* hors ligne ou erreur: rien a garder */ }
@@ -86,7 +88,7 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname.startsWith('/_wdt') || url.pathname.startsWith('/_profiler')) return;
 
     if (url.pathname.startsWith('/build/')) {
-        event.respondWith(fromCacheThenNetwork(request, url));
+        event.respondWith(HASHED.test(url.pathname) ? fromCacheThenNetwork(request, url) : buildThenCache(request, url));
         return;
     }
     if (request.mode === 'navigate' && PAGE_PATTERN.test(url.pathname)) {
@@ -94,14 +96,44 @@ self.addEventListener('fetch', (event) => {
     }
 });
 
-// Les fichiers compiles portent leur empreinte dans leur nom: la copie gardee est toujours la bonne.
+// Fichier compile dont le nom porte l'empreinte: la copie gardee est toujours la bonne.
 async function fromCacheThenNetwork(request, url) {
     const cache = await caches.open(STATIC);
     const hit = await cache.match(url.pathname);
     if (hit) return hit;
     const response = await fetch(request);
-    if (response.ok) cache.put(url.pathname, response.clone());
+    if (response.ok) {
+        await cache.put(url.pathname, response.clone());
+        dropOlder(cache, url.pathname);
+    }
     return response;
+}
+
+// Une nouvelle compilation vient d'arriver: les anciennes versions du meme fichier ne serviront plus.
+async function dropOlder(cache, pathname) {
+    const stem = (path) => path.replace(/\.[0-9a-f]{8,}(?=(\.[a-z0-9]+)+$)/i, '');
+    try {
+        const wanted = stem(pathname);
+        for (const request of await cache.keys()) {
+            const path = new URL(request.url).pathname;
+            if (path !== pathname && HASHED.test(path) && stem(path) === wanted) await cache.delete(request);
+        }
+    } catch (error) { /* rien a retirer */ }
+}
+
+// Fichier compile sans empreinte (compilation de developpement): son nom ne change pas quand il change. Le
+// reseau d'abord, donc; la copie ne sert que sans reseau.
+async function buildThenCache(request, url) {
+    const cache = await caches.open(STATIC);
+    try {
+        const response = await fetch(request);
+        if (response.ok) cache.put(url.pathname, response.clone());
+        return response;
+    } catch (error) {
+        const hit = await cache.match(url.pathname);
+        if (hit) return hit;
+        throw error;
+    }
 }
 
 // Page: le reseau d'abord, pour que la liste soit a jour; sans reseau (ou trop lent), la derniere copie.

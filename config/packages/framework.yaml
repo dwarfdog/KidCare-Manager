@@ -27,6 +27,11 @@ framework:
             policy: fixed_window
             limit: 5
             interval: '15 minutes'
+        # Mot de passe redemande a un utilisateur connecte (App\Security\PasswordCheck): essais faux par compte.
+        password_check:
+            policy: fixed_window
+            limit: 5
+            interval: '15 minutes'
 
     #esi: true
     #fragments: true

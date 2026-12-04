@@ -160,11 +160,6 @@ class CourseReceiptPayment
         return $this;
     }
 
-    public function isOutsideBank(): bool
-    {
-        return $this->account === null;
-    }
-
     public function getBankTransaction(): ?BankTransaction
     {
         return $this->bankTransaction;

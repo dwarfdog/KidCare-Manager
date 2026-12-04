@@ -94,7 +94,8 @@ final class CourseProductMatcher
         // Le code-barres identifie le produit sans ambiguite, quel que soit le libelle du magasin.
         if ($barcode !== null && $barcode !== '') {
             foreach ($catalog as $entry) {
-                if ($entry['product']->getBarcode() === $barcode) {
+                // « 0123456789012 » et « 123456789012 » sont le meme code.
+                if (CourseBarcodeLookup::same((string) $entry['product']->getBarcode(), $barcode)) {
                     return $entry['product'];
                 }
             }
@@ -119,6 +120,42 @@ final class CourseProductMatcher
         }
 
         return null;
+    }
+
+    /**
+     * Pour l'ecran de relecture: parmi des lignes deja rapprochees d'un produit, lesquelles ne le sont que
+     * par ressemblance (« Lait » pour « CHOCOLAT AU LAIT 100G »), donc a verifier. Un rapprochement est sûr
+     * par le code-barres, par un libelle deja associe a ce produit dans ce magasin, ou par un nom identique:
+     * les memes regles que matchExact(). Les alias du magasin sont lus en une fois.
+     *
+     * @param array<int, array{label: string, product: ?CourseProduct, barcode: ?string}> $lines
+     *
+     * @return array<int, bool>
+     */
+    public function approximate(User $user, array $lines, ?CourseStore $store): array
+    {
+        $aliases = [];
+        if ($store !== null && $store->getId() !== null && array_filter($lines, static fn (array $line): bool => $line['product'] !== null) !== []) {
+            foreach ($this->aliases->findBy(['user' => $user, 'store' => $store]) as $alias) {
+                $aliases[$alias->getNormalizedLabel()] = $alias->getProduct();
+            }
+        }
+        $flags = [];
+        foreach ($lines as $index => $line) {
+            $product = $line['product'];
+            if ($product === null) {
+                $flags[$index] = false;
+                continue;
+            }
+            $normalized = CourseStoreAlias::normalize($line['label']);
+            $flags[$index] = !(
+                ($line['barcode'] !== null && $line['barcode'] !== '' && CourseBarcodeLookup::same((string) $product->getBarcode(), $line['barcode']))
+                || ($normalized !== '' && ($aliases[$normalized] ?? null) === $product)
+                || CourseStoreAlias::normalize($this->encryption->decrypt($product->getEncryptedName())) === $normalized
+            );
+        }
+
+        return $flags;
     }
 
     /** Alias magasin + libelle, y compris celui appris plus tot dans la meme requete. */

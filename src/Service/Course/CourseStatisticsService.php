@@ -3,13 +3,14 @@
 namespace App\Service\Course;
 
 use App\Entity\User;
+use App\Repository\CourseReceiptPaymentRepository;
 use App\Repository\CourseReceiptRepository;
 use App\Service\BankEncryptionService;
 use App\Service\BankStatisticsService;
 
 /**
- * Petit resume Courses pour le tableau de bord principal (App\Service\HomeDashboardService) et la page
- * d'accueil du module. Agregation en PHP sur les tickets confirmes de la periode courante, meme approche
+ * Petit resume Courses pour le tableau de bord principal (App\Service\HomeDashboardService) et l'ecran
+ * « Depenses » du module (l'accueil du module est « Mes courses »). Agregation en PHP sur les tickets confirmes de la periode courante, meme approche
  * que App\Service\BankStatisticsService::dashboard().
  *
  * La periode suit la "periode de vie" de Bank Manager (du dernier salaire jusqu'a la veille du prochain,
@@ -23,6 +24,7 @@ final class CourseStatisticsService
         private readonly CourseReceiptRepository $receiptRepository,
         private readonly BankEncryptionService $encryption,
         private readonly BankStatisticsService $bankStatistics,
+        private readonly CourseReceiptPaymentRepository $paymentRepository,
     ) {
     }
 
@@ -47,11 +49,14 @@ final class CourseStatisticsService
 
         return [
             'periodSpend' => round($periodSpend, 2),
+            // La part de cette depense qu'aucune operation de la Banque ne porte: elle explique l'ecart avec le
+            // total « Courses » de la Banque, qui n'additionne que des operations (decision du 04/12/2026).
+            'periodOutsideBank' => $this->paymentRepository->sumOutsideBank($user, $periodReceipts),
             'periodReceiptCount' => count($periodReceipts),
             'periodLabel' => $periodLabel,
             'pendingReviewCount' => count($pendingReceipts),
             'storeBreakdown' => array_map(static fn ($name, $amount) => ['store' => $name, 'amount' => round($amount, 2)], array_keys($byStore), array_values($byStore)),
-            'recentReceipts' => array_slice($this->receiptRepository->findConfirmedForUser($user, 5), 0, 5),
+            'recentReceipts' => $this->receiptRepository->findConfirmedForUser($user, 5),
         ];
     }
 

@@ -90,7 +90,7 @@
     <section class="rounded-lg border border-slate-200 bg-white" data-dashboard-widget="courses" data-widget-content>
         <div class="flex items-center justify-between border-b border-slate-200 px-5 py-4"><div><p class="text-sm font-semibold uppercase tracking-wide text-teal-700">Courses</p><h2 class="text-lg font-semibold">{{ courses.periodLabel }}</h2></div><a href="{{ path('app_courses_index') }}" class="text-sm font-medium text-teal-700">Ouvrir Courses →</a></div>
         <div class="grid grid-cols-1 gap-3 p-5 sm:grid-cols-3">
-            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Dépense de la période</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.periodSpend|number_format(2, ',', ' ') }} €</p></div>
+            <div class="rounded-lg border border-slate-200 bg-white p-4"><p class="text-sm text-slate-500">Dépense de la période</p><p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.periodSpend|number_format(2, ',', ' ') }} €</p>{% if courses.periodOutsideBank|default(0) > 0 %}<p class="mt-1 text-xs text-slate-500" data-tippy-content="Espèces, titres-restaurant, bons d'achat : ce montant n'est dans aucune opération de la Banque.">dont {{ courses.periodOutsideBank|number_format(2, ',', ' ') }} € hors Banque</p>{% endif %}</div>
             <div class="rounded-lg border {{ courses.pendingReviewCount > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white' }} p-4">
                 <p class="text-sm {{ courses.pendingReviewCount > 0 ? 'text-amber-800' : 'text-slate-500' }}">Tickets à relire</p>
                 <p class="mt-2 text-xl font-semibold tabular-nums">{{ courses.pendingReviewCount }}</p>

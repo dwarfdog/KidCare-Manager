@@ -26,6 +26,10 @@ final class CourseContentParser
     public static function parse(string $label): ?array
     {
         $label = mb_strtolower($label);
+        // « 1.000 g », « 1.500 ml »: en grammes ou en millilitres, un point suivi de trois chiffres separe les
+        // milliers (personne ne vend 1 g au milligramme pres). Lu comme une decimale, le prix au kilo etait
+        // multiplie par mille.
+        $label = preg_replace('/(?<![\d.,])([1-9])\.(\d{3})(?=\s?(?:gr|g|ml)(?![a-z]))/u', '$1$2', $label) ?? $label;
 
         // "6x1,15l", "16 x 125 g", "6*33cl": un lot de n contenants.
         if (preg_match('/(?<![\d.,])(?<count>\d{1,3})\s?[x×*]\s?(?<size>\d{1,4}(?:[.,]\d{1,3})?)\s?(?<unit>kg|gr|g|cl|ml|l)(?![a-z])/u', $label, $m) === 1) {

@@ -4,7 +4,6 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -61,10 +60,13 @@ final class DmReader extends AbstractReceiptReader
         $total = isset($lines[$end]) && preg_match('/(' . self::M . ')/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 5); $index < $stop; ++$index) {
-            if (preg_match('/^(?<label>[\p{L} .-]{2,24}?)\s+EUR\s+-?\s?(?<amount>' . self::M . ')$/u', $lines[$index], $m) === 1 && preg_match('/^(MwSt|Summe)/i', $m['label']) !== 1) {
+            if (preg_match('/^(?<label>[\p{L} .-]{2,24}?)\s+EUR\s+-?\s?(?<amount>' . self::M . ')$/u', $lines[$index], $m) === 1 && preg_match('/^(MwSt|Summe|R[uü]ckgeld)/iu', $m['label']) !== 1) {
                 $payments[] = $this->payment($m['label'], $this->money($m['amount']));
             }
         }
+
+        // « Rückgeld EUR -17,05 » est la monnaie rendue, pas un paiement de plus.
+        $payments = $this->withChange($payments, $this->changeIn($lines, $end + 1, $end + 7));
 
         $city = $this->cityFromPostalLine($lines, 6);
 

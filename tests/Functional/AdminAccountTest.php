@@ -94,6 +94,69 @@ final class AdminAccountTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    /** Decision du 04/12/2026: l'identifiant d'un administrateur ne se prend ni a l'inscription ni en se renommant. */
+    public function testAnAdministratorLoginIsTakenNeitherAtRegistrationNorByRenaming(): void
+    {
+        $open = [array_key_exists('REGISTRATION_OPEN', $_ENV), $_ENV['REGISTRATION_OPEN'] ?? null, array_key_exists('REGISTRATION_OPEN', $_SERVER), $_SERVER['REGISTRATION_OPEN'] ?? null];
+        $_ENV['REGISTRATION_OPEN'] = $_SERVER['REGISTRATION_OPEN'] = '1';
+        try {
+            $this->boot('chef, second');
+            $this->user('simple', []);
+            $users = function (): array {
+                $manager = static::getContainer()->get(EntityManagerInterface::class);
+                $manager->clear();
+
+                return array_map(static fn (User $user): string => (string) $user->getUsername(), $manager->getRepository(User::class)->findBy([], ['id' => 'ASC']));
+            };
+
+            $register = function (string $username): void {
+                $crawler = $this->client->request('GET', '/register');
+                self::assertResponseIsSuccessful();
+                $form = $crawler->filter('form[name="registration_form"]')->form(['registration_form[username]' => $username, 'registration_form[plainPassword]' => 'mot-de-passe-invente', 'registration_form[agreeTerms]' => true]);
+                $this->client->submit($form);
+            };
+            // Inscription sous l'identifiant d'un administrateur qui n'a pas encore de compte: refusee.
+            $register('second');
+            self::assertStringContainsString('Cet identifiant est réservé', (string) $this->client->getResponse()->getContent());
+            self::assertSame(['simple'], $users());
+            // Un autre identifiant passe (une majuscule de difference n'est pas le meme identifiant).
+            $register('Second');
+            self::assertResponseRedirects();
+            self::assertSame(['simple', 'Second'], $users());
+
+            // Se renommer en l'identifiant d'un administrateur: refuse, le compte garde son identifiant.
+            $this->client->restart();
+            $this->login('simple');
+            $rename = function (string $username): void {
+                $crawler = $this->client->request('GET', '/account');
+                self::assertResponseIsSuccessful();
+                $this->client->submit($crawler->filter('form[name="profile"]')->form(['profile[username]' => $username]));
+            };
+            $rename('chef');
+            self::assertStringContainsString('Cet identifiant est réservé', (string) $this->client->getResponse()->getContent());
+            self::assertSame(['simple', 'Second'], $users());
+            $rename('simplement');
+            self::assertResponseRedirects('/account');
+            self::assertSame(['simplement', 'Second'], $users());
+
+            // Un administrateur garde son identifiant quand il enregistre son profil.
+            $this->user('chef', []);
+            $this->client->restart();
+            $this->login('chef');
+            $rename('chef');
+            self::assertResponseRedirects('/account');
+            self::assertContains(AdminAccounts::ROLE, $this->fresh('chef')->getRoles());
+        } finally {
+            unset($_ENV['REGISTRATION_OPEN'], $_SERVER['REGISTRATION_OPEN']);
+            if ($open[0]) {
+                $_ENV['REGISTRATION_OPEN'] = $open[1];
+            }
+            if ($open[2]) {
+                $_SERVER['REGISTRATION_OPEN'] = $open[3];
+            }
+        }
+    }
+
     private function boot(string $adminAccount): void
     {
         $_ENV['ADMIN_ACCOUNT'] = $_SERVER['ADMIN_ACCOUNT'] = $adminAccount;

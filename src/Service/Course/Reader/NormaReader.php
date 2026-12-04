@@ -4,7 +4,6 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -75,6 +74,8 @@ final class NormaReader extends AbstractReceiptReader
                 $this->namedDiscount($items, $this->label($m['label']), $this->money($m['amount']));
             }
         }
+
+        $payments = $this->withChange($payments, $this->changeIn($lines, $end, count($lines)));
 
         $city = $this->cityFromPostalLine($lines, 6);
 

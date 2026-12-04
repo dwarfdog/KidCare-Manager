@@ -40,6 +40,23 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
     }
 
     /**
+     * Lit en une requete les produits (avec leur nom usuel) et les familles des lignes d'un ticket: la page
+     * du ticket les affiche tous, et les relisait un par un.
+     */
+    public function loadProducts(CourseReceipt $receipt): void
+    {
+        $this->createQueryBuilder('l')
+            ->addSelect('p', 'g', 'c')
+            ->leftJoin('l.product', 'p')
+            ->leftJoin('p.group', 'g')
+            ->leftJoin('l.category', 'c')
+            ->andWhere('l.receipt = :receipt')
+            ->setParameter('receipt', $receipt)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Toutes les lignes des tickets confirmes (non archives) de l'utilisateur, avec le ticket/magasin/produit
      * charges en une seule requete pour l'agregation en PHP (evolution/comparatif de prix, statistiques).
      *

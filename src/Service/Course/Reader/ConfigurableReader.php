@@ -37,6 +37,9 @@ final class ConfigurableReader extends AbstractReceiptReader
         self::COLUMN_SKIP_OPTIONAL => 'Valeur à ignorer, si elle est présente',
     ];
 
+    /** Ligne d'un moyen de paiement, apres les articles. */
+    private const PAYMENT = '/^[^\p{L}]{0,3}(?<label>CB|Carte bancaire|Carte bleue|Carte|Esp[eè]ces|Ch[eè]que|Titres?[ -]restaurant|Bon d\'achat|Bon de r[ée]duction|Avoir|Visa|Mastercard|EC[- ]?Karte|Kartenzahlung|Girocard|Bar|Gutschein)\b[^\d-]*-?\s?(?<amount>' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu';
+
     public const LABEL_SAME = 'same';
     public const LABEL_BEFORE = 'before';
     public const LABEL_AFTER = 'after';
@@ -239,13 +242,34 @@ final class ConfigurableReader extends AbstractReceiptReader
         }
 
         $total = null;
+        $totalLine = null;
         if ($this->config['totalWord'] !== '') {
             $word = $this->fold($this->config['totalWord']);
-            foreach ($lines as $line) {
-                if (str_contains($this->fold($line), $word) && preg_match('/(' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu', $line, $m) === 1) {
-                    $total = $this->money($m[1]);
-                    break;
+            // Un sous-total n'est pas le total: les remises imprimees apres lui sont deja deduites du vrai
+            // total. Il ne sert que si aucune autre ligne ne porte le mot (ou si c'est le mot choisi).
+            $subtotal = '/sous[\s-]?total|s\s?\/\s?total|zwischensumme/u';
+            $wantsSubtotal = preg_match($subtotal, $word) === 1;
+            $fallback = null;
+            foreach ($lines as $number => $line) {
+                $folded = $this->fold($line);
+                if (!str_contains($folded, $word) || preg_match('/(' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu', $line, $m) !== 1) {
+                    continue;
                 }
+                if (!$wantsSubtotal && preg_match($subtotal, $folded) === 1) {
+                    $fallback ??= $this->money($m[1]);
+                    continue;
+                }
+                $total = $this->money($m[1]);
+                $totalLine = $number;
+                break;
+            }
+            $total ??= $fallback;
+        }
+        // Remises imprimees entre la fin des articles (un sous-total, souvent) et le total: elles font
+        // partie de la somme payee, et sont gardees comme lignes d'ajustement.
+        for ($index = $end + 1; $totalLine !== null && $index < $totalLine; ++$index) {
+            if (preg_match('/^(?<label>\p{L}.*?)\s+-\s?(?<amount>' . self::M . ')\s*\S{0,3}$/u', $lines[$index], $m) === 1 && preg_match(self::PAYMENT, $lines[$index]) !== 1) {
+                $items[] = $this->adjustment($this->label($m['label']), -$this->money($m['amount']));
             }
         }
 
@@ -255,7 +279,7 @@ final class ConfigurableReader extends AbstractReceiptReader
             $line = $lines[$index];
             if (preg_match('/^(?:Rendu|Monnaie|R[uü]ckgeld)\b[^\d]*?(' . self::M . ')/iu', $line, $m) === 1) {
                 $change += $this->money($m[1]);
-            } elseif (preg_match('/^[^\p{L}]{0,3}(?<label>CB|Carte bancaire|Carte bleue|Carte|Esp[eè]ces|Ch[eè]que|Titres?[ -]restaurant|Bon d\'achat|Bon de r[ée]duction|Avoir|Visa|Mastercard|EC[- ]?Karte|Kartenzahlung|Girocard|Bar|Gutschein)\b[^\d-]*-?\s?(?<amount>' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu', $line, $m) === 1) {
+            } elseif (preg_match(self::PAYMENT, $line, $m) === 1) {
                 $payments[] = $this->payment($m['label'], $this->money($m['amount']));
             }
         }

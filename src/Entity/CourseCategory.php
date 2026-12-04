@@ -11,6 +11,9 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Index(columns: ['user_id', 'archived_at'], name: 'IDX_COURSE_CATEGORY_USER_ARCHIVE')]
 class CourseCategory
 {
+    /** Nom de la famille de repli, creee avec le compte (App\Service\Course\CourseCategorySeeder). */
+    public const CATCH_ALL = 'Autres';
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -76,6 +79,15 @@ class CourseCategory
     public function getName(): string
     {
         return $this->name;
+    }
+
+    /**
+     * Vrai pour la famille « Autres », celle ou va ce qui n'est pas encore classe. La regle n'est ecrite
+     * qu'ici: les ecrans, le classement d'un coup et la confirmation sans relecture la demandent tous.
+     */
+    public function isCatchAll(): bool
+    {
+        return mb_strtolower($this->name) === mb_strtolower(self::CATCH_ALL);
     }
 
     public function setName(string $name): static

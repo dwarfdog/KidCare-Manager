@@ -225,8 +225,11 @@ elle est vide. Un seul ouvrier tourne à la fois (verrou) ; en lancer un second 
 
 - La page qui a envoyé le ticket n'attend pas : l'écran « Tickets » montre l'état de chaque ticket (dans la
   file, lecture en cours, nouvel essai, lecture non aboutie) et se met à jour seul.
-- Une lecture qui plante est reprise seule, trois fois au plus, avec un délai qui double. Après le dernier essai,
-  le ticket passe en « Échec de l'analyse » et le travail est rangé dans les échecs de la file.
+- Une lecture que l'outil ne mène pas au bout (Tesseract en panne, fichier illisible) n'est pas reprise : le
+  ticket passe tout de suite en « Échec de l'analyse », avec le message d'erreur.
+- Une erreur hors de la lecture elle-même (base occupée, ouvrier interrompu) est reprise seule, trois fois au
+  plus, avec un délai qui double. Après le dernier essai, le ticket passe en « Échec de l'analyse » et le travail
+  est rangé dans les échecs de la file.
 - Un travail payant (recherche des produits, prix du jour) n'est **jamais** rejoué après une erreur : il est
   rangé dans les échecs, pour ne pas payer deux fois.
 - Si le poste redémarre pendant une lecture, le travail reste dans la file : il est repris au prochain passage
@@ -361,6 +364,8 @@ Facultative : chacun l'active dans *Mon compte* avec une application d'authentif
 recopier), puis reçoit dix codes de secours à usage unique, montrés une seule fois.
 
 - Le code est demandé à chaque connexion par mot de passe, pas au retour par « rester connecté ».
+- Activer, retirer ou remettre à zéro la seconde étape (comme changer le mot de passe) annule les cookies
+  « rester connecté » de ce compte : chaque appareil devra se reconnecter une fois.
 - **Essais** : 5 codes faux en 15 minutes bloquent les codes du compte jusqu'à la fin du délai (réglage
   `rate_limiter: second_step` dans `config/packages/framework.yaml`). Les codes faux comptent aussi dans la
   limite d'essais de mot de passe de la même adresse. Un code déjà utilisé est refusé.

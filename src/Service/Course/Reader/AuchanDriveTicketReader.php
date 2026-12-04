@@ -4,7 +4,6 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -162,7 +161,11 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
         foreach (array_slice($lines, 0, 3) as $line) {
             $place = trim(preg_replace('/auchan\s?d+\s?r\s?ive/iu', '', $line) ?? '');
             if (preg_match('/^\p{L}[\p{L} -]{3,30}$/u', $place) === 1) {
-                return 'Auchan Drive ' . $this->city(preg_replace('/\s+/', '', $place) ?? $place);
+                // Seules des lettres isolees (« S A I N T », lecture optique d'un titre espace) sont recollees:
+                // « Saint Avold » garde ses deux mots.
+                $spaced = preg_match('/^(?:\p{L} ){3,}\p{L}$/u', $place) === 1;
+
+                return 'Auchan Drive ' . $this->city($spaced ? str_replace(' ', '', $place) : $place);
             }
         }
 

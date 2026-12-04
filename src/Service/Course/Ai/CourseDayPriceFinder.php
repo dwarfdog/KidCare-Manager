@@ -190,28 +190,21 @@ final class CourseDayPriceFinder
                 $response = $this->client->ask($model, self::SYSTEM, $instruction, 'record_prices', 'Record the result: one entry per product of the request, found or not. Call it exactly once, when your searches are finished; nothing is saved otherwise.', self::schema(), $searches, AnthropicProductClient::MAX_TOKENS, $fetches, $estimate);
             } catch (CourseAiException $exception) {
                 $this->errors[] = $storeName . ' : ' . $exception->getMessage();
-                $this->budget->settle($usage);
+                $this->budget->settleFailure($usage, $exception);
+                $summary['cost'] = round($summary['cost'] + $usage->getEstimatedCost(), 4);
                 $this->entityManager->flush();
                 continue;
             }
-            $cost = CourseAiPricing::cost($response);
-            $usage->setModel($response['model'] !== '' ? $response['model'] : $model)
-                ->setInputTokens($response['inputTokens'] + $response['cachedTokens'] + $response['cacheWriteTokens'])
-                ->setOutputTokens($response['outputTokens'])
-                ->setWebSearches($response['webSearches'])
-                ->setEstimatedCost($cost);
+            $rows = is_array($response['result']['prices'] ?? null) ? $response['result']['prices'] : null;
+            // Consommation, cout reel et issue de la demande: regles en un seul endroit (CourseAiBudget).
+            $cost = $this->budget->settleResponse($usage, $response, $rows !== null);
             $summary['webSearches'] += $response['webSearches'];
             $summary['cost'] = round($summary['cost'] + $cost, 4);
-            $rows = is_array($response['result']['prices'] ?? null) ? $response['result']['prices'] : null;
             if ($rows === null) {
-                $usage->setStatus($response['stopReason'] === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR);
                 $this->errors[] = $storeName . ' : ' . ($response['stopReason'] === 'refusal' ? 'Claude a décliné la recherche.' : ($response['stopReason'] === 'budget' ? 'recherche arrêtée, elle allait dépasser la somme réservée sur votre budget.' : 'Claude n\'a pas rendu de résultat.'));
-                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
-            $usage->setStatus(CourseAiUsage::STATUS_OK);
-            $this->budget->settle($usage);
             ++$summary['stores'];
 
             $found = 0;

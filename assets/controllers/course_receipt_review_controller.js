@@ -51,6 +51,7 @@ export default class extends Controller {
         if (amount) amount.min = kind === 'product' ? '0.01' : '';
         const label = row.querySelector('[data-review-amount-label]');
         if (label) {
+            // data-review-amount-label est le texte du libelle (un <span>), jamais le <label> qui entoure le champ.
             label.textContent = kind === 'product' ? 'Montant avant remise (€)'
                 : (kind === 'deposit' ? 'Consigne (€, négatif si rendue)' : 'Montant (€, négatif = remise)');
         }
@@ -108,6 +109,8 @@ export default class extends Controller {
         const row = event.currentTarget.closest('[data-payment-row]');
         this.syncAccount(row);
         row.dataset.selectedOperation = event.currentTarget.value;
+        // Choix fait par l'utilisateur: il est garde quand la liste se recharge.
+        delete row.dataset.autoNew;
         this.recompute();
     }
 
@@ -226,13 +229,22 @@ const text = (c) => `${c.date} · ${c.accountName} · ${c.label} · ${c.amount} 
         if (others.length > 0) options.push(group('Autres opérations du même montant, plus éloignées', others));
         select.replaceChildren(...options);
 
-        const known = wanted === 'new' || candidates.some((c) => c.id === wanted);
+        // « Creer une nouvelle operation » n'est garde d'un rechargement a l'autre que s'il a ete choisi par
+        // l'utilisateur (ou renvoye par le serveur). Pose d'office faute d'operation proche, il est reevalue:
+        // sinon, la date ou le montant une fois corriges, l'operation retrouvee ne serait pas selectionnee
+        // et la depense serait ecrite une seconde fois.
+        const keptNew = wanted === 'new' && row.dataset.autoNew !== '1';
+        const known = keptNew || candidates.some((c) => c.id === wanted);
         let value = known ? wanted : '';
+        delete row.dataset.autoNew;
         if (!known) {
             // Une seule operation proche: elle est choisie d'avance, avec son compte; sans operation
             // proche, c'est une creation (le compte reste a choisir).
             if (proposed.length === 1) value = proposed[0].id;
-            else if (proposed.length === 0 && !(data.taken || []).length) value = 'new';
+            else if (proposed.length === 0 && !(data.taken || []).length) {
+                value = 'new';
+                row.dataset.autoNew = '1';
+            }
         }
         select.value = value;
         row.dataset.selectedOperation = value;
@@ -247,6 +259,9 @@ const text = (c) => `${c.date} · ${c.accountName} · ${c.label} · ${c.amount} 
             hint.textContent = chosen.editable
                 ? `L'opération actuelle du ticket est de ${chosen.amount} € : créée par ce ticket, elle reste sélectionnée et prendra le montant de ce paiement à l'enregistrement.`
                 : `L'opération actuelle du ticket est de ${chosen.amount} € (écart de ${chosen.difference} € avec ce paiement). Elle vient de la Banque et garde son montant : corrigez le paiement, ou choisissez une autre opération.`;
+        } else if (only && value !== only.id) {
+            // Le texte dit ce qui est reellement selectionne: une operation proche existe, mais ce n'est pas elle.
+            hint.textContent = `Une opération de ${only.amount} € existe autour de cette date (${only.accountName}, « ${only.label} »), et vous avez choisi ${value === 'new' ? 'd\'en créer une nouvelle' : 'une autre opération'} : si c'est le même achat, rattachez-la plutôt, pour ne pas compter la dépense deux fois.`;
         } else if (only && only.sharedWith && only.sharedWith.length) {
             hint.textContent = only.waiting
                 ? `Aucune opération de ce montant, mais une opération de ${only.amount} € règle en une fois ce ticket et le ${only.sharedWith.join(' et le ')} : elle est sélectionnée. Ce ticket y prend sa part ; le reste garde la catégorie de l'opération jusqu'à la confirmation de l'autre ticket.`
@@ -262,7 +277,7 @@ const text = (c) => `${c.date} · ${c.accountName} · ${c.label} · ${c.amount} 
         } else {
             hint.textContent = amount && date ? 'Aucune opération de ce montant autour de cette date, sur aucun compte.' : 'Indiquez la date et le montant pour voir les opérations de la Banque.';
         }
-        hint.classList.toggle('text-amber-700', (proposed.length === 0 && (near.length > 0 || taken.length > 0)) || Boolean(chosen && chosen.difference && !chosen.editable));
+        hint.classList.toggle('text-amber-700', (proposed.length === 0 && (near.length > 0 || taken.length > 0)) || Boolean(chosen && chosen.difference && !chosen.editable) || Boolean(only && value !== only.id && !(chosen && chosen.difference)));
         this.recompute();
     }
 

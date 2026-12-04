@@ -4,7 +4,6 @@ namespace App\Service\Course;
 
 use App\Entity\CourseCategory;
 use App\Entity\CourseReceiptLine;
-use App\Entity\CourseStoreAlias;
 use App\Entity\User;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseReceiptLineRepository;
@@ -45,9 +44,6 @@ final class CourseCategorySuggester
         'bricolage jardin' => ['pile', 'piles', 'ampoule', 'ampoules', 'vis', 'terreau', 'outil', 'outils', 'tournevis', 'marteau', 'peinture', 'pinceau', 'graines', 'engrais', 'trimmer', 'batterien', 'gluhbirne', 'werkzeug', 'blumenerde'],
         'sport' => ['abdominaux', 'velo', 'halteres', 'fitness', 'yoga', 'running'],
     ];
-
-    /** Categorie de repli, donnee aux lignes que rien ne permet de classer: elle n'apprend rien. */
-    private const FALLBACK = 'autres';
 
     /** @var array<int, array{learned: array<string, array<int, int>>, categories: array<int, CourseCategory>, byName: array<string, CourseCategory>}> */
     private array $knowledge = [];
@@ -126,7 +122,7 @@ final class CourseCategorySuggester
             }
             // Seul ce que l'utilisateur a relu lui-meme apprend quelque chose: un ticket confirme sans
             // relecture porte les propositions de la machine, et "Autres" n'est qu'un repli.
-            if ($line->getReceipt()?->isAutoConfirmed() || mb_strtolower($category->getName()) === self::FALLBACK) {
+            if ($line->getReceipt()?->isAutoConfirmed() || $category->isCatchAll()) {
                 continue;
             }
             foreach ($this->words($this->encryption->decrypt($line->getEncryptedRawLabel())) as $word) {
@@ -144,7 +140,9 @@ final class CourseCategorySuggester
      */
     private function words(string $label, int $minLength = 3): array
     {
-        $normalized = strtr(CourseStoreAlias::normalize($label), [
+        // Minuscules et espaces reduits seulement: la table ci-dessous fait le reste. (La regle des alias,
+        // CourseStoreAlias::normalize(), retire aussi la ponctuation: elle ne sert pas ici.)
+        $normalized = strtr(mb_strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? '')), [
             'é' => 'e', 'è' => 'e', 'ê' => 'e', 'ë' => 'e', 'à' => 'a', 'â' => 'a', 'ç' => 'c', 'î' => 'i', 'ï' => 'i', 'ô' => 'o', 'û' => 'u', 'ù' => 'u',
             'ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss', 'œ' => 'oe',
         ]);

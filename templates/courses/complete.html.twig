@@ -40,7 +40,7 @@
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-3 tabular-nums">
                                     {% if row.last %}
-                                        {{ row.last.unitPrice|number_format(2, ',', ' ') }} €{{ row.last.unit != 'piece' ? ' / ' ~ row.last.unit : '' }}
+                                        {{ row.last.unitPrice|course_unit_price(row.last.unit) }}
                                         <p class="text-xs text-slate-500">{{ stores[row.last.storeId].name }}, le {{ row.last.date|date('d/m/Y') }}</p>
                                     {% else %}<span class="text-slate-500">—</span>{% endif %}
                                 </td>

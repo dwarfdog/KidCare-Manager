@@ -222,8 +222,8 @@ final class CoursePriceObservationWriter
 
     /**
      * Le prix que porte une ligne de ticket, ou null si elle n'en porte pas (quantite ou prix nuls).
-     * Seul endroit ou ce calcul est fait: la lecture d'une ligne (CourseProductPriceAnalyticsService::point())
-     * et l'ecriture du releve passent toutes deux par ici.
+     * Seul endroit ou ce calcul est fait: l'ecriture du releve des prix et le controle d'un prix a la
+     * relecture passent tous deux par ici.
      *
      * @return array{quantity: float, unitPrice: float, paidUnitPrice: float, discounted: bool, total: float, paid: float}|null
      */
@@ -238,9 +238,12 @@ final class CoursePriceObservationWriter
         if ($normal <= 0) {
             return null;
         }
-        $paid = round($total - (float) $discount, 2);
+        // Une remise ne depasse jamais le montant de la ligne (la relecture le refuse): bornee ici aussi, pour
+        // qu'aucun prix paye negatif n'entre dans le releve si une ligne arrivait par un autre chemin.
+        $discount = min(max(0.0, (float) $discount), max(0.0, $total));
+        $paid = round($total - $discount, 2);
 
-        return ['quantity' => $quantity, 'unitPrice' => $normal, 'paidUnitPrice' => round($paid / $quantity, 4), 'discounted' => (float) $discount > 0, 'total' => $total, 'paid' => $paid];
+        return ['quantity' => $quantity, 'unitPrice' => $normal, 'paidUnitPrice' => round($paid / $quantity, 4), 'discounted' => $discount > 0, 'total' => $total, 'paid' => $paid];
     }
 
     /**

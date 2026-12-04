@@ -7,7 +7,6 @@ use App\Entity\CourseCategory;
 use App\Entity\CourseProduct;
 use App\Entity\CourseSettings;
 use App\Entity\User;
-use App\Repository\CourseAiUsageRepository;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseReceiptLineRepository;
@@ -15,7 +14,7 @@ use App\Repository\CourseSettingsRepository;
 use App\Service\BankEncryptionService;
 use App\Service\Course\CourseContentParser;
 use App\Service\Course\CourseProductOrganizer;
-use App\Service\Course\CourseReceiptReviewService;
+use App\Service\Course\CourseProductCategoryFollower;
 use App\Service\Course\External\CourseOpenFoodFactsClient;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -73,12 +72,11 @@ final class CourseProductResearcher
         private readonly CourseProductAiClientInterface $client,
         private readonly CourseOpenFoodFactsClient $openFoodFacts,
         private readonly CourseProductOrganizer $organizer,
-        private readonly CourseReceiptReviewService $reviewService,
+        private readonly CourseProductCategoryFollower $follower,
         private readonly CourseProductRepository $products,
         private readonly CourseCategoryRepository $categories,
         private readonly CourseReceiptLineRepository $lines,
         private readonly CourseSettingsRepository $settings,
-        private readonly CourseAiUsageRepository $usages,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
         private readonly CourseAiBudget $budget,
@@ -161,9 +159,9 @@ final class CourseProductResearcher
             return $summary;
         }
 
-        $changes = [];
         $hints = [];
         foreach (array_chunk($products, self::BATCH) as $batch) {
+            $changes = [];
             $context = $this->context($batch);
             $ids = [];
             $payload = [];
@@ -188,16 +186,14 @@ final class CourseProductResearcher
                 $response = $this->client->research($model, self::SYSTEM, $instruction, self::schema(array_keys($categories)), $this->openSearch(...), count($batch), $estimate);
             } catch (CourseAiException $exception) {
                 $this->errors[] = $exception->getMessage();
-                $this->budget->settle($usage);
+                $this->budget->settleFailure($usage, $exception);
+                $summary['cost'] = round($summary['cost'] + $usage->getEstimatedCost(), 4);
                 $this->entityManager->flush();
                 continue;
             }
-            $cost = $this->cost($response);
-            $usage->setModel($response['model'] !== '' ? $response['model'] : $model)
-                ->setInputTokens($response['inputTokens'] + $response['cachedTokens'] + $response['cacheWriteTokens'])
-                ->setOutputTokens($response['outputTokens'])
-                ->setWebSearches($response['webSearches'])
-                ->setEstimatedCost($cost);
+            $rows = is_array($response['result']['products'] ?? null) ? $response['result']['products'] : null;
+            // Consommation, cout reel et issue de la demande: regles en un seul endroit (CourseAiBudget).
+            $cost = $this->budget->settleResponse($usage, $response, $rows !== null);
             $summary['webSearches'] += $response['webSearches'];
             $summary['openSearches'] += $response['openSearches'];
             $summary['inputTokens'] += $response['inputTokens'] + $response['cacheWriteTokens'];
@@ -205,16 +201,11 @@ final class CourseProductResearcher
             $summary['outputTokens'] += $response['outputTokens'];
             $summary['cost'] = round($summary['cost'] + $cost, 4);
 
-            $rows = is_array($response['result']['products'] ?? null) ? $response['result']['products'] : null;
             if ($rows === null) {
-                $usage->setStatus($response['stopReason'] === 'refusal' ? CourseAiUsage::STATUS_REFUSED : CourseAiUsage::STATUS_ERROR);
                 $this->errors[] = $response['stopReason'] === 'refusal' ? 'Claude a décliné la recherche de ces produits.' : ($response['stopReason'] === 'budget' ? 'La recherche de ces produits a été arrêtée : elle allait dépasser la somme réservée sur votre budget.' : 'Claude n\'a pas rendu de résultat pour ces produits.');
-                $this->budget->settle($usage);
                 $this->entityManager->flush();
                 continue;
             }
-            $usage->setStatus(CourseAiUsage::STATUS_OK);
-            $this->budget->settle($usage);
 
             foreach ($rows as $row) {
                 $product = is_array($row) ? ($ids[(string) ($row['id'] ?? '')] ?? null) : null;
@@ -260,11 +251,12 @@ final class CourseProductResearcher
                 }
             }
             $this->entityManager->flush();
+            // Les tickets confirmes et la repartition de leurs operations suivent les nouvelles categories,
+            // lot par lot: une recherche interrompue ne laisse pas des produits reclasses sans leurs tickets.
+            $summary['recategorized'] += count($changes);
+            $this->follower->followProductCategories($user, $changes);
         }
 
-        // Les tickets confirmes et la repartition de leurs operations suivent les nouvelles categories.
-        $summary['recategorized'] = count($changes);
-        $this->reviewService->followProductCategories($user, $changes);
         $organized = $this->organizer->organize($user, $hints);
         $summary['merged'] = $organized['merged'];
         $summary['proposed'] = $organized['proposed'];
@@ -292,7 +284,9 @@ final class CourseProductResearcher
         }
 
         $current = $product->getGroup();
-        if ($current === null) {
+        if ($current === null && !$this->journal->mayName($user, $product)) {
+            // Le nom que Claude avait donne a cet article a ete annule dans le journal: il ne lui en redonne pas.
+        } elseif ($current === null) {
             // Premier nom usuel de l'article: pose tout de suite, annulable depuis le journal de Claude.
             $group = $this->organizer->assign($user, $product, $usualName);
             if ($group !== null) {
@@ -303,12 +297,15 @@ final class CourseProductResearcher
             $this->journal->proposeMove($user, $product, $usualName);
         }
         $brand = trim((string) ($row['brand'] ?? ''));
-        if ($brand !== '') {
+        // La marque n'est posee que si la recherche en est sûre, jamais a la place d'une marque deja ecrite
+        // (decision du 04/12/2026), et pas si l'utilisateur a annule celle que Claude avait posee.
+        $written = $product->getEncryptedBrand() !== null && trim((string) $this->encryption->decrypt($product->getEncryptedBrand())) !== '';
+        if ($brand !== '' && $confidence === 'high' && !$written && $this->journal->mayFill($user, $product, 'brand')) {
             $product->setEncryptedBrand($this->encryption->encrypt(mb_substr($brand, 0, 80)));
         }
         $quantity = is_numeric($row['content_quantity'] ?? null) ? (float) $row['content_quantity'] : null;
         $unit = in_array($row['content_unit'] ?? null, CourseProduct::UNITS, true) ? (string) $row['content_unit'] : null;
-        if ($product->getPackageQuantity() === null && $quantity !== null && $quantity > 0 && $unit !== null) {
+        if ($product->getPackageQuantity() === null && $quantity !== null && $quantity > 0 && $unit !== null && $this->journal->mayFill($user, $product, 'quantity')) {
             if ($confidence === 'high') {
                 $product->setPackageQuantity($quantity)->setContentUnit($unit);
             } elseif ($unit !== CourseProduct::UNIT_PIECE) {
@@ -340,7 +337,7 @@ final class CourseProductResearcher
                 continue;
             }
             $image ??= $record['image'];
-            if ($product->getBarcode() === null && $code === $barcode && $confidence === 'high') {
+            if ($product->getBarcode() === null && $code === $barcode && $confidence === 'high' && $this->journal->mayFill($user, $product, 'barcode')) {
                 $product->setBarcode($barcode)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_AI);
             }
         }
@@ -349,7 +346,7 @@ final class CourseProductResearcher
         if ($image === null && $photo !== '') {
             $image = $this->record($photo)['image'] ?? null;
         }
-        if ($image !== null) {
+        if ($image !== null && $this->journal->mayFill($user, $product, 'image')) {
             $product->setImageUrl($image);
         }
 
@@ -431,12 +428,6 @@ final class CourseProductResearcher
         $found = $this->openFoodFacts->search($query, 6);
 
         return $found === [] ? 'No record carries any of these words. Try other words: the brand alone, or the product name in the language of the country.' : (string) json_encode($found, JSON_UNESCAPED_UNICODE);
-    }
-
-    /** @param array{inputTokens:int, cachedTokens:int, cacheWriteTokens:int, outputTokens:int, webSearches:int, model:string} $response */
-    private function cost(array $response): float
-    {
-        return CourseAiPricing::cost($response);
     }
 
     /**

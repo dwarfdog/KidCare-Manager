@@ -1,4 +1,10 @@
 import { Controller } from '@hotwired/stimulus';
+
+// Notyf ecrit le message tel quel dans la page (innerHTML). Un message peut citer un nom venu d'ailleurs
+// (produit d'Open Food Facts, enseigne, nom saisi): il est donc toujours traite comme du texte.
+const ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+export const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (character) => ESCAPES[character]);
+
 export default class extends Controller {
     async connect() {
         this.flashesValue = JSON.parse(this.element.dataset.flashes || "{}");
@@ -49,7 +55,7 @@ export default class extends Controller {
             if (Array.isArray(messages)) {
                 messages.forEach((message) => {
                     if (["info", "warning", "success", "error"].includes(type)) {
-                        this.notyf.open({ type, message });
+                        this.notyf.open({ type, message: escapeHtml(message) });
                     } else {
                         console.warn(`Type de notification inconnu : ${type}`);
                     }

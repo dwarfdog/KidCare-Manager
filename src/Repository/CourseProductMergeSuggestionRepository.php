@@ -27,6 +27,9 @@ class CourseProductMergeSuggestionRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('s')
             ->innerJoin('s.product', 'p')->addSelect('p')
             ->innerJoin('s.target', 't')->addSelect('t')
+            // Les noms usuels des deux fiches sont affiches: ils viennent avec elles.
+            ->leftJoin('p.group', 'pg')->addSelect('pg')
+            ->leftJoin('t.group', 'tg')->addSelect('tg')
             ->andWhere('s.user = :user')
             ->andWhere('s.status = :status')
             ->andWhere('p.archivedAt IS NULL')

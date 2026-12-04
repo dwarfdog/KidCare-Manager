@@ -771,7 +771,7 @@ Le chantier (points 1 à 25, propositions A à L, décisions de 14.8) se fait d'
 - *F, côté serveur (étape 6).* La relecture reçoit l'image du ticket (`/courses/receipts/{id}/image/{page}`, JPEG, jamais gardée par le navigateur ; les PDF sont rendus page par page par Ghostscript) et la position de chaque ligne sur l'image. Les positions viennent d'une relecture locale par Tesseract, rapprochée des libellés ; elles sont gardées en cache (des nombres, jamais le texte), rien en base. Sans Tesseract, l'image s'affiche sans surbrillance. Mesuré sur quatre de tes tickets : 5 lignes sur 5, 8 sur 9, 23 sur 23 et 67 sur 67 placées ; 2 à 6 s à la première ouverture, immédiat ensuite. Alerte de prix à la relecture : une ligne est signalée quand son prix vaut au moins le double, ou au plus la moitié, du dernier prix normal connu du produit (toutes enseignes, hors offres, promotions et prix anciens ; au kilo ou au litre quand la contenance se lit des deux côtés). Seuils : `app.courses.price_check_high` et `app.courses.price_check_low`. Signalement seul, jamais bloquant ; pas d'alerte à la correction d'un ticket déjà confirmé.
 - *D, côté serveur (étape 7).* `/courses/barcode/{code}` retrouve la fiche d'un code-barres sans rien écrire : « sûre » si le code a été lu sur un ticket confirmé d'une seule fiche ; « proposée » si le code est seulement écrit sur une fiche, ou si Open Food Facts connaît le produit et que des fiches portent un nom proche ; sinon inconnue. Seul le code part vers Open Food Facts, et seulement s'il sert (fiche non sûre, ou sans contenance). Trois gestes complètent une fiche, chacun sur ta demande : rattacher le code (refusé si une autre fiche le porte déjà ; remplacement d'un autre code seulement si tu le confirmes), accepter la contenance d'Open Food Facts (fiche sans contenance seulement), envoyer une photo. La recherche de « Mes courses » reçoit pour chaque fiche ses autres écritures (noms d'articles, marques, libellés des tickets).
 - *Limite des navigateurs, sans HTTPS.* L'appareil photo, la lecture de code-barres en direct, la liste hors ligne, l'écran maintenu allumé et l'installation sur l'écran d'accueil exigent une adresse « sûre » : `http://127.0.0.1` l'est, `http://192.168.x.x` (ton téléphone sur le réseau local) ne l'est pas. Tant que HTTPS n'est pas posé, ces fonctions ne marchent donc que sur le poste lui-même ; sur le téléphone l'écran le dit et propose la saisie à la main ou la photo. Rien à corriger dans le code : c'est la règle des navigateurs.
-- *G, file de lecture (étape 4).* Un ticket envoyé est déposé dans une file gardée en base (`messenger_messages`) ; un ouvrier lancé à la demande (`php bin/console app:courses:work`) la traite puis s'arrête. Tu n'as rien à lancer. Un verrou par ticket empêche deux lectures en même temps, y compris avec « Lire maintenant ». Une lecture qui plante est reprise trois fois au plus, puis le ticket passe en « Échec de l'analyse ». La recherche des produits et les prix du jour passent par la même file, sans jamais être rejoués après une erreur (pas de double paiement). L'écran « Tickets » dit où en est chaque ticket : dans la file, lecture en cours, nouvel essai, lecture non aboutie. Essai sur copie : ticket envoyé, lu par l'ouvrier en 30 s ; pendant ce temps les autres pages répondent en 0,3 s. Guide : `docs/courses-module-setup.md`, section 3 ter.
+- *G, file de lecture (étape 4).* Un ticket envoyé est déposé dans une file gardée en base (`messenger_messages`) ; un ouvrier lancé à la demande (`php bin/console app:courses:work`) la traite puis s'arrête. Tu n'as rien à lancer. Un verrou par ticket empêche deux lectures en même temps, y compris avec « Lire maintenant ». Une lecture que l'outil ne mène pas au bout (Tesseract en panne, fichier illisible) n'est pas reprise : le ticket passe tout de suite en « Échec de l'analyse », avec le message d'erreur. Seule une erreur hors de la lecture elle-même (base occupée, ouvrier interrompu) est reprise, trois fois au plus, avant ce même état (phrase corrigée le 04/12/2026, ta réponse à la question 2 de la section 15 : le comportement est gardé). La recherche des produits et les prix du jour passent par la même file, sans jamais être rejoués après une erreur (pas de double paiement). L'écran « Tickets » dit où en est chaque ticket : dans la file, lecture en cours, nouvel essai, lecture non aboutie. Essai sur copie : ticket envoyé, lu par l'ouvrier en 30 s ; pendant ce temps les autres pages répondent en 0,3 s. Guide : `docs/courses-module-setup.md`, section 3 ter.
 - *Tarifs de Claude (étape 4).* Une seule grille (`CourseAiPricing`) au lieu de trois, avec le tarif haut de Haiku au-delà de 100 000 jetons. Fable 5.2 (8 $ / 40 $) et Fable 5.1 (10 $ / 50 $) s'ajoutent aux modèles ; Opus 5.5 reste le modèle par défaut. Le prix de chaque modèle est écrit à côté de son nom dans les réglages.
 - *Administrateur (étape 4).* Le rôle `ROLE_ADMIN` est donné ou retiré à chaque connexion d'après `ADMIN_ACCOUNT` (un login ou plusieurs séparés par des virgules, majuscules comprises), avant l'ouverture de la session. Essai sur copie : Lynda devient administratrice en se connectant. Sur ta vraie base, ce sera écrit à ta prochaine connexion. Le budget par palier et le panneau d'administration sont faits (voir plus bas).
 - *J, mise en ligne (étape 9), hors seconde étape de connexion.* Inscription par l'écran fermée par défaut (`REGISTRATION_OPEN=1` la rouvre) ; les comptes se créent par `php bin/console app:user:create <login>`. Essais de mot de passe : 5 échecs par identifiant et par adresse en 15 minutes, puis refus jusqu'à la fin du délai. Déconnexion par lien à jeton. Cookie « rester connecté » illisible par le JavaScript, `SameSite=Lax`, réservé au HTTPS dès que le site y passe. `TRUSTED_PROXIES` pour le proxy de l'hébergeur. Politique de contenu : la page ne charge que ses propres fichiers, plus les photos de produits en HTTPS. Tout marche en HTTP. Essai sur copie : 72 pages ouvertes, aucune ressource bloquée. Guide : `docs/courses-module-setup.md`, section 3 quater. La seconde étape de connexion est faite (voir plus bas).
@@ -822,3 +822,446 @@ Dépensé en appels réels : **0,14 $** sur les 15 $ accordés, tout sur la copi
 - Sur ta vraie base (8080) : l'inscription par l'écran est fermée ; `ROLE_ADMIN` sera écrit à ta prochaine connexion ; la connexion ne change pas tant que tu n'actives pas la seconde étape ; pour la surbrillance des lignes à la relecture, `TESSERACT_BINARY_PATH` doit être lisible par le serveur web.
 - Sauvegardes du jour dans `bdd/` : `…-190217` (avant la suppression des anciens plafonds) et `…-193920` (avant la sortie des fichiers des tickets ; c'est la dernière qui contient encore les fichiers dans la base).
 - Choix faits sans te déranger, faciles à changer : 5 codes faux en 15 minutes ; mot de passe exigé aussi pour activer la seconde étape et pour créer de nouveaux codes ; un code de secours vaut « code valide » pour la retirer ou renouveler les codes ; nom affiché dans l'application d'authentification « KidCare & Bank Manager » ; au journal, un changement accepté peut être annulé après coup (c'est ce que disait la proposition L) et le changement de famille d'un produit y est noté sans pouvoir y être annulé ; sur la liste, le dernier magasin utilisé est proposé d'emblée pour un prix vu en rayon, et les messages de rejet hors ligne restent affichés jusqu'à « Compris ».
+
+## 15. Audit complet avec corrections et réorganisation (03 et 04/12/2026)
+
+Demande : auditer toute la partie Courses sous tous les angles (fonctionnel, code, vues, serveur, navigateur, cohérence, pertinence, organisation, optimisation), corriger en avançant, ne rien deviner. Cadre convenu : je corrige sans demander un défaut objectif ; je m'arrête et je demande pour une règle métier, une décision déjà prise, la structure de la base ou le lien avec la Banque ; je réorganise moi-même, à condition que rien de visible de l'extérieur ne change (adresses, noms des routes, noms des commandes, tables et colonnes) ; j'optimise quand la cause est claire et que rien d'affiché ne change.
+
+### 15.1 Méthode et couverture
+
+- **Six passes de lecture en parallèle**, en lecture seule : écrans, sécurité et accès, catalogue et prix, fonctions de Claude, lecture des tickets, relecture et lien avec la Banque. Environ 230 constats. Aucune passe n'a écrit dans le code ; j'ai relu chaque constat dans le code, ou je l'ai rejoué, avant de le corriger.
+- **Périmètre** : toute la partie Courses, plus ce que le chantier a ajouté autour (budget Claude, panneau d'administration, seconde étape de connexion, lien avec la Banque vu du côté Courses). Les modules Banque et Gardes eux-mêmes sont hors audit.
+- **Essais sur une copie de ta base**, servie sur le port 8095. Ta vraie base (`bdd/data.db`) et le serveur 8080 n'ont reçu aucune écriture. Aucune migration. Aucun appel payant à Claude pendant cet audit (dernier appel enregistré sur la copie : le 02/12).
+- **Git** : lecture seule. La liste des fichiers modifiés est en 15.9.
+
+### 15.2 Défauts corrigés
+
+Chaque ligne a été vérifiée par un test, par le corpus des 42 tickets ou au navigateur sur la copie.
+
+**Lecture des tickets**
+
+| Défaut | Correction |
+|---|---|
+| Lecteur de repli : les mots à exclure étaient cherchés à l'intérieur des mots, des lignes étaient perdues | Mots entiers seulement (`GenericReader`) |
+| Monnaie rendue non retirée du paiement en espèces dans sept lecteurs | `AbstractReceiptReader::changeIn` ; Auchan Drive n'est pas concerné (paiement en ligne) |
+| Format défini par toi : le total était la première ligne contenant « TOTAL », même un sous-total | Total et sous-total distingués, remises entre les deux comptées (`ConfigurableReader`) |
+| `app:courses:corpus --update` enregistrait un échec de lecture comme lecture attendue | Refusé en cas d'échec, copie `.bak` de la référence |
+| CSV et XLSX : une colonne d'en-tête vide ou en double faisait échouer l'import avec un message anglais ; signe moins typographique non lu | En-têtes tolérés, signe lu |
+| Tesseract sans délai, Ghostscript sans plafond annoncé, ligne de commande dans le message d'erreur | Délais de 120 s et 180 s, messages sans chemin de programme |
+| Un PDF nommé `.jpg` partait vers le mauvais lecteur | Le type du fichier passe avant son extension |
+| « Saint Avold » devenait « Saintavold » ; « Chronodrive » devenait « Chrono » | Corrigés |
+| Gifi : le libellé du moyen de paiement perdait un « E » (« ESPECES », « CARTE ») | Corrigé (trouvé par un de mes tests) |
+| Une archive DOCX ou XLSX très grosse une fois décompressée saturait la mémoire | Refus au-delà de 50 Mo décompressés (`CourseZipGuard`) ; même garde pour les photos de produits |
+
+**Fonctions de Claude**
+
+| Défaut | Correction |
+|---|---|
+| Le coût déjà payé était perdu quand un appel en plusieurs tours était interrompu | Le coût dépensé suit l'erreur et est compté (`CourseAiException::spent`, `CourseAiBudget::settleFailure`) |
+| Une photo dont la lecture optique ne rendait aucune ligne partait sans masquage | Pas de masquage vérifié, pas d'image (question 1 pour confirmation) |
+| « PAN DE MIE » masqué comme une ligne de carte bancaire | « PAN » n'est masqué que devant un numéro |
+| Après une interruption, les familles changées n'étaient pas répercutées sur les tickets | Répercutées par lot |
+| L'image était masquée (jusqu'à 120 s) avant de regarder s'il restait du budget | Le budget est contrôlé d'abord |
+
+**Catalogue, prix, liste**
+
+| Défaut | Correction |
+|---|---|
+| Changer le nom usuel d'un article depuis le formulaire laissait l'ancien groupe sans repère | `CourseProductManager::handOver`, l'unité de comparaison suit |
+| Fusion de deux articles : les lignes de liste épinglées perdaient leur prix | Le nom usuel de la ligne suit |
+| Une remise supérieure au total donnait un prix payé négatif | Borné à 0 |
+| Contenance « 1.000 G » lue 1 g | Lue 1 000 g |
+| Une proposition de fusion était marquée « acceptée » alors que la fusion n'avait pas lieu | Close « refusée », avec un message |
+| Codes-barres : quatre règles différentes selon l'écran ; un code existant effacé par une saisie fausse ; coupe silencieuse à 14 chiffres | Une seule règle (clé de contrôle, zéros refusés), plus d'effacement, plus de coupe |
+| Fusion de deux magasins : l'ordre des rayons appris restait sur l'ancien | Il suit |
+
+**Relecture et lien avec la Banque**
+
+| Défaut | Correction |
+|---|---|
+| Confirmation d'un ticket : un refus de la Banque en cours de route laissait un état à moitié écrit | La répartition est vérifiée avant toute écriture ; un ticket refusé retrouve ses lignes ; les écrans et la commande de rattachement disent ce qui n'a pas suivi |
+| Le catalogue entier était reconstruit pour chaque ligne à nouveau produit ; l'alerte de prix interrogeait le relevé deux fois par ligne | Une fois par confirmation, une fois par ticket |
+| Un test dépendait du jour du mois | Date fixée dans le test |
+
+Reste connu de ce défaut : si une opération est partagée avec un autre ticket dont une famille pointe vers une catégorie archivée dans la Banque, l'erreur peut encore arriver après écriture. La racine est la question 29.
+
+**Sécurité**
+
+| Défaut | Correction |
+|---|---|
+| Un message d'information pouvait injecter du HTML dans la page | Texte échappé (`notyf_controller.js`) |
+| Mot de passe redemandé (changement de mot de passe, suppression du compte, seconde étape) sans limite d'essais | Limite d'essais (`PasswordCheck`, limiteur `password_check`) |
+| `/courses/stores/nearby` : une simple visite lançait une recherche extérieure et mémorisait un lieu | Seulement depuis le bouton de l'écran (jeton) ; libellé borné à 120 caractères |
+| L'adresse de retour après l'ajout d'un magasin acceptait autre chose qu'une page des Courses | Limitée à `/courses/…` |
+| Messages d'erreur de lecture montrant le chemin d'un programme | Première ligne de l'erreur seulement, sans chemin |
+| Aucun test ne prouvait qu'un compte ne voit rien d'un autre | `tests/Functional/CourseAccessTest.php` : toutes les adresses `/courses`, `/account` et `/admin` renvoient à la connexion sans session ; un second compte ne voit aucun ticket, magasin, produit ou liste du premier (369 vérifications) |
+
+**Écrans**
+
+| Défaut | Correction |
+|---|---|
+| Relecture : « Créer une nouvelle opération » restait choisi après rechargement des opérations | Corrigé |
+| Scanner : la caméra restait allumée si on fermait pendant le démarrage ; « ajouté à la liste » s'affichait même après un échec | Corrigés |
+| Hors ligne : la quantité perdait son unité (« 0,75 » au lieu de « 0,75 kg ») | Corrigé |
+| Comparateur : une réponse lente écrasait une plus récente | Corrigé |
+| Pages gardées en cache et file locale non liées à un compte ; rien n'était vidé à la suppression du compte | Liées au compte ; vidées à la déconnexion et à la suppression |
+| Fenêtres (fiche produit, scanner, recadrage, prix du jour, prix vu en rayon) : le clavier sortait de la fenêtre | Le focus reste dans la fenêtre et revient au bouton d'origine (`assets/lib/dialog.js`) |
+| Prix à l'unité écrit de trois façons selon l'écran | Une seule fonction côté serveur et côté navigateur (`assets/lib/money-text.js`), parité contrôlée sur 12 valeurs |
+| Confirmation : si la fenêtre de confirmation ne se chargeait pas (hors ligne), le bouton ne faisait rien | Repli sur la confirmation du navigateur |
+| Recherche de la page d'un magasin et de « Produits, vue détaillée » sensible aux accents | Sans accents, comme ailleurs |
+| Même magasin, deux écritures de l'enseigne ; trois textes pour « magasin inconnu » | Unifiés |
+| Fautes d'accents, éléments sans nom pour les lecteurs d'écran, libellés non reliés à leur champ | Corrigés |
+| Le message « … restent à relire » comptait aussi les tickets en lecture ou en échec | Limité aux tickets à relire (le compteur du bandeau : question 43) |
+| Hors ligne : des fichiers de l'application sans empreinte dans leur nom restaient figés dans le cache | Demandés d'abord au réseau, la copie ne sert que sans réseau ; les anciennes versions d'un fichier sont retirées du cache (`public/sw.js`) |
+| Une réponse illisible du serveur cassait l'écran de la liste | Message « rechargez la page », l'écran reste utilisable |
+
+### 15.3 Ce qui demande ton choix
+
+**Tes réponses sont arrivées le 04/12/2026 : leur mise en œuvre est en section 16.** Le texte ci-dessous est celui du moment où les questions ont été posées. Rien de ce qui suit n'est modifié (sauf la question 1, déjà appliquée et à confirmer). « Relevé » veut dire : lu par une passe, relu par moi dans le code, pas rejoué. Tu peux répondre « défaut partout » ou donner seulement les numéros à changer.
+
+**Déjà posées le 03/12, sans réponse**
+
+| N° | Sujet | Choix | Défaut |
+|---|---|---|---|
+| 1 | Photo illisible : plus d'envoi à Claude sans masquage vérifié (appliqué) | a) garder ; b) envoyer quand même l'image non masquée | a |
+| 2 | La documentation dit « lecture reprise trois fois » ; une panne de Tesseract marque l'échec tout de suite | a) garder et corriger la documentation ; b) reprendre trois fois quand c'est l'outil qui a échoué | a |
+| 3 | Après lecture, la photo est remplacée par une version grise de 2000 points ; « Relire avec Claude » lit cette version | a) laisser ; b) garder l'original | a |
+| 4 | Envoi en attente : nom du fichier et numéro du compte en clair dans `var/` une heure au plus | a) les chiffrer ; b) laisser | a |
+| 5 | Profil d'import CSV : « séparateur » et « format de date » enregistrés, jamais utilisés | a) les retirer du formulaire ; b) les faire servir ; c) laisser | a |
+| 6 | Journal de Claude : sans case cochée, « Refuser » vaut pour tout le lot, et c'est définitif | a) confirmation quand rien n'est coché ; b) exiger une case et ajouter « Tout accepter / Tout refuser » ; c) laisser | a |
+| 7 | Marque trouvée par Claude : écrite même à confiance moyenne, remplace la tienne | a) ne jamais remplacer une marque existante, ne poser qu'à confiance haute ; b) laisser | a |
+| 8 | Un changement annulé est reproposé au rangement suivant | a) « annuler » vaut « ne plus proposer » ; b) laisser | a |
+| 9 | Une réservation de budget restée sans suite garde son coût maximal tout le mois (0,53 $ à 2,34 $) | a) laisser ; b) la libérer après deux heures ; c) bouton « libérer » dans l'administration | a |
+| 10 | Famille changée par Claude : tickets confirmés et répartition en Banque suivent d'office | a) laisser ; b) proposer dans le journal quand le produit figure dans un ticket confirmé | a |
+| 11 | Non masqués avant envoi : « Client : Jean Dupont », un IBAN, une adresse seule | a) ajouter « Client : nom » et l'IBAN ; b) laisser | a |
+| 12 | Prix du jour : jusqu'à 2,34 $ réservés pour dix lignes avec Opus ; sur le palier de 5 $, un second magasin est souvent refusé | a) laisser ; b) réduire les recherches permises selon le budget restant | a |
+| 13 | « Marquer payé » envoyé deux fois : la date de paiement est réécrite | a) ignorer le second envoi ; b) laisser | a |
+
+**Catalogue, prix, liste**
+
+| N° | Sujet | Choix | Défaut |
+|---|---|---|---|
+| 14 | Hors ligne, « le plus récent gagne » se fie à l'heure du téléphone : un téléphone en retard perd ses gestes (relevé) | a) laisser ; b) le serveur donne son heure et corrige l'écart | a |
+| 15 | Le « dernier prix » est le prix avant remise ; une offre posée sur un nom usuel seul est ignorée (relevé) | a) laisser ; b) afficher le prix payé quand il existe ; c) b + rendre ces offres utilisables | a |
+| 16 | La page d'un magasin, « Produits, vue détaillée » et le panier par magasin ne lisent que les tickets ; le catalogue et la liste lisent aussi les prix vus en rayon, du web et les offres | a) tout faire passer par le même relevé (les chiffres de ces trois écrans changeront) ; b) laisser | a |
+| 17 | Rayons « appris dès 2 passages » : une même liste décochée puis refaite ne compte qu'un passage (relevé) | a) compter chaque nouveau tour de coches ; b) laisser | b |
+| 18 | La contenance d'Open Food Facts est écrite d'office ; celle de Claude à confiance moyenne est proposée | a) laisser ; b) passer par une proposition | a |
+| 19 | Archiver une famille : ses produits passent en « Sans famille » (relevé, pas contrôlé en base) | a) laisser ; b) demander la famille de destination | a |
+| 20 | Une contenance saisie dans le formulaire produit n'est pas marquée « saisie par toi », contrairement à la fiche et à « À compléter » | a) la marquer ; b) laisser | a |
+| 21 | Page d'un magasin : « moins cher ailleurs » peut comparer un prix au kilo et un prix à la pièce (relevé, confiance basse) | a) ne comparer que dans la même unité ; b) laisser | a |
+| 22 | Un code-barres lu sur un ticket est gardé sans contrôle de sa clé (un ticket peut imprimer un code interne) | a) laisser ; b) exiger la clé | a |
+| 23 | Après la fusion de deux produits, une liste peut porter deux lignes du même produit | a) laisser ; b) réunir les lignes | a |
+
+**Relecture et lien avec la Banque**
+
+| N° | Sujet | Choix | Défaut |
+|---|---|---|---|
+| 24 | Le rapprochement des libellés tient compte des accents : « CAFE MOULU » ne retrouve pas « Café moulu ». Le corriger demande de recalculer une colonne de ta base (libellés des alias) | a) corriger, essai sur copie puis recalcul sur ta base ; b) laisser | a |
+| 25 | Confirmation sans relecture : la preuve est le montant et la date, jamais le libellé ; un ticket de 1,08 € peut se rattacher au reste d'une opération de 14,36 € (relevé) | a) laisser ; b) interdire le rattachement au reste d'une opération ; c) b + exiger que le libellé évoque l'enseigne | a |
+| 26 | Ticket daté avant la première opération de la Banque (ou Banque vide, ou année mal lue) : confirmé « hors Banque » d'office | a) laisser ; b) le laisser à relire | b |
+| 27 | La confirmation sans relecture ignore l'alerte de prix (prix double ou moitié du dernier connu) | a) un ticket en alerte reste à relire ; b) laisser | a |
+| 28 | Une opération créée par un ticket se modifie dans la Banque ; le ticket la réécrit ensuite sans prévenir (module Banque) | a) laisser ; b) l'indiquer dans la Banque ; c) verrouiller son montant | a |
+| 29 | Rien n'empêche d'archiver dans la Banque une catégorie qui porte une famille des Courses ; confirmer un ticket de cette famille est alors refusé (module Banque) | a) laisser ; b) avertir à l'archivage | a |
+| 30 | `app:courses:remap-categories` remet la catégorie de Banque par défaut, même sur une famille que tu avais rattachée toi-même | a) ne plus toucher une famille modifiée à la main ; b) laisser | a |
+| 31 | Avoirs et remboursements : impossibles à saisir | a) laisser ; b) gérer un ticket « avoir » | a |
+| 32 | Rapprochement approché présélectionné sans le dire (« Lait » pour « CHOCOLAT AU LAIT 100G »), puis appris à la confirmation | a) le marquer « à vérifier » à la relecture ; b) laisser | a |
+| 33 | « Dépense de la période » des Courses (tickets entiers, espèces comprises) et total « Courses » de la Banque (opérations, part carte) diffèrent sans le dire | a) ajouter « dont hors Banque » ; b) renommer ; c) laisser | a |
+| 34 | La confirmation sans relecture crée un magasin au nom lu (« L1DL ») | a) laisser à relire quand le magasin n'est pas reconnu à coup sûr ; b) laisser | a |
+| 35 | Ouvrir la liste des tickets réveille la lecture en attente (voulu, 14.13 G), sur simple visite | a) laisser ; b) une fois par minute au plus | a |
+| 36 | Le journal d'audit des Courses est écrit, jamais relu ni vidé (208 lignes sur la copie, depuis le 30/11) | a) laisser ; b) vider au-delà de 12 mois ; c) écran de consultation | a |
+| 37 | Aucun fuseau horaire n'est fixé dans l'application : les dates suivent le réglage de PHP (« Europe/Paris » sur ce PC) | a) fixer « Europe/Paris » dans l'application (rien ne change sur ce PC) ; b) laisser | a |
+
+**Sécurité et comptes**
+
+| N° | Sujet | Choix | Défaut |
+|---|---|---|---|
+| 38 | Activer la seconde étape ne déconnecte pas les appareils « restés connectés » (une semaine) | a) les déconnecter à l'activation ; b) laisser | a |
+| 39 | Changer le mot de passe quand la seconde étape est active | a) laisser (mot de passe actuel) ; b) demander aussi le code | a |
+| 40 | Un identifiant listé comme administrateur mais pas encore créé peut être pris par quelqu'un d'autre (inscription, renommage), qui devient administrateur. Inscription fermée aujourd'hui | a) refuser ces identifiants à l'inscription et au renommage ; b) laisser | a |
+| 41 | Cinq codes faux en 15 minutes bloquent le compte : qui connaît le mot de passe peut bloquer son propriétaire | a) laisser ; b) bloquer par compte et par adresse | a |
+| 42 | Tout administrateur peut retirer la seconde étape de tout compte, administrateurs compris | a) laisser ; b) pas pour un autre administrateur | a |
+
+**Écrans et lecture**
+
+| N° | Sujet | Choix | Défaut |
+|---|---|---|---|
+| 43 | Le compteur « à relire » du bandeau compte aussi les tickets en lecture et en échec | a) laisser ; b) ne compter que les tickets à relire | a |
+| 44 | Réglage « gain minimal pour un magasin de plus » : pas de 0,50 € (3,25 € refusé) | a) laisser ; b) pas de 0,05 € | a |
+| 45 | Une réponse qui n'est pas celle de l'application (portail Wi-Fi d'un magasin) n'est pas traitée comme une coupure : le geste n'est pas gardé pour plus tard, l'écran demande de recharger la page | a) laisser (le renvoyer pourrait le faire deux fois) ; b) le garder et le renvoyer | a |
+| 46 | PDF : aucun plafond de pages pour la lecture optique (180 s au plus) | a) laisser ; b) plafonner à 20 pages | a |
+| 47 | La bibliothèque `thiagoalessio/tesseract_ocr` n'est plus appelée (Tesseract est lancé directement, avec un délai) ; elle est toujours dans `composer.json` | a) tu la retires ; b) laisser | a |
+
+### 15.4 Réorganisation
+
+Rien de visible ne change : mêmes adresses, mêmes noms de routes, mêmes commandes, mêmes tables. Contrôle : 11 020 adresses comparées avant et après, 0 différence, 245 routes identiques ; le rendu de 14 pages est identique avant et après le découpage du gabarit (espaces et jetons de formulaire mis à part).
+
+| Avant | Après |
+|---|---|
+| `CourseController` (1 401 lignes) | `CourseReceiptController` (877), `CourseProductController` (319), `CourseStoreController` (169), `CourseController` (dépenses et listes, 83), `AbstractCourseController` (38) |
+| Deux clients Anthropic avec la même construction, le même repli et la même traduction des erreurs | `AnthropicGateway` |
+| « Réserver, appeler, régler » recopié dans trois classes | `CourseAiBudget::settleResponse` |
+| `CourseReceiptReviewService` (962 lignes) | 678 lignes, plus `CourseBankDistribution` (répartition par catégorie, 200) et `CourseProductCategoryFollower` (familles qui suivent, 137) |
+| `CourseBankBridge` (557 lignes) | `CourseBankMatcher` (recherche des opérations, 359) et `CourseBankBridge` (écriture, 226) |
+| `ImageTextExtractor` (456 lignes) | 273 lignes, plus `CourseReceiptColumnSplitter` (découpage en colonnes, 194) |
+| `CourseAiJournal` (652 lignes) | 534 lignes, plus `CourseAiJournalView` (affichage, 151) |
+| Trois analyses de nombres différentes | `CourseNumbers` (`parse`, `tryParse`), avec son test |
+| La règle « Autres » écrite à trois endroits par son nom | `CourseCategory::CATCH_ALL`, `isCatchAll()`, `CourseProduct::isUnclassified()` |
+| `assets/alpine/course_shop.js` (1 091 lignes) | 165 lignes, plus `assets/alpine/shop/` : `catalogue`, `server`, `gestures`, `offline`, `routes`, `shelf`, `prices`, `shared`, `compose` ; le comparateur dans `assets/alpine/course_compare.js` |
+| `templates/courses/prepare.html.twig` (495 lignes) | 127 lignes, plus cinq morceaux `_prepare_*.html.twig` |
+
+Code mort retiré : méthodes jamais appelées des dépôts et des services (dont `CourseBackgroundReader::launch`), fonction Twig `course_receipt_of`, 19 imports inutiles, deux dépendances injectées jamais utilisées, constantes en double. `CourseReceiptImportService` : une relecture remet à vide ce que la lecture précédente avait laissé (tickets frères, issues de confirmation).
+
+Les sections plus anciennes de ce document citent encore `CourseController` et `course_shop.js` : elles décrivent l'état du jour où elles ont été écrites, je ne les ai pas réécrites.
+
+### 15.5 Optimisation
+
+Mesures sur la copie, même compte, avant et après.
+
+| Page | Requêtes avant | Requêtes après | Poids |
+|---|---|---|---|
+| Un ticket (`/courses/receipts/{id}`) | 87 | 12 | 229 Ko |
+| Liste des tickets | 60 | 7 | 102 Ko |
+| Catalogue (`/courses/products`) | 40 | 22 | 341 Ko |
+| Familles | 28 | 17 | 315 Ko |
+| Propositions de fusion | 26 | 5 | 148 Ko |
+| Produits à classer | 24 | 6 | 91 Ko |
+| Produits, vue détaillée | 23 | 5 | 1 682 Ko |
+| Tableau de bord | 15 | 13 | 73 Ko |
+| Relecture d'un ticket | 14 | 14 | 4 704 Ko → 625 Ko |
+| Mes courses | 22 | 22 | 380 Ko |
+
+Avec une liste de courses ouverte, « Mes courses » et le catalogue font trois requêtes de plus (lignes de la liste, ordre des rayons) : contrôlé en retirant la liste d'essai de la copie.
+
+Mesuré, non corrigé :
+
+- Le catalogue voyage en entier dans la page (252 Ko) sur « Mes courses », le catalogue et le comparateur. Le charger à part demanderait de revoir le fonctionnement hors ligne.
+- « Produits, vue détaillée » pèse 1,7 Mo et « À compléter » 650 Ko : il faudrait une pagination, donc un changement d'écran.
+- Les réglages des Courses sont lus trois ou quatre fois par page (moins d'une milliseconde chacune).
+- Tri du comparateur avec déchiffrement, relevé des prix sans mémoire quand des produits sont passés, trois requêtes par coche pour l'apprentissage des rayons : relevés, non mesurés à part.
+
+### 15.6 Choix faits sans te demander
+
+- Prix d'Anthropic écrits dans `CourseAiPricing` : comparés à la référence de l'API dont je dispose. Concordent : les cinq modèles proposés, le seuil de 100 000 jetons de Haiku 5.5, la recherche web à 10 $ les 1 000, l'en-tête du repli côté serveur, les versions des outils web. Non contrôlé : le prix de relecture en cache de Haiku et des deux modèles de repli, quel modèle sert réellement de repli, les 5 000 jetons comptés par image.
+- `CourseAiReader` n'utilise pas `settleResponse` : son déroulement passe par des exceptions, je n'ai pas voulu le changer sans essai payant.
+- Tailles tactiles de 36 à 40 points et boutons « + / − » inactifs pendant un envoi : laissés, ce sont des choix de mise en page.
+- Longueur des champs : déjà bornée par les entités, rien ajouté sauf le libellé d'un lieu.
+
+### 15.7 Non fait, non vérifié
+
+- **Non fait** : `CourseReceiptImportService` garde encore son état entre deux appels (un objet résultat demanderait de changer ses quatre appelants) ; blocs recopiés entre les lecteurs d'enseigne (chaque déplacement doit être rejoué sur le corpus) ; gabarits `analytics` et `review` laissés entiers ; logique restée dans `CourseReceiptController` (`receiptReview`, `receiptBankCandidates`) ; normalisation des libellés (question 24) ; documentation 14.13 G sur la reprise des lectures (question 2).
+- **Non vérifié au navigateur** : la fenêtre « prix du jour » (elle n'existe que si le mode avancé est actif, ce qui n'est pas le cas du compte d'essai) ; l'installation hors ligne sur un vrai téléphone ; Safari.
+- **Non rejoué** : les constats marqués « relevé » en 15.3 ; un appel réel à Claude après la réorganisation des deux clients (tests avec un Claude simulé seulement) ; la suite Playwright du projet (`npx playwright test`).
+- Le rôle d'administrateur n'est retiré qu'à la connexion suivante (documenté) ; les points réservés au déploiement en HTTPS (cookies, en-têtes, proxy) restent ceux de 14.13.
+
+### 15.8 Vérifications finales (04/12/2026)
+
+- Suite complète : **273 tests, 3 115 vérifications, aucun échec**.
+- PHPStan sur tout le projet : aucune erreur. Conteneur de services valide. 135 gabarits valides. Schéma de la base en accord avec le code, aucune migration.
+- Corpus : **42 fichiers lus comme la référence** (43 tickets, 707 lignes).
+- Relevé des prix : concorde avec les tickets confirmés et les offres (`app:courses:prices`, sur la copie).
+- Navigateur, sur la copie : 52 pages en largeur de bureau et de téléphone, aucune erreur de console, aucun débordement ; gestes de la liste rejoués après le découpage du script (ajouter, augmenter, diminuer, cocher, décocher, retirer), recherche sans accents, comparateur, fenêtre « prix vu en rayon » au clavier.
+- `npm run build` réussi.
+
+### 15.9 Fichiers modifiés
+
+**Nouveaux**
+
+- Contrôleurs : `AbstractCourseController`, `CourseProductController`, `CourseReceiptController`, `CourseStoreController`.
+- Services : `Security/PasswordCheck`, `Course/Ai/AnthropicGateway`, `Course/Ai/CourseAiJournalView`, `Course/CourseBankDistribution`, `Course/CourseBankMatcher`, `Course/CourseNumbers`, `Course/CourseProductCategoryFollower`, `Course/CourseReceiptColumnSplitter`, `Course/CourseZipGuard`.
+- Navigateur : `assets/alpine/course_compare.js`, `assets/alpine/shop/` (9 fichiers), `assets/lib/dialog.js`, `assets/lib/money-text.js`.
+- Gabarits : `templates/courses/_prepare_catalogue`, `_prepare_list`, `_prepare_shop`, `_prepare_price_dialog`, `_prepare_shelf_dialog`.
+- Tests : `tests/Functional/CourseAccessTest.php`, `tests/Unit/Course/CourseNumbersTest.php`.
+
+**Modifiés pendant les corrections**
+
+- Lecture : `Reader/` (`AbstractReceiptReader`, `Action`, `AuchanDriveInvoice`, `AuchanDriveTicket`, `Auchan`, `Configurable`, `Dm`, `Generic`, `Gifi`, `Kik`, `Norma`, `Stokomani`, `SuperU`), `CourseReceiptExtractorResolver`, `CourseStructuredRowReader`, `DocxTextExtractor`, `ImageTextExtractor`, `PdfTextExtractor`, `CourseChains`, `CourseContentParser`, `CourseCorpusCommand`.
+- Claude : `AnthropicProductClient`, `AnthropicReceiptClient`, `CourseAiBudget`, `CourseAiException`, `CourseAiJournal`, `CourseAiReader`, `CourseCatalogueTidier`, `CourseDayPriceFinder`, `CourseProductResearcher`, `CourseReceiptImageMasker`, `CourseReceiptRedactor`.
+- Catalogue et prix : `CourseBarcodeLookup`, `CourseCatalog`, `CoursePictureService`, `CoursePriceObservationWriter`, `CourseProductManager`, `CourseProductMatcher`, `CourseProductOrganizer`, `CourseProductPriceAnalyticsService`, `CourseStoreManager`, `CourseProductType`, `CourseBarcodeController`, `CourseCardController`, `CourseShopController`, `CourseFeatureController`.
+- Relecture et Banque : `CourseReceiptReviewService`, `CourseBankBridge`, `CourseReceiptAutoConfirmer`, `CourseReceiptPriceCheck`, `CourseReceiptImportService`, `CourseStatisticsService`, `CourseCategorySeeder`, `CourseCategorySuggester`, `CourseRemapCategoriesCommand`, `Twig/CourseExtension`.
+- Entités et dépôts (aucune colonne changée) : `CourseCategory`, `CourseProduct`, `CourseReceiptLine`, `CourseReceiptPayment` ; dépôts `CourseCategory`, `CourseProductMergeSuggestion`, `CourseProduct`, `CourseReceiptLine`, `CourseReceiptPayment`, `CourseReceipt`.
+- Sécurité et comptes : `AccountController`, `AdminController`, `SecondStepController`, `CourseExternalController`, `config/packages/framework.yaml` (limiteur `password_check`).
+- Navigateur : `assets/app.js`, `assets/alpine/course_shop.js`, contrôleurs `confirm`, `course_barcode`, `course_card`, `course_receipt_capture`, `course_receipt_format`, `course_receipt_review`, `course_receipt_viewer`, `notyf`, `pwa` ; `public/sw.js`.
+- Gabarits : `_pwa_body`, `account/profile`, `security/login`, et dans `courses/` : `_card`, `analytics`, `complete`, `import_profiles`, `index`, `journal`, `prepare`, `products_classify`, `products_detail`, `receipt_format`, `review`, `store_show`, `stores_nearby`.
+- Tests : `CourseAiBudgetTest`, `CourseAutoConfirmTest`, `CourseBarcodeTest`, `CourseCorpusCommandTest`, `CourseProductResearchTest`, `CourseShopTest`, `SecondStepTest`, `CourseAiAndContentTest`, `CourseReadingSafeguardsTest`, `CourseReceiptParserTest`, `CourseReceiptReadersTest`, `CourseStatisticsServiceTest`.
+
+**Modifiés pendant la réorganisation** (en plus de leurs corrections) : `CourseController`, `CourseReceiptReviewService`, `CourseBankBridge`, `ImageTextExtractor`, `CourseAiJournal`, les deux clients Anthropic, `CourseBackgroundReader`, `CourseReceiptImportService`, `assets/alpine/course_shop.js`, `assets/app.js`, `templates/courses/prepare.html.twig`.
+
+Aucun fichier de `migrations/`, de `bdd/` ni de configuration d'environnement n'a été touché. `public/build/` a été régénéré par `npm run build`.
+
+## 16. Mise en œuvre de tes réponses (04/12/2026)
+
+Cadre : celui de la section 15. Essais sur une copie fraîche de ta base (port 8095), aucun appel payant à Claude, Git en lecture seule. Une seule écriture dans `bdd/data.db` : la migration de la question 24, avec ton accord, après essai sur copie et sauvegarde (16.4).
+
+### 16.1 Tes réponses
+
+Aux 47 questions de 15.3 : « a » partout, sauf **15 c, 17 b, 26 b, 29 b, 44 b, 47 b**.
+
+Avant de commencer, neuf réponses ouvraient plusieurs lectures. Je t'ai posé neuf questions complémentaires ; tu as répondu « a » partout, sauf **3 b**.
+
+| N° | Portait sur | Question complémentaire | Ta réponse |
+|---|---|---|---|
+| 1 | 15 | Où afficher le prix payé en promotion | a : partout où le dernier prix est affiché ; les calculs restent au prix normal |
+| 2 | 15 | Offres posées sur un nom usuel seul | a : rien à faire |
+| 3 | 24 | Ignorer les accents seuls, ou les accents et la ponctuation | b : accents et ponctuation |
+| 4 | 24 | Deux libellés qui deviennent identiques | a : je te montre chaque cas, tu choisis avant toute écriture |
+| 5 | 24 | Comment recalculer ta base | a : migration, essai sur copie fraîche, sauvegarde dans `bdd/`, puis je l'applique en te prévenant juste avant |
+| 6 | 26 | Ticket daté avant la première opération de la Banque | a : à relire, sauf s'il est payé seulement en espèces, titres-restaurant ou bon d'achat |
+| 7 | 30 | Ce que la commande de rattachement peut encore toucher | a : seulement une famille sans catégorie de Banque, ou dont la catégorie est archivée |
+| 8 | 33 | Où écrire « dont hors Banque » | a : tableau de bord des Courses et carte « Courses » de l'accueil |
+| 9 | 38 | Ce que l'activation de la seconde étape coupe | a : seulement les cookies « rester connecté », y compris au retrait et à la remise à zéro |
+
+Trois réponses ont suivi, le 04/12 :
+
+- **Les huit libellés de la question 24** : A partout.
+- **Mes quatre choix de 16.6** (cagnotte, page d'un magasin, icône « % », seuil de l'IBAN) : gardés.
+- **Deux questions avant la bascule** : ta réponse valait feu vert, sans utiliser les Courses pendant l'opération ; la nouvelle règle sert partout, y compris à la reprise d'un produit ou d'un magasin existant.
+
+### 16.2 Rien à changer
+
+Vingt-trois réponses gardent l'existant : 1, 3, 9, 10, 12, 14, 17, 18, 19, 22, 23, 25, 28, 31, 35, 36, 39, 41, 42, 43, 45, 46, 47. La question 2 garde le comportement et corrige seulement le texte (14.13 G de ce document et `docs/courses-module-setup.md`) : une lecture que l'outil ne mène pas au bout n'est pas reprise, seule une erreur hors de la lecture l'est.
+
+### 16.3 Ce qui est construit
+
+| N° | Ce qui change | Preuve |
+|---|---|---|
+| 4 | Le fichier d'accompagnement d'un envoi en attente (`var/course-pending-uploads/*.json`) est chiffré : nom d'origine et compte n'y sont plus lisibles. Un fichier écrit avant ce changement est encore lu | Test neuf `CoursePendingUploadStoreTest` |
+| 5 | Le champ « séparateur » n'est plus dans le formulaire du profil d'import. La colonne reste en base, avec sa valeur | Test neuf dans `CourseFeaturesTest` |
+| 6 | Journal de Claude : sans case cochée, « Accepter » comme « Refuser » demandent confirmation (« Accepter les 3 propositions de ce lot ? », « Tout accepter » / « Annuler »). Avec une case cochée, rien ne change | Vu au navigateur, annulé les deux fois |
+| 7 | Une marque trouvée par Claude ne remplace jamais une marque existante, et n'est posée qu'à confiance haute | `CourseProductResearchTest` |
+| 8 | Un changement annulé dans le journal n'est ni refait ni reproposé au rangement suivant | `CourseAiJournalTest` |
+| 11 | Masquage avant envoi : une ligne « Client : nom » et une ligne portant un IBAN sont retirées | Test neuf ; sur les 43 tickets de la copie, aucune ligne de produit touchée par ces deux règles |
+| 13 | Un second « Marquer payé » ne réécrit plus la date : message « Le palier de … est déjà marqué payé. » | `CourseAiBudgetTest` |
+| 15 | Mention « payé X en promotion » partout où le dernier prix est affiché : cartes du catalogue (icône « % » avec infobulle), fiche d'un produit, page d'un magasin, page d'un nom usuel. Les calculs restent au prix normal | `CoursePriceBookTest` ; vu au navigateur (7 cartes sur la copie) |
+| 16 | La page d'un magasin, la page d'un nom usuel et le panier par magasin lisent le même relevé que le catalogue (tickets, prix vus en rayon, prix du web, offres en cours) | `CoursePriceBookTest`, test neuf |
+| 20 | Une contenance saisie dans le formulaire d'un produit est marquée « saisie par toi » | `CourseProductResearchTest` |
+| 21 | Page d'un magasin : « moins cher ailleurs » ne compare que dans la même unité (au kilo ou au litre d'abord, sinon à unité de vente égale). Sinon : « Pas de prix comparable ailleurs » | `CoursePriceBookTest` |
+| 24 | Les libellés sont comparés sans accents ni ponctuation ; les alias de ta base sont recalculés (16.4) | `CourseStoreAliasTest` (neuf), `CourseProductMatcherTest`, `CourseExperienceTest` ; contrôle de ta base |
+| 26 | Ticket daté avant la première opération de la Banque (ou Banque vide) : il reste à relire, avec la raison. Exception : payé en entier sans carte, il est confirmé hors Banque comme avant | `CourseAutoConfirmTest` |
+| 27 | Un prix lu en alerte laisse le ticket à relire (« le prix lu pour « X » (2,98 €) vaut 3,04 fois le dernier prix connu… ») | `CourseAutoConfirmTest`, test neuf |
+| 29 | Archiver dans la Banque une catégorie qui porte des familles des Courses : la fenêtre de confirmation et le message nomment ces familles et disent la conséquence. L'archivage reste possible | `CourseAutoConfirmTest`, test neuf ; vu au navigateur |
+| 30 | `app:courses:remap-categories` ne touche plus une famille dont la catégorie de Banque est en service | `CourseExperienceTest` |
+| 32 | Relecture : un produit proposé par ressemblance porte « Rapprochement approché, à vérifier ». Il reste présélectionné. La mention disparaît dès que tu choisis un produit. Rien de nouveau en base | `CourseProductMatcherTest`, `CourseAutoConfirmTest` ; vu au navigateur |
+| 33 | « dont X € hors Banque » sous la dépense de la période, sur le tableau de bord des Courses et la carte « Courses » de l'accueil, seulement quand le montant n'est pas nul | `CourseStatisticsServiceTest` ; vu au navigateur |
+| 34 | Magasin non reconnu à coup sûr : le ticket reste à relire, aucun magasin n'est créé | `CourseAutoConfirmTest`, test neuf |
+| 37 | Le fuseau « Europe/Paris » est fixé au démarrage de l'application | Suite complète |
+| 38 | Activer, retirer ou remettre à zéro la seconde étape annule les cookies « rester connecté » du compte | `SecondStepTest`, test neuf |
+| 40 | Un identifiant de la liste des administrateurs est refusé à l'inscription et au renommage (« Cet identifiant est réservé. Choisissez-en un autre. ») | `AdminAccountTest`, test neuf |
+| 44 | Réglage « gain minimal » : pas de 0,05 € | Vu au navigateur |
+
+Le texte d'aide « Un ticket est sûr quand… » des réglages dit maintenant les règles 26, 27 et 34.
+
+### 16.4 Question 24 : appliquée à ta base le 04/12/2026 à 12 h 16
+
+**La règle.** Deux libellés sont maintenant comparés sans accents, sans ponctuation et sans majuscules : « CAFE MOULU » retrouve « Café moulu », « CREME UHT 18 % » retrouve « Crème UHT 18% ». Tout signe qui n'est ni une lettre ni un chiffre compte comme une espace : « 1,5L » ne devient donc pas « 15L ».
+
+**Où elle sert** (ta réponse : la même règle partout) : le rapprochement d'un libellé de ticket avec un produit, la reconnaissance du magasin, et la reprise d'un produit ou d'un magasin existant quand tu en saisis un « nouveau » à la relecture. Saisir « Pomme de terre 2.5kg » reprend la fiche « Pomme de terre 2,5kg ».
+
+**Où elle ne sert pas** : la suggestion de famille et les noms usuels (journal de Claude compris) gardent leur comportement.
+
+**Les huit cas où deux libellés devenaient identiques dans le même magasin** en menant à deux fiches. Ta réponse : A partout. Le libellé mène maintenant à la fiche A, la plus ancienne.
+
+| Cas | Magasin | A, gardé | B, retiré |
+|---|---|---|---|
+| 1 | Lidl Haguenau | « Snack goût oignon » | « Snack goüt oignon » |
+| 2 | Lidl Haguenau | « Président büche fond » | « President büche fond » |
+| 3 | Lidl Haguenau | « Pomme de terre 2,5kg » | « Pomme de terre 2.5kg » |
+| 4 | Lidl Haguenau | « Creme UHT 18% » | « Crème UHT 18% » |
+| 5 | Auchan Schweighouse | « ST YORRE EAU GAZEU.. » | « ST YORRE EAU GAZEU » |
+| 6 | Auchan Schweighouse | « AUCHAN COEUR A COE » | « AUCHAN COEUR A COE.. » |
+| 7 | Auchan Schweighouse | « CDL COULOMMIER EXT » | « CDL COULOMMIER EXT.. » |
+| 8 | Kaufland Rastatt | « KLC. Miwa 9/0,5l » | « KLC- Miwa 9/0,5l » |
+
+Les huit fiches B existent toujours, avec leurs achats. Ce sont très probablement des doublons des fiches A : les réunir se fait à part, par l'écran des suggestions de fusion.
+
+**Ce qui a été fait, dans l'ordre**
+
+1. Essai de la migration sur une copie fraîche, avec tes huit choix.
+2. Sauvegarde : `bdd/data.db.backup-20261204-121048`, identique à ta base à l'octet près.
+3. Changement de la règle dans le code (`CourseStoreAlias::normalize()`), puis suite complète et PHPStan au vert.
+4. Migration `Version20261204120000` rejouée sur une copie par la commande exacte, puis appliquée à ta base.
+5. Contrôle de ta base, en lecture.
+
+**Résultat dans ta base** : 562 alias de produits deviennent 554 (les 8 cas), 17 alias de magasins deviennent 16 (deux écritures du même magasin). Tous les libellés sont à la nouvelle forme, aucun doublon, aucun libellé vide. Rien d'autre n'a changé : 537 produits, 43 tickets, 701 lignes dont 680 rattachées à un produit, 958 opérations. Intégrité correcte, 41 migrations exécutées, schéma en accord avec le code.
+
+**À savoir**
+
+- **Pas de retour arrière par Doctrine.** Revenir en arrière, c'est remettre la sauvegarde à la place de `bdd/data.db` et annuler le changement de code. Tout ce qui aura été saisi entre-temps serait perdu.
+- **Les huit choix sont écrits dans la migration.** Sur une base vide ou sur une copie de la tienne, elle passe. Sur une autre base déjà remplie, qui aurait ses propres cas, elle s'arrête avant toute écriture et les liste.
+- **La règle est recopiée dans la migration** : elle donnera le même résultat même si le code change plus tard.
+
+### 16.5 Quatre de mes questions étaient inexactes
+
+- **Question 5.** Seul le « séparateur » était dans le formulaire ; le « format de date » n'y a jamais été. Un seul champ est donc retiré.
+- **Question 15.** Une offre posée sur un nom usuel seul ne peut pas être saisie : il n'y avait rien à « rendre utilisable ». D'où la question complémentaire 2.
+- **Question 16.** « Produits, vue détaillée » n'affiche aucun prix. Le troisième écran concerné est la page d'un nom usuel, dans « Dépenses ».
+- **Question complémentaire 1.** La page d'un magasin affichait déjà « payé X avec remise ». Le libellé est seulement aligné sur les autres écrans : « en promotion ».
+
+### 16.6 Choix que j'ai faits, confirmés par toi
+
+Tu m'as demandé de ne rien supposer. Voici les quatre endroits où ta réponse laissait une marge. **Tu les as gardés tous les quatre le 04/12.**
+
+| N° | Sujet | Ce que j'ai fait | Autre choix |
+|---|---|---|---|
+| A | 26 : « payé sans carte » | Les quatre moyens hors compte du code : espèces, titres-restaurant, bon d'achat **et cagnotte fidélité** | Retirer la cagnotte de l'exception |
+| B | 16 : page d'un magasin | Elle liste aussi un produit jamais acheté là, dès qu'un prix y est connu (vu en rayon, web, offre) | Ne lister que les produits achetés là |
+| C | 15 : cartes du catalogue | Icône « % » avec infobulle, comme les autres marques de la carte (ancien, web, rayon), et texte pour les lecteurs d'écran | Texte visible sous le prix |
+| D | 11 : IBAN | Ligne retirée si elle porte le mot « IBAN », ou une suite en forme d'IBAN avec au moins dix chiffres. Sans ce seuil, « LR06 PILE ALCALINE » était masqué | Seulement le mot « IBAN » |
+
+Autres choix, sans alternative sérieuse :
+
+- La mention de promotion porte toujours l'unité de vente (« payé 2,69 € / pièce en promotion ») : le prix affiché à côté peut être au kilo.
+- Un rapprochement est « sûr » par le code-barres, par un libellé déjà associé à ce produit dans ce magasin, ou par un nom identique : les règles de la confirmation sans relecture. La mention n'apparaît pas à la correction d'un ticket confirmé.
+- « Hors Banque » additionne les paiements des tickets de la période qu'aucune opération de la Banque ne porte.
+- Dans les raisons d'un ticket laissé à relire, « doublon possible » passe avant « magasin non reconnu ».
+- Le panier par magasin et les pages comptent une offre en cours comme le catalogue le fait.
+
+### 16.7 Effets à connaître
+
+- **« Rester connecté ».** La signature du cookie a changé : chaque appareil devra se reconnecter une fois. C'est déjà le cas sur ton serveur.
+- **Nouveau magasin.** Le premier ticket d'un magasin inconnu passe toujours par la relecture.
+- **Ticket antérieur à la Banque, payé par carte.** Il passe par la relecture.
+- **Page d'un magasin et panier par magasin.** Leurs chiffres ont changé : ils suivent maintenant le dernier prix connu, toutes sources.
+- **Commande de rattachement.** Elle ne remet plus la catégorie par défaut sur une famille déjà rattachée.
+- **Identifiants d'administrateur.** La comparaison se fait à l'identique, majuscules comprises.
+- **Reprise à la création.** À la relecture, un « nouveau » produit ou magasin dont le nom ne diffère d'un existant que par les accents ou la ponctuation reprend l'existant.
+- **Pendant le chantier**, la page de relecture a été en erreur environ deux minutes sur ton serveur (une ligne d'import oubliée dans `CourseReceiptController`, corrigée aussitôt).
+
+### 16.8 Non fait, non vérifié
+
+- **Question 24** : la règle est prouvée par les tests et par le contrôle de ta base ; aucun ticket réel n'a été relu ou envoyé depuis la bascule. Les huit fiches B ne sont pas réunies aux fiches A.
+- **Sans appel réel à Claude** : les réponses 7, 8 et 11 sont prouvées avec un Claude simulé.
+- **Sans envoi réel de ticket** : les règles 26, 27 et 34 sont prouvées par les tests, pas par un ticket envoyé au navigateur. Le corpus mesure la lecture, pas la confirmation.
+- **Journal** : la fenêtre de confirmation a été vue et annulée ; « Tout accepter » et « Tout refuser » n'ont pas été cliqués au navigateur (tests seulement).
+- **Rapprochement approché** : aucun des quatre tickets à relire de la copie n'en contenait. J'ai fabriqué un cas sur la copie pour voir la mention et sa disparition.
+- **« Rester connecté »** : prouvé par test, pas rejoué au navigateur.
+- Safari, vrai téléphone, suite Playwright du projet : comme en 15.7.
+
+### 16.9 Vérifications finales (04/12/2026)
+
+- Suite complète, après la bascule : **296 tests, 3 324 vérifications, aucun échec**.
+- PHPStan sur tout le projet : aucune erreur. Conteneur de services valide, 135 gabarits et 26 fichiers YAML valides. Schéma de ta base en accord avec le code, 41 migrations exécutées.
+- Corpus : **42 fichiers lus comme la référence** (43 tickets, 707 lignes).
+- Relevé des prix : concorde avec les tickets confirmés et les offres, sur une copie fraîche, avant et après la bascule.
+- Navigateur, sur la copie : 54 pages en largeur de bureau et de téléphone, aucune erreur de console, aucun débordement, avant et après la bascule ; contrôles ciblés du journal, de 12 pages de magasin, des cartes, de la relecture, des catégories de la Banque, des deux tableaux de bord et des réglages.
+- Temps de réponse : 36 pages mesurées, mêmes temps qu'en 15.5 à quelques millisecondes près ; une requête de plus sur le tableau de bord (« hors Banque ») et sur la page d'un magasin.
+- `npm run build` réussi. Dernier appel à Claude enregistré sur la copie : le 02/12.
+
+### 16.10 Fichiers modifiés
+
+**Nouveaux** : `assets/lib/confirm.js`, `assets/controllers/course_journal_lot_controller.js`, `migrations/Version20261204120000.php`, `tests/Unit/Course/CoursePendingUploadStoreTest.php`, `tests/Unit/Course/CourseStoreAliasTest.php`.
+
+**Modifiés**
+
+- Configuration et démarrage : `src/Kernel.php`, `config/packages/security.yaml`.
+- Sécurité et comptes : `Security/AdminAccounts`, `AccountController`, `RegistrationController`, `AdminController`.
+- Banque : `Bank/CategoryController`, `templates/bank/categories.html.twig`.
+- Courses, contrôleurs et formulaires : `CourseReceiptController`, `CourseFeatureController`, `CourseImportProfileType`, `CourseRemapCategoriesCommand`.
+- Courses, services : `CoursePendingUploadStore`, `CourseProductManager`, `CourseProductMatcher`, `CourseReceiptAutoConfirmer`, `CoursePriceBook`, `CourseProductPriceAnalyticsService`, `CourseCatalog`, `CourseCategorySeeder`, `CourseStatisticsService`, et dans `Ai/` : `CourseAiJournal`, `CourseCatalogueTidier`, `CourseProductResearcher`, `CourseReceiptRedactor`, `CourseAiBudget`.
+- Entité et dépôts : `CourseStoreAlias` (règle de comparaison, aucune colonne changée), `CourseCategoryRepository`, `CourseReceiptPaymentRepository`.
+- Question 24, en plus : `CourseCategorySuggester` et `CourseProductOrganizer` (ils gardent leur ancienne règle, écrite sur place).
+- Navigateur : contrôleurs `confirm` et `course_product_select`.
+- Gabarits : `home/index_logged`, et dans `courses/` : `_card`, `_prepare_catalogue`, `analytics`, `index`, `journal`, `review`, `settings`, `store_show`.
+- Tests : `AdminAccountTest`, `CourseAiBudgetTest`, `CourseAiJournalTest`, `CourseAutoConfirmTest`, `CourseExperienceTest`, `CourseFeaturesTest`, `CoursePriceBookTest`, `CourseProductResearchTest`, `SecondStepTest`, `CourseAiAndContentTest`, `CourseProductMatcherTest`, `CourseStatisticsServiceTest`.
+- Documents : ce fichier, `docs/courses-module-setup.md`.
+
+Dans `bdd/` : la sauvegarde `data.db.backup-20261204-121048` (ignorée par Git) et ta base migrée. `public/build/` a été régénéré par `npm run build`.

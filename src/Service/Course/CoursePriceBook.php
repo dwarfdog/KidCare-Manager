@@ -250,6 +250,19 @@ final class CoursePriceBook
     }
 
     /**
+     * Tous les produits du compte, archives compris, par identifiant: latest() rend des identifiants, et
+     * un ecran qui en part (page d'un magasin, panier type) retrouve ici la fiche sans autre requete.
+     *
+     * @return array<int, CourseProduct>
+     */
+    public function products(User $user): array
+    {
+        $this->fresh();
+
+        return $this->productMap($user, null);
+    }
+
+    /**
      * Contenance d'une piece d'un produit, quand elle est connue.
      *
      * @return array{quantity: float, unit: string}|null

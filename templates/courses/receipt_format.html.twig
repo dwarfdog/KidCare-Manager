@@ -93,8 +93,8 @@
                 </div>
             </div>
             <div>
-                <p class="text-xs text-slate-500">Où est le libellé de l'article ?</p>
-                <div class="mt-1 space-y-1">
+                <p id="format-label-where" class="text-xs text-slate-500">Où est le libellé de l'article ?</p>
+                <div class="mt-1 space-y-1" role="radiogroup" aria-labelledby="format-label-where">
                     {% for key, label in labels %}
                         <label class="flex items-center gap-2"><input type="radio" name="format[label]" value="{{ key }}" {{ input.label == key ? 'checked' }}> {{ label }}</label>
                     {% endfor %}

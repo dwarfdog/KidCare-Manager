@@ -46,7 +46,12 @@ final class CourseStatisticsServiceTest extends TestCase
             ->setFrequency(BankRecurringRule::FREQUENCY_MONTHLY)
             ->setSalaryReference(true);
 
-        $expectedEnd = $today->modify('+1 month')->modify('-1 day');
+        // La fin de periode attendue vient du meme calendrier que le service (veille du prochain salaire):
+        // « +1 mois » de PHP deborde sur le mois suivant les 29, 30 et 31, et le test echouait ces jours-la.
+        $nextSalary = $this->bankStatistics([$rule])->nextSalaryDate($user, $today);
+        self::assertNotNull($nextSalary);
+        self::assertGreaterThan($today, $nextSalary);
+        $expectedEnd = $nextSalary->modify('-1 day');
 
         $receiptRepository = $this->createMock(CourseReceiptRepository::class);
         $receiptRepository->expects(self::once())->method('findConfirmedForUserPeriod')->with(
@@ -57,7 +62,7 @@ final class CourseStatisticsServiceTest extends TestCase
         $receiptRepository->method('findPendingReviewForUser')->willReturn([]);
         $receiptRepository->method('findConfirmedForUser')->willReturn([]);
 
-        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([$rule]));
+        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([$rule]), $this->createMock(\App\Repository\CourseReceiptPaymentRepository::class));
         $dashboard = $service->dashboard($user);
 
         self::assertSame(sprintf('Période du %s au %s', $today->format('d/m'), $expectedEnd->format('d/m')), $dashboard['periodLabel']);
@@ -79,10 +84,14 @@ final class CourseStatisticsServiceTest extends TestCase
         $receiptRepository->method('findPendingReviewForUser')->willReturn([]);
         $receiptRepository->method('findConfirmedForUser')->willReturn([]);
 
-        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([]));
+        // « dont hors Banque »: la somme des paiements de ces tickets qu'aucune operation de la Banque ne porte.
+        $payments = $this->createMock(\App\Repository\CourseReceiptPaymentRepository::class);
+        $payments->expects(self::once())->method('sumOutsideBank')->with($user, [])->willReturn(12.5);
+        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([]), $payments);
         $dashboard = $service->dashboard($user);
 
         self::assertSame('Ce mois-ci', $dashboard['periodLabel']);
+        self::assertSame(12.5, $dashboard['periodOutsideBank']);
     }
 
     /** @param BankRecurringRule[] $rules */

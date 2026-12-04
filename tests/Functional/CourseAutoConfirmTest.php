@@ -81,6 +81,8 @@ final class CourseAutoConfirmTest extends WebTestCase
     public function testASureReceiptIsConfirmedWithoutReviewAndAttachedToItsOperationOnAnyAccount(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('sure');
+        // Le magasin est deja connu: sans cela le ticket resterait a relire (decision du 04/12/2026).
+        $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         $operation = $this->operation($user, $second, $misc, 6.01, '2026-09-07', 'CB LIDL 0509')->markVerified();
         $this->entityManager->flush();
@@ -130,20 +132,23 @@ final class CourseAutoConfirmTest extends WebTestCase
         self::assertStringContainsString('Relecture du ticket', $text);
         self::assertStringContainsString('doublon possible', $text);
         self::assertStringContainsString('Doublon possible', $text);
-        // Les libelles sont maintenant reconnus dans ce magasin.
+        // Les libelles sont maintenant reconnus dans ce magasin: rapprochements sûrs, sans mention « a verifier ».
         self::assertCount(3, $crawler->filter('[data-review-row] select[name$="[product]"] option[selected]'));
+        self::assertCount(0, $crawler->filter('[data-review-approximate]'));
         $this->entityManager->clear();
         self::assertCount(1, static::getContainer()->get(CourseReceiptRepository::class)->findConfirmedForUser($user));
         self::assertCount(3, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
     }
 
     /**
-     * Les cas qui ne sont pas sûrs restent a relire, avec la raison; un ticket d'avant les comptes est
-     * confirme hors Banque; le reglage coupe tout.
+     * Les cas qui ne sont pas sûrs restent a relire, avec la raison; un ticket d'avant les comptes reste a
+     * relire lui aussi, sauf regle en entier sans carte (confirme hors Banque); le reglage coupe tout.
      */
-    public function testUnsureReceiptsStayToReviewAndAReceiptOlderThanTheBankIsConfirmedOutsideIt(): void
+    public function testUnsureReceiptsStayToReviewAndAReceiptOlderThanTheBankIsConfirmedOutsideItOnlyWhenPaidWithoutCard(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('unsure');
+        // Le magasin est deja connu: sans cela le ticket resterait a relire (decision du 04/12/2026).
+        $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         // Deux operations du meme montant autour du 5 octobre, une seule autour du 11 novembre.
         $this->operation($user, $first, $misc, 6.01, '2026-10-06', 'CB LIDL A');
@@ -153,8 +158,12 @@ final class CourseAutoConfirmTest extends WebTestCase
         $this->client->loginUser($user);
         $receipts = static fn (): CourseReceiptRepository => static::getContainer()->get(CourseReceiptRepository::class);
 
-        // Avant la premiere operation de la Banque: rien a retrouver, confirme hors Banque.
+        // Avant la premiere operation de la Banque, paye par carte: rien ne peut le prouver, il reste a relire
+        // (decision du 04/12/2026; avant, il etait confirme hors Banque d'office).
         $crawler = $this->upload('ancien.txt', sprintf(self::LIDL, 'Carte', '05.03.26'));
+        self::assertStringContainsString('il est daté du 05/03/2026, avant la première opération de la Banque (01/06/2026) : rien ne peut le prouver', $crawler->filter('main')->text());
+        // Regle en entier en especes: il n'a rien a chercher dans la Banque, il est confirme hors Banque.
+        $crawler = $this->upload('ancien-especes.txt', sprintf(self::LIDL, 'Espèces', '20.02.26'));
         self::assertStringContainsString('Confirmé sans relecture', $crawler->filter('main')->text());
         $old = $receipts()->findConfirmedForUser($user)[0];
         self::assertSame([0.0, null], [$old->getBankedAmount(), $old->getPayments()->first()->getBankTransaction()]);
@@ -177,7 +186,7 @@ final class CourseAutoConfirmTest extends WebTestCase
         self::assertStringContainsString('ses lignes font 6,01 € pour un total lu de 7,01 €', $crawler->filter('main')->text());
 
         self::assertCount(1, $receipts()->findConfirmedForUser($user));
-        self::assertCount(4, $receipts()->findPendingReviewForUser($user));
+        self::assertCount(5, $receipts()->findPendingReviewForUser($user));
 
         // Reglage coupe: meme un ticket sûr passe par la relecture, sans remarque.
         $manager = static::getContainer()->get(EntityManagerInterface::class);
@@ -201,10 +210,58 @@ final class CourseAutoConfirmTest extends WebTestCase
         self::assertSame(['CB LIDL C'], array_column($data['near'], 'label'));
     }
 
+    /**
+     * Decisions du 04/12/2026: un magasin lu mais inconnu ne se cree plus sans relecture, et un prix lu qui
+     * declenche l'alerte de la relecture (au moins le double, ou au plus la moitie, du dernier prix connu)
+     * laisse le ticket a relire. Les dates suivent le jour du test: le dernier prix connu a un age limite.
+     */
+    public function testAnUnknownStoreOrAPriceAlertLeavesTheReceiptToReview(): void
+    {
+        [$user, $first, , $misc] = $this->fixture('alerte');
+        // Un produit « Savon » existe: « Savon liquide » lui ressemble, sans lui avoir jamais ete associe.
+        $this->product($user, 'Savon', static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Hygiène & Beauté']));
+        $day = static fn (int $ago): \DateTimeImmutable => new \DateTimeImmutable('today -' . $ago . ' days');
+        $this->operation($user, $first, $misc, 1.00, $day(60)->format('Y-m-d'), 'DEBUT DES COMPTES');
+        $this->operation($user, $first, $misc, 6.01, $day(19)->format('Y-m-d'), 'CB LIDL');
+        $this->operation($user, $first, $misc, 12.01, $day(4)->format('Y-m-d'), 'CB LIDL');
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $receipts = static fn (): CourseReceiptRepository => static::getContainer()->get(CourseReceiptRepository::class);
+        $stores = static fn (): array => static::getContainer()->get(CourseStoreRepository::class)->findActiveForUser($user);
+
+        // Magasin inconnu: le ticket, lu juste, reste a relire et aucun magasin n'est cree.
+        $crawler = $this->upload('inconnu.txt', sprintf(self::LIDL, 'Carte', $day(10)->format('d.m.y')));
+        self::assertStringContainsString('le magasin « Lidl Exempleville » n\'est pas reconnu à coup sûr', $crawler->filter('main')->text());
+        self::assertCount(0, $stores());
+        self::assertCount(0, $receipts()->findConfirmedForUser($user));
+        // A la relecture, le produit propose par ressemblance est signale (decision du 04/12/2026), lui seul.
+        self::assertSame(['Savon'], $crawler->filter('[data-review-row] select[name$="[product]"] option[selected]')->each(static fn ($option): string => trim($option->text())));
+        self::assertCount(1, $crawler->filter('[data-review-approximate]'));
+        self::assertStringContainsString('Rapprochement approché, à vérifier', $crawler->filter('[data-review-approximate]')->text());
+
+        // Le magasin existe: le ticket suivant est confirme, ses prix entrent dans le releve.
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $manager->persist((new CourseStore())->setUser($manager->getRepository(User::class)->find($user->getId()))->setEncryptedName($this->encryption->encrypt('Lidl Exempleville') ?? '')->setChain('Lidl')->setCountry('FR'));
+        $manager->flush();
+        $crawler = $this->upload('connu.txt', sprintf(self::LIDL, 'Carte', $day(20)->format('d.m.y')));
+        self::assertStringContainsString('Confirmé sans relecture', $crawler->filter('main')->text());
+        self::assertCount(1, $stores());
+
+        // Le lait lu a 2,98 € au lieu de 0,98 €: l'operation existe, les lignes tombent juste, mais le
+        // prix vaut trois fois le dernier connu. Le ticket reste a relire, avec la raison.
+        $ticket = str_replace(['Lait demi ecreme 0,98 3 2,94 A', 'A payer 6,01', 'Carte 6,01'], ['Lait demi ecreme 2,98 3 8,94 A', 'A payer 12,01', 'Carte 12,01'], sprintf(self::LIDL, 'Carte', $day(5)->format('d.m.y')));
+        $crawler = $this->upload('alerte.txt', $ticket);
+        self::assertStringContainsString('le prix lu pour « Lait demi ecreme » (2,98 €) vaut 3,04 fois le dernier prix connu (0,98 €, le ' . $day(20)->format('d/m/Y') . ') : à vérifier', $crawler->filter('main')->text());
+        self::assertCount(1, $receipts()->findConfirmedForUser($user));
+        self::assertCount(2, $receipts()->findPendingReviewForUser($user));
+    }
+
     /** Une bande Auchan Drive de deux commandes: deux tickets, deux paiements, deux operations. */
     public function testAFileCarryingTwoReceiptsCreatesTwoReceiptsEachAttachedToItsOwnOperation(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('strip');
+        // Le magasin est deja connu: sans cela les tickets resteraient a relire (decision du 04/12/2026).
+        $this->store($user, 'Auchan Drive Exempleville', 'Auchan', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         $big = $this->operation($user, $first, $misc, 13.58, '2026-10-13', 'CB AUCHAN DRIVE');
         $small = $this->operation($user, $second, $misc, 1.08, '2026-10-13', 'CB AUCHAN DRIVE');
@@ -239,6 +296,8 @@ final class CourseAutoConfirmTest extends WebTestCase
     public function testTwoReceiptsPaidInOneOperationShareItAndItsSplitFollowsThem(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('shared');
+        // Le magasin est deja connu: sans cela les tickets resteraient a relire (decision du 04/12/2026).
+        $this->store($user, 'Auchan Drive Exempleville', 'Auchan', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         $operation = $this->operation($user, $second, $misc, 14.66, '2026-10-13', 'CB AUCHAN DRIVE')->markVerified();
         $this->entityManager->flush();
@@ -294,6 +353,8 @@ final class CourseAutoConfirmTest extends WebTestCase
     public function testSeparateFilesOneDayApartShareAnOperationAndATakenOperationFlagsADuplicate(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('pairs');
+        // Le magasin est deja connu: sans cela le ticket resterait a relire (decision du 04/12/2026).
+        $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         $shared = $this->operation($user, $second, $misc, 10.63, '2026-09-07', 'CB LIDL');
         $this->operation($user, $first, $misc, 10.63, '2026-10-08', 'CB LIDL OCTOBRE');
@@ -382,7 +443,7 @@ final class CourseAutoConfirmTest extends WebTestCase
         // Deux produits separes: rien a comparer.
         $crawler = $this->client->request('GET', '/courses/stores/' . $lidl->getPublicId());
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Pas acheté ailleurs', $crawler->filter('tbody')->text());
+        self::assertStringContainsString('Pas de prix comparable ailleurs', $crawler->filter('tbody')->text());
 
         // Fusion du produit allemand dans le produit francais.
         $crawler = $this->client->request('GET', '/courses/products/' . $milch->getPublicId() . '/edit');
@@ -419,6 +480,8 @@ final class CourseAutoConfirmTest extends WebTestCase
     public function testClassifyingAProductUpdatesConfirmedReceiptsAndTheirBankSplitAndStoresCanBeMerged(): void
     {
         [$user, $first, $second, $misc] = $this->fixture('classify');
+        // Le magasin est deja connu: sans cela le ticket resterait a relire (decision du 04/12/2026).
+        $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
         $operation = $this->operation($user, $second, $misc, 7.01, '2026-09-06', 'CB LIDL');
         $duplicateStore = $this->store($user, 'Lidl Exemple Centre', 'Lidl', 'FR');
@@ -456,7 +519,7 @@ final class CourseAutoConfirmTest extends WebTestCase
         self::assertStringContainsString('Tous les produits ont une catégorie', $crawler->filter('main')->text());
         self::assertSame(['Alimentation' => -5.62, 'Hygiène- Produits d\'entretien' => -1.39], $splits());
 
-        // Fusion du magasin cree par le ticket dans celui qui existait.
+        // Fusion du magasin du ticket dans l'autre magasin de la meme enseigne.
         $receipts = static::getContainer()->get(CourseReceiptRepository::class);
         $created = $receipts->findConfirmedForUser($user)[0]->getStore();
         self::assertSame('Lidl Exempleville', $this->encryption->decrypt($created->getEncryptedName()));
@@ -475,6 +538,120 @@ final class CourseAutoConfirmTest extends WebTestCase
         $crawler = $this->upload('lidl-suivant.txt', str_replace('A payer 6,01', 'A payer 9,99', sprintf(self::LIDL, 'Carte', '20.09.26')));
         self::assertSame($duplicateStore->getPublicId(), $crawler->filter('select[name="store"] option[selected]')->attr('value'));
         self::assertCount(3, $crawler->filter('[data-review-row] select[name$="[product]"] option[selected]'));
+    }
+
+    /**
+     * Decisions du 04/12/2026: la Banque nomme les familles des Courses qu'une categorie porte avant de
+     * l'archiver (l'archivage reste possible), et la commande de rattachement ne deplace plus une famille
+     * deja rattachee a une categorie en service; elle rattache celles dont la categorie est archivee.
+     */
+    public function testArchivingABankCategoryNamesItsCourseFamiliesAndTheRemapLeavesAttachedFamiliesAlone(): void
+    {
+        [$user] = $this->fixture('avertie');
+        $this->client->loginUser($user);
+        $families = static fn (): CourseCategoryRepository => static::getContainer()->get(CourseCategoryRepository::class);
+        $bank = static fn (): BankCategoryRepository => static::getContainer()->get(BankCategoryRepository::class);
+        $owner = static fn (): User => static::getContainer()->get(EntityManagerInterface::class)->getRepository(User::class)->find($user->getId());
+        $parentOf = static fn (string $family): ?string => $families()->findOneBy(['user' => $owner(), 'name' => $family])?->getParentCategory()?->getName();
+
+        // Un rattachement choisi a la main (« Animalerie » vers « Alimentation ») n'est plus remis au defaut.
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $families()->findOneBy(['user' => $owner(), 'name' => 'Animalerie'])->setParentCategory($bank()->findOneByName($owner(), 'Alimentation'));
+        $manager->flush();
+        self::assertSame([], static::getContainer()->get(CourseCategorySeeder::class)->remap($owner()));
+        self::assertSame('Alimentation', $parentOf('Animalerie'));
+
+        // La liste des categories de la Banque previent avant l'archivage, seulement la ou une famille est rattachee.
+        $hygiene = $bank()->findOneByName($owner(), 'Hygiène- Produits d\'entretien');
+        $crawler = $this->client->request('GET', '/bank/categories');
+        $form = $crawler->filter('form[action="/bank/categories/' . $hygiene->getPublicId() . '/archive"]');
+        self::assertStringContainsString('les familles des Courses « Entretien & Maison », « Hygiène & Beauté » y sont rattachées', (string) $form->attr('data-confirm-text-value'));
+        $plain = $crawler->filter('form[action="/bank/categories/' . $bank()->findOneByName($owner(), 'Divers')->getPublicId() . '/archive"]');
+        self::assertStringNotContainsString('des Courses', (string) $plain->attr('data-confirm-text-value'));
+
+        // L'archivage reste possible, et le dit encore.
+        $this->client->submit($form->form());
+        self::assertResponseRedirects('/bank/categories');
+        self::assertStringContainsString('les familles des Courses « Entretien & Maison », « Hygiène & Beauté » y sont rattachées', $this->flashes($this->client->followRedirect()));
+        self::assertTrue(static::getContainer()->get(EntityManagerInterface::class)->getRepository(BankCategory::class)->find($hygiene->getId())->isArchived());
+
+        // La commande de rattachement ne s'occupe que de ces deux familles: leur categorie est archivee.
+        $changes = static::getContainer()->get(CourseCategorySeeder::class)->remap($owner());
+        self::assertEqualsCanonicalizing(['Entretien & Maison', 'Hygiène & Beauté'], array_column($changes, 'category'));
+        $attached = $families()->findOneBy(['user' => $owner(), 'name' => 'Hygiène & Beauté'])->getParentCategory();
+        self::assertSame(['Hygiène- Produits d\'entretien', false], [$attached->getName(), $attached->isArchived()]);
+        self::assertSame('Alimentation', $parentOf('Animalerie'));
+    }
+
+    /**
+     * Une famille des Courses rattachee a une categorie de la Banque archivee entre-temps: la Banque refuse
+     * d'y ventiler une depense. Le ticket n'est alors ni confirme ni ecrit a moitie, et un produit reclasse
+     * ne casse rien: les tickets que la Banque refuse de repartir restent comme ils etaient.
+     */
+    public function testAnArchivedBankCategoryRefusesTheReceiptBeforeAnythingIsWrittenAndNeverBreaksAReclassification(): void
+    {
+        [$user, $first, $second, $misc] = $this->fixture('archivee');
+        // Le magasin est deja connu: sans cela le ticket resterait a relire (decision du 04/12/2026).
+        $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $this->operation($user, $first, $misc, 1.00, '2026-06-01', 'DEBUT DES COMPTES');
+        $operation = $this->operation($user, $second, $misc, 7.01, '2026-09-06', 'CB LIDL');
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $ticket = str_replace(['Réduction Lidl Plus -0,10', 'A payer 6,01', 'Carte 6,01'], ["Réduction Lidl Plus -0,10\nMachin extra 1,00 1 1,00 B", 'A payer 7,01', 'Carte 7,01'], sprintf(self::LIDL, 'Carte', '05.09.26'));
+        $state = function () use ($user, $operation): array {
+            $manager = static::getContainer()->get(EntityManagerInterface::class);
+            $manager->clear();
+            $transaction = static::getContainer()->get(BankTransactionRepository::class)->findOneForUserByPublicId($manager->getRepository(User::class)->find($user->getId()), $operation->getPublicId());
+            $found = [];
+            foreach (static::getContainer()->get(BankTransactionSplitRepository::class)->findForTransaction($transaction) as $split) {
+                $found[$split->getCategory()->getName()] = $split->getAmount();
+            }
+            ksort($found);
+
+            return [$transaction->getCategory()?->getName(), $found];
+        };
+        $archive = function (bool $archived) use ($user): void {
+            $manager = static::getContainer()->get(EntityManagerInterface::class);
+            $category = $manager->getRepository(BankCategory::class)->findOneBy(['user' => $manager->getRepository(User::class)->find($user->getId()), 'name' => 'Hygiène- Produits d\'entretien']);
+            self::assertNotNull($category);
+            // (L'entite de la Banque ne sait qu'archiver: le retour en arriere de l'essai passe par une requete.)
+            $manager->createQuery(sprintf('UPDATE %s c SET c.archivedAt = :at WHERE c = :category', BankCategory::class))->setParameter('at', $archived ? new \DateTime() : null)->setParameter('category', $category)->execute();
+            $manager->clear();
+        };
+
+        // 1. La categorie est archivee avant l'envoi: le ticket reste a relire, avec la raison, et rien n'est ecrit.
+        $archive(true);
+        $crawler = $this->upload('lidl.txt', $ticket);
+        self::assertStringContainsString('Relecture du ticket', $crawler->filter('main')->text());
+        self::assertSame(['Divers', []], $state());
+        $receipts = static::getContainer()->get(CourseReceiptRepository::class);
+        self::assertCount(0, $receipts->findConfirmedForUser($user));
+        $pending = $receipts->findPendingReviewForUser($user)[0] ?? null;
+        self::assertNotNull($pending);
+        self::assertCount(0, $pending->getPayments());
+        self::assertCount(4, $pending->getLines());
+        self::assertStringContainsString('« Hygiène & Beauté » est rattachée à la catégorie « Hygiène- Produits d\'entretien » de la Banque, qui est archivée', implode(' ', $pending->getReadingNotes()));
+
+        // 2. La categorie retablie, la verification confirme le ticket.
+        $archive(false);
+        $this->client->request('POST', '/courses/receipts/recheck', ['_token' => $this->client->request('GET', '/courses/receipts')->filter('form[action$="/receipts/recheck"] input[name="_token"]')->attr('value')]);
+        self::assertSame(['Alimentation', ['Alimentation' => -4.62, 'Hygiène- Produits d\'entretien' => -1.39, 'À classer' => -1.0]], $state());
+
+        // 3. Archivee de nouveau, puis un produit est classe: la Banque refuse de refaire la repartition de ce
+        // ticket. Pas d'erreur: la ligne garde sa famille d'avant, l'operation sa repartition, et l'ecran le dit.
+        $archive(true);
+        $crawler = $this->client->request('GET', '/courses/products/classify');
+        $drinks = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['name' => 'Boissons']);
+        $form = $crawler->filter('form')->form();
+        $form[$crawler->filter('form select')->attr('name')] = $drinks->getPublicId();
+        $this->client->submit($form);
+        self::assertResponseRedirects('/courses/products/classify');
+        self::assertStringContainsString('1 ticket(s) confirmé(s) n\'ont pas suivi', $this->flashes($this->client->followRedirect()));
+        self::assertSame(['Alimentation', ['Alimentation' => -4.62, 'Hygiène- Produits d\'entretien' => -1.39, 'À classer' => -1.0]], $state());
+        $line = array_values(array_filter($receipts->findConfirmedForUser($user)[0]->getLines()->toArray(), fn (CourseReceiptLine $line): bool => $this->encryption->decrypt($line->getEncryptedRawLabel()) === 'Machin extra'))[0];
+        // (La famille « Autres » des Courses est celle que la Banque range dans « À classer ».)
+        self::assertSame('Autres', $line->getCategory()?->getName());
+        self::assertSame('Boissons', $line->getProduct()?->getCategory()?->getName());
     }
 
     /** @return array{0: User, 1: BankAccount, 2: BankAccount, 3: BankCategory} */

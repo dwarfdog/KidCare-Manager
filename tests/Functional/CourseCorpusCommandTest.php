@@ -23,7 +23,7 @@ final class CourseCorpusCommandTest extends KernelTestCase
 
     protected function tearDown(): void
     {
-        foreach (['/scans/ticket-1.txt', '/scans/ticket-2.txt', '/reference.json', '/lecture.json'] as $file) {
+        foreach (['/scans/ticket-1.txt', '/scans/ticket-2.txt', '/scans/casse.pdf', '/reference.json', '/reference.json.bak', '/lecture.json'] as $file) {
             @unlink($this->folder . $file);
         }
         @rmdir($this->folder . '/scans');
@@ -71,6 +71,31 @@ final class CourseCorpusCommandTest extends KernelTestCase
         file_put_contents($this->folder . '/scans/ticket-2.txt', "SUPERMARCHE EXEMPLE\n04/10/2026\nSEL 0,50\nTOTAL 0,50\n");
         self::assertSame(1, $tester->execute(['folder' => $this->folder]));
         self::assertStringContainsString('le fichier n\'est plus là', $tester->getDisplay());
+    }
+
+    /**
+     * La reference n'est pas dans Git: une lecture en echec (outil absent, fichier illisible) ne doit pas
+     * l'ecraser, et l'ancienne reference est gardee a cote avant d'etre remplacee.
+     */
+    public function testAFailedReadingNeverReplacesTheReferenceAndTheFormerOneIsKept(): void
+    {
+        file_put_contents($this->folder . '/scans/ticket-1.txt', "SUPERMARCHE EXEMPLE\n03/10/2026\nPAIN 1,20\nLAIT 0,95\nTOTAL 2,15\n");
+        $tester = new CommandTester((new Application(self::bootKernel()))->find('app:courses:corpus'));
+        self::assertSame(0, $tester->execute(['folder' => $this->folder, '--update' => true]));
+        $reference = (string) file_get_contents($this->folder . '/reference.json');
+
+        // Un fichier que rien ne sait lire: la reference reste telle quelle.
+        file_put_contents($this->folder . '/scans/casse.pdf', "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n\x00\x01\x02 fichier coupe");
+        self::assertSame(1, $tester->execute(['folder' => $this->folder, '--update' => true]));
+        self::assertStringContainsString('la référence n\'est pas modifiée', $tester->getDisplay());
+        self::assertSame($reference, (string) file_get_contents($this->folder . '/reference.json'));
+
+        // Lecture reussie: la reference est remplacee, l'ancienne gardee en « .bak ».
+        unlink($this->folder . '/scans/casse.pdf');
+        file_put_contents($this->folder . '/scans/ticket-2.txt', "SUPERMARCHE EXEMPLE\n04/10/2026\nSEL 0,50\nTOTAL 0,50\n");
+        self::assertSame(0, $tester->execute(['folder' => $this->folder, '--update' => true]));
+        self::assertSame($reference, (string) file_get_contents($this->folder . '/reference.json.bak'));
+        self::assertStringContainsString('ticket-2.txt', (string) file_get_contents($this->folder . '/reference.json'));
     }
 
     public function testDifferencesAreSaidLineByLine(): void

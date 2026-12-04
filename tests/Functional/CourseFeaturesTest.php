@@ -208,6 +208,32 @@ final class CourseFeaturesTest extends WebTestCase
         self::assertStringContainsString('0,98 € / l', $crawler->filter('main')->text());
     }
 
+    /**
+     * Decision du 04/12/2026: le « séparateur » n'est plus demande (il n'a jamais servi, le fichier est lu
+     * d'apres ses en-tetes). La colonne reste en base, avec sa valeur par defaut.
+     */
+    public function testAnImportProfileIsCreatedWithoutAskingForADelimiter(): void
+    {
+        $user = $this->user('profil');
+        $this->client->loginUser($user);
+        $crawler = $this->client->request('GET', '/courses/import-profiles/new');
+        self::assertResponseIsSuccessful();
+        self::assertCount(0, $crawler->filter('[name$="[delimiter]"]'));
+        $form = $crawler->filter('form[name="course_import_profile"]')->form([
+            'course_import_profile[name]' => 'Export Drive',
+            'course_import_profile[mappingLabel]' => 'Produit',
+            'course_import_profile[mappingTotal]' => 'Montant',
+        ]);
+        $this->client->submit($form);
+        self::assertResponseRedirects('/courses/import-profiles');
+        $crawler = $this->client->followRedirect();
+        self::assertStringContainsString('Export Drive', $crawler->filter('main')->text());
+        $profiles = $this->entityManager->getRepository(\App\Entity\CourseImportProfile::class)->findBy(['user' => $user]);
+        self::assertCount(1, $profiles);
+        self::assertSame(['label' => 'Produit', 'total' => 'Montant'], $profiles[0]->getMapping());
+        self::assertSame(';', $profiles[0]->getDelimiter());
+    }
+
     private function user(string $username): User
     {
         $user = (new User())->setUsername($username)->setPassword('test-password')->setEmail($username . '@example.test')->setEmailVerified(true);

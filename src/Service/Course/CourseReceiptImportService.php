@@ -269,6 +269,10 @@ final class CourseReceiptImportService
      */
     public function reread(User $user, CourseReceipt $receipt): bool
     {
+        // Une relecture ne concerne que ce ticket: ce que la lecture d'un autre fichier avait laisse
+        // (tickets freres, issues de confirmation) ne doit pas pouvoir etre lu a sa suite.
+        $this->siblings = [];
+        $this->outcomes = [];
         $rawText = $this->formatManager->rawText($receipt);
         if ($receipt->isConfirmed() || trim($rawText) === '') {
             return false;
@@ -325,6 +329,8 @@ final class CourseReceiptImportService
      */
     public function rereadWithAi(User $user, CourseReceipt $receipt, ?string $filePath, string $mimeType, string $extension): void
     {
+        $this->siblings = [];
+        $this->outcomes = [];
         if ($receipt->isConfirmed()) {
             throw new CourseAiException('Ce ticket est déjà confirmé : corrigez-le à la main.');
         }

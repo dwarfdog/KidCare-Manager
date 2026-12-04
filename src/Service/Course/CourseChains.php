@@ -28,6 +28,10 @@ final class CourseChains
         if ($chain === '') {
             return '';
         }
+        if (preg_match('/^chrono[\s\-]?drive$/iu', $chain) === 1) {
+            // « Chronodrive » est le nom de l'enseigne, pas une enseigne suivie de la mention « Drive ».
+            return $chain;
+        }
         $base = trim((string) preg_replace(['/[\s\-]*drive$/iu', '/^drive[\s\-]+/iu'], '', $chain));
 
         return $base !== '' ? $base : $chain;

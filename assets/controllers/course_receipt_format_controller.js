@@ -1,5 +1,6 @@
 import { Controller } from '@hotwired/stimulus';
 import { sessionExpired, showSessionExpired } from '../lib/session';
+import { unitPriceText } from '../lib/money-text';
 
 // Reglage d'un format de ticket (App\Controller\CourseFormatController): a chaque changement du
 // formulaire, le serveur relit le texte du ticket avec le reglage en cours et renvoie les lignes
@@ -63,7 +64,7 @@ export default class extends Controller {
             row.append(
                 cell(line.label + (line.barcode ? ` (${line.barcode})` : '')),
                 cell(number(line.quantity) + (line.unit !== 'piece' ? ' ' + line.unit : ''), true),
-                cell(line.unitPrice === null ? '—' : euros(line.unitPrice), true),
+                cell(unitPriceText(line.unitPrice, line.unit), true),
                 cell(line.discount > 0 ? '−' + euros(line.discount) : '', true),
                 cell(euros(line.total), true),
             );

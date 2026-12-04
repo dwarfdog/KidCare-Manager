@@ -180,6 +180,13 @@ final class CoursePriceBookTest extends KernelTestCase
             $card = static::getContainer()->get(CourseProductPriceAnalyticsService::class)->latestPricesByStore($user, $milk)[$lidl->getPublicId()] ?? null;
             // Le catalogue (et donc la liste de courses) et la fiche du produit disent la meme chose.
             self::assertSame($shown !== null ? [$shown['source'], $shown['unitPrice'], $shown['date']->format('Y-m-d')] : null, $card !== null ? [$card['source'], $card['unitPrice'], $card['date']->format('Y-m-d')] : null);
+            // La page du magasin et la page du nom usuel aussi (decision du 04/12/2026): le meme releve.
+            $analytics = static::getContainer()->get(CourseProductPriceAnalyticsService::class);
+            $onStorePage = array_values(array_filter($analytics->storeCatalog($user, $lidl), static fn (array $row): bool => $row['product'] === $milk))[0] ?? null;
+            $onNamePage = $analytics->catalogue($user, [$milk])['ungrouped'][0]['chains'][0] ?? null;
+            foreach ([$onStorePage, $onNamePage] as $other) {
+                self::assertSame($shown !== null ? [$shown['source'], $shown['unitPrice'], $shown['date']->format('Y-m-d')] : null, $other !== null ? [$other['source'], $other['unitPrice'], $other['date']->format('Y-m-d')] : null);
+            }
 
             return $shown !== null ? [$shown['source'], $shown['unitPrice']] : [];
         };
@@ -226,6 +233,53 @@ final class CoursePriceBookTest extends KernelTestCase
         $this->entityManager->flush();
         self::assertSame(0.54, $this->book->latest($user, [$milk])['products'][(int) $milk->getId()][(int) $lidl->getId()]['referencePrice']);
         self::assertSame([], $this->writer->drift());
+    }
+
+    /**
+     * Decisions du 04/12/2026: la page d'un magasin ne compare « ailleurs » que dans la meme unite (au kilo
+     * d'abord, sinon a unite de vente egale, sinon rien, sans jamais meler les deux pour choisir le moins
+     * cher), et le panier type se chiffre au dernier prix du releve, pas au dernier ticket.
+     */
+    public function testTheStorePageComparesInOneUnitOnlyAndTheBasketUsesTheLatestPrices(): void
+    {
+        [$user, $category] = $this->fixture('memeunite');
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl');
+        $kaufland = $this->store($user, 'Kaufland Exempelstadt', 'Kaufland');
+        $auchan = $this->store($user, 'Auchan Exempleville', 'Auchan');
+        $rice = $this->product($user, 'Riz', $category);
+        $apples = $this->product($user, 'Pommes', $category);
+        $day = static fn (int $ago): string => (new \DateTimeImmutable('today'))->modify('-' . $ago . ' days')->format('Y-m-d');
+        // Le riz: 500 g chez Lidl (2,00 € le kilo), sans contenance lisible chez Kaufland, 1 kg chez Auchan.
+        $this->receipt($user, $lidl, $day(12), [['RIZ 500G', $rice, 1.00], ['POMMES', $apples, 0.60]]);
+        $this->receipt($user, $kaufland, $day(11), [['RIZ', $rice, 1.50]]);
+        $this->receipt($user, $auchan, $day(10), [['RIZ 1KG', $rice, 1.80]]);
+        // Depuis, le riz a ete vu en rayon a 1,40 € chez Kaufland; les pommes, au kilo chez Auchan.
+        foreach ([[$rice, $kaufland, 1.40, CourseProduct::UNIT_PIECE], [$apples, $auchan, 2.50, CourseProduct::UNIT_KG]] as [$product, $store, $price, $unit]) {
+            $this->entityManager->persist((new CoursePriceObservation())->setUser($user)->setProduct($product)->setStore($store)->setSource(CoursePriceObservation::SOURCE_SHELF)->setUnitPrice($price)->setUnit($unit)->setObservedOn(new \DateTime($day(2))));
+        }
+        $this->entityManager->flush();
+        $analytics = static::getContainer()->get(CourseProductPriceAnalyticsService::class);
+        $page = function (CourseStore $store) use ($analytics, $user): array {
+            $rows = [];
+            foreach ($analytics->storeCatalog($user, $store) as $row) {
+                $rows[$row['name']] = [$row['source'], $row['unitPrice'], $row['purchases'], $row['elsewhere'] !== null ? [$row['elsewhere']['storeName'], $row['elsewhere']['price'], $row['elsewhere']['unit'], $row['elsewhere']['percent']] : null];
+            }
+
+            return $rows;
+        };
+
+        // Chez Lidl: le riz se compare au kilo, donc avec Auchan (1,80 € le kilo), jamais avec les 1,40 € la
+        // piece de Kaufland. Les pommes, a la piece ici et au kilo ailleurs: rien.
+        self::assertSame(['Pommes' => ['ticket', 0.6, 1, null], 'Riz' => ['ticket', 1.0, 1, ['Auchan Exempleville', 1.8, 'kg', 11.1]]], $page($lidl));
+        // Chez Kaufland: pas de prix au kilo, la comparaison se fait a la piece; le prix vu en rayon est le dernier.
+        self::assertSame(['Riz' => ['shelf', 1.4, 1, ['Lidl Exempleville', 1.0, 'piece', 40.0]]], $page($kaufland));
+        // Chez Auchan: les pommes n'y ont jamais ete achetees, leur prix vu en rayon y figure quand meme.
+        self::assertSame(['Pommes' => ['shelf', 2.5, 0, null], 'Riz' => ['ticket', 1.8, 1, ['Lidl Exempleville', 2.0, 'kg', -10.0]]], $page($auchan));
+
+        // Le panier type: le riz seul (les pommes ne sont a la piece que dans un magasin), au dernier prix connu.
+        $basket = $analytics->basketByStore($user);
+        self::assertSame(['Lidl Exempleville' => 1.0, 'Kaufland Exempelstadt' => 1.4, 'Auchan Exempleville' => 1.8], array_column($basket['stores'], 'total', 'storeName'));
+        self::assertSame(['Riz'], array_column($basket['products'], 'name'));
     }
 
     /** @return list<array{0: string, 1: string, 2: float, 3: string}> produit, libelle, prix et date de chaque achat du releve */

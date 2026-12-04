@@ -44,7 +44,7 @@
 
     {# ---------- Prix par enseigne ---------- #}
     <section class="mt-5">
-        <h3 class="text-sm font-semibold text-slate-900">Prix le plus bas connu par enseigne <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" data-tippy-content="Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai."></i></h3>
+        <h3 class="text-sm font-semibold text-slate-900">Prix le plus bas connu par enseigne <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" role="img" aria-label="Aide : Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai." data-tippy-content="Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai."></i></h3>
         {% if prices|length %}
             <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {% for row in prices %}
@@ -54,7 +54,7 @@
                             <p class="truncate text-sm font-medium text-slate-900">{{ row.chain.name }} <span class="font-normal text-slate-500">· {{ row.store.name }}</span></p>
                             <p class="truncate text-xs text-slate-600">
                                 {{ row.sold }}{% if row.sizePhrase %} {{ row.sizePhrase }}{% endif %}{% if row.articleText %} · {{ row.articleText }}{% endif %}
-                                {% if row.promo %} · payé {{ row.promo|number_format(2, ',', ' ') }} € en promotion{% endif %}
+                                {% if row.promoText %} · payé {{ row.promoText }} en promotion{% endif %}
                             </p>
                         </div>
                         <div class="text-right">
@@ -84,7 +84,7 @@
     {# ---------- Prix vus en rayon: les saisies, pour retirer une erreur ---------- #}
     {% if shelf|length %}
         <section class="mt-5">
-            <h3 class="text-sm font-semibold text-slate-900">Prix vus en rayon <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" data-tippy-content="Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant."></i></h3>
+            <h3 class="text-sm font-semibold text-slate-900">Prix vus en rayon <i class="fa-regular fa-circle-question text-xs text-slate-400" tabindex="0" role="img" aria-label="Aide : Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant." data-tippy-content="Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant."></i></h3>
             <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {% for seen in shelf %}
                     <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">

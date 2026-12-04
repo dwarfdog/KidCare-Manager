@@ -48,6 +48,62 @@ final class CourseProductMatcherTest extends TestCase
         self::assertSame($productB, $matcher->match($user, 'Marque Repere X', [], $storeB));
     }
 
+    /** Decision du 04/12/2026: a la relecture, un produit propose par simple ressemblance est signale. */
+    public function testALineMatchedByResemblanceOnlyIsFlaggedApproximate(): void
+    {
+        $user = new User();
+        $store = $this->savedStore(1);
+        $milk = (new CourseProduct())->setEncryptedName($this->encryption->encrypt('Lait') ?? '');
+        $chocolate = (new CourseProduct())->setEncryptedName($this->encryption->encrypt('Chocolat noir') ?? '');
+        $coded = (new CourseProduct())->setEncryptedName($this->encryption->encrypt('Pâte à tartiner') ?? '')->setBarcode('3017620422003');
+        $aliases = $this->createMock(CourseProductAliasRepository::class);
+        // Les alias du magasin sont lus en une seule fois, quel que soit le nombre de lignes.
+        $aliases->expects(self::once())->method('findBy')->willReturn([(new CourseProductAlias())->setStore($store)->setProduct($chocolate)->setNormalizedLabel('choco noir 100g')]);
+        $matcher = new CourseProductMatcher($aliases, $this->createMock(CourseProductRepository::class), $this->encryption, $this->createMock(EntityManagerInterface::class));
+
+        self::assertSame([true, false, false, false, false, true], $matcher->approximate($user, [
+            // « Lait » propose pour du chocolat au lait: ressemblance seulement.
+            ['label' => 'CHOCOLAT AU LAIT 100G', 'product' => $milk, 'barcode' => null],
+            // Libelle deja associe a ce produit dans ce magasin.
+            ['label' => 'Choco noir 100g', 'product' => $chocolate, 'barcode' => null],
+            // Nom identique.
+            ['label' => 'LAIT', 'product' => $milk, 'barcode' => null],
+            // Meme code-barres, quel que soit le libelle.
+            ['label' => 'NUT. 400G', 'product' => $coded, 'barcode' => '3017620422003'],
+            // Ligne sans produit propose: rien a signaler.
+            ['label' => 'Sac de caisse', 'product' => null, 'barcode' => null],
+            // Le libelle est connu dans ce magasin, mais pour un autre produit.
+            ['label' => 'Choco noir 100g', 'product' => $milk, 'barcode' => null],
+        ], $store));
+    }
+
+    /** Decision du 04/12/2026: ni les accents ni la ponctuation ne separent un libelle d'un produit. */
+    public function testALabelFindsItsProductWhateverTheAccentsAndPunctuation(): void
+    {
+        $user = new User();
+        $store = $this->savedStore(1);
+        $coffee = (new CourseProduct())->setEncryptedName($this->encryption->encrypt('Café moulu') ?? '');
+        $cream = (new CourseProduct())->setEncryptedName($this->encryption->encrypt('Crème entière') ?? '');
+        $alias = (new CourseProductAlias())->setStore($store)->setProduct($cream)->setNormalizedLabel('Crème UHT 18%');
+        $aliases = $this->createMock(CourseProductAliasRepository::class);
+        $aliases->method('findBy')->willReturn([$alias]);
+        // La recherche d'un alias part avec la forme sans accent ni ponctuation.
+        $aliases->method('findOneForUserStoreAndLabel')->willReturnCallback(static fn (User $forUser, CourseStore $inStore, string $label): ?CourseProductAlias => $label === 'creme uht 18' ? $alias : null);
+        $matcher = new CourseProductMatcher($aliases, $this->createMock(CourseProductRepository::class), $this->encryption, $this->createMock(EntityManagerInterface::class));
+        $catalog = [['product' => $coffee, 'normalizedName' => \App\Entity\CourseStoreAlias::normalize('Café moulu')]];
+
+        // Par le nom du produit, ecrit autrement sur le ticket.
+        self::assertSame($coffee, $matcher->matchExact($user, 'CAFE MOULU', $catalog, $store));
+        self::assertSame($coffee, $matcher->matchExact($user, 'Café-moulu.', $catalog, $store));
+        // Par un libelle deja associe dans ce magasin, ecrit autrement.
+        self::assertSame($cream, $matcher->matchExact($user, 'CREME UHT 18 %', $catalog, $store));
+        // Ces rapprochements sont sûrs: pas de mention « a verifier » a la relecture.
+        self::assertSame([false, false], $matcher->approximate($user, [
+            ['label' => 'CAFE MOULU', 'product' => $coffee, 'barcode' => null],
+            ['label' => 'CREME UHT 18 %', 'product' => $cream, 'barcode' => null],
+        ], $store));
+    }
+
     public function testSkipsAliasLookupEntirelyWhenTheStoreIsUnknown(): void
     {
         $user = new User();

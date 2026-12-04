@@ -42,7 +42,8 @@ final class CourseBarcodeLookup
     /** Code d'article mondial bien forme: 8, 12, 13 ou 14 chiffres, dont le dernier est la cle de controle. */
     public static function valid(string $code): bool
     {
-        if (preg_match('/^(\d{8}|\d{12,14})$/', $code) !== 1) {
+        // Une suite de zeros a une cle juste mais ne designe aucun article.
+        if (preg_match('/^(\d{8}|\d{12,14})$/', $code) !== 1 || trim($code, '0') === '') {
             return false;
         }
         $sum = 0;
@@ -57,6 +58,18 @@ final class CourseBarcodeLookup
     public static function same(string $a, string $b): bool
     {
         return $a !== '' && $b !== '' && ltrim($a, '0') === ltrim($b, '0');
+    }
+
+    /** L'autre fiche active du catalogue qui porte deja ce code, sous l'une ou l'autre de ses ecritures. */
+    public function holder(User $user, CourseProduct $except, string $code): ?CourseProduct
+    {
+        foreach ($this->products->findActiveForUser($user) as $other) {
+            if ($other !== $except && self::same((string) $other->getBarcode(), $code)) {
+                return $other;
+            }
+        }
+
+        return null;
     }
 
     /**

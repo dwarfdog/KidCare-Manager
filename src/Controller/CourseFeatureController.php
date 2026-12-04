@@ -23,7 +23,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 /**
  * Fonctionnalites secondaires du module Courses : categories, profils d'import CSV/XLSX et
  * telechargement des pieces jointes de tickets. Meme decoupage que App\Controller\BankFeatureController
- * (garder App\Controller\CourseController focalise sur les tickets/magasins/produits/listes de courses).
+ * (les tickets, magasins et produits ont chacun leur controleur: CourseReceiptController, CourseStoreController, CourseProductController).
  */
 #[Route('/courses', name: 'app_courses_')]
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
@@ -130,7 +130,6 @@ class CourseFeatureController extends AbstractController
             $profile = (new CourseImportProfile())
                 ->setUser($this->getUser())
                 ->setName((string) $data['name'])
-                ->setDelimiter((string) ($data['delimiter'] ?? ';'))
                 ->setMapping($mapping);
 
             $entityManager->persist($profile);

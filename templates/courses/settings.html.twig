@@ -128,7 +128,7 @@
             <label class="flex items-start gap-2">
                 <input type="checkbox" name="autoConfirmSure" value="1" {{ settings.autoConfirmSure ? 'checked' }} class="mt-1">
                 <span>Confirmer sans relecture un ticket sûr
-                    <span class="block text-xs text-slate-500">Un ticket est sûr quand ses lignes tombent juste avec le total lu, que ses paiements font ce total, et que chaque paiement par carte retrouve une seule opération de la Banque du même montant autour de la date, tous comptes confondus : il lui est alors rattaché. Un ticket daté d'avant votre première opération, lu juste, est confirmé « hors Banque ». Tous les autres (écart, opération introuvable ou plusieurs possibles, ticket réglé sans carte, doublon possible) restent « à relire », avec la raison. Un ticket confirmé ainsi porte la mention « sans relecture » et se corrige comme les autres.</span></span>
+                    <span class="block text-xs text-slate-500">Un ticket est sûr quand ses lignes tombent juste avec le total lu, que ses paiements font ce total, que son magasin est reconnu à coup sûr, qu'aucun prix lu ne déclenche l'alerte de prix de la relecture, et que chaque paiement par carte retrouve une seule opération de la Banque du même montant autour de la date, tous comptes confondus : il lui est alors rattaché. Un ticket daté d'avant votre première opération reste « à relire », sauf s'il est réglé en entier sans carte (espèces, titres-restaurant, bon d'achat) : celui-là est confirmé « hors Banque ». Tous les autres (écart, magasin inconnu, prix inhabituel, opération introuvable ou plusieurs possibles, ticket réglé sans carte après votre première opération, doublon possible) restent « à relire », avec la raison. Un ticket confirmé ainsi porte la mention « sans relecture » et se corrige comme les autres.</span></span>
             </label>
         </section>
 
@@ -153,7 +153,7 @@
                 </div>
                 <div>
                     <label class="text-xs text-slate-500" for="settings-route-gain">Un magasin de plus à partir de (€ gagnés)</label>
-                    <input id="settings-route-gain" type="number" min="0" max="999" step="0.5" name="routeMinGain" value="{{ settings.routeMinGain|number_format(2, '.', '') }}" class="{{ input_class }}">
+                    <input id="settings-route-gain" type="number" min="0" max="999" step="0.05" name="routeMinGain" value="{{ settings.routeMinGain|number_format(2, '.', '') }}" class="{{ input_class }}">
                 </div>
             </div>
             <p class="text-xs text-slate-500">Sur la liste, le curseur « 1, 2, 3 magasins » part du parcours conseillé ; le déplacer ne change pas ces réglages.</p>

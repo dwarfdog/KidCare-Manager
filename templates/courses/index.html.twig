@@ -17,6 +17,7 @@
         <p class="text-sm text-slate-500">Dépense de la période</p>
         <p class="mt-1 text-2xl font-semibold tabular-nums">{{ dashboard.periodSpend|number_format(2, ',', ' ') }} €</p>
         <p class="mt-1 text-xs text-slate-500">{{ dashboard.periodLabel }} - {{ dashboard.periodReceiptCount }} ticket{{ dashboard.periodReceiptCount > 1 ? 's' : '' }} confirmé{{ dashboard.periodReceiptCount > 1 ? 's' : '' }}</p>
+        {% if dashboard.periodOutsideBank > 0 %}<p class="mt-1 text-xs text-slate-500" data-tippy-content="Espèces, titres-restaurant, bons d'achat : ce montant n'est dans aucune opération de la Banque. Le total « Courses » de la Banque ne le compte donc pas.">dont {{ dashboard.periodOutsideBank|number_format(2, ',', ' ') }} € hors Banque</p>{% endif %}
     </div>
     <div class="rounded-lg border border-slate-200 bg-white p-5">
         <p class="text-sm text-slate-500">À relire</p>
@@ -48,7 +49,7 @@
         <div class="divide-y divide-slate-100">
             {% for receipt in dashboard.recentReceipts %}
                 <a href="{{ path('app_courses_receipt_show', {publicId: receipt.publicId}) }}" class="flex items-center justify-between px-5 py-3 text-sm hover:bg-slate-50">
-                    <span>{{ receipt.purchaseDate ? receipt.purchaseDate|date('d/m/Y') : '—' }}{% if course_receipt_store(receipt) %} <span class="ml-2 text-slate-500">{{ course_receipt_store(receipt) }}</span>{% endif %}</span>
+                    <span>{{ receipt.purchaseDate ? receipt.purchaseDate|date('d/m/Y') : '—' }} <span class="ml-2 text-slate-500">{{ course_receipt_store(receipt) ?? 'Magasin inconnu' }}</span></span>
                     <span class="font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</span>
                 </a>
             {% else %}

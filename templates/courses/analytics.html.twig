@@ -1,6 +1,6 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Analyse des prix{% endblock %}
+{% block title %}Comparer des produits{% endblock %}
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
@@ -76,12 +76,12 @@
         <section class="rounded-lg border border-slate-200 bg-white">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-base font-semibold">Prix le plus bas connu par enseigne</h2>
-                <p class="text-xs text-slate-500">Le plus bas des articles de ce nom usuel dans chaque enseigne, chacun à son dernier prix ; le moins cher d'abord, les prix anciens après les récents ; au kilo ou au litre quand la contenance est connue.</p>
+                <p class="text-xs text-slate-500">Le plus bas des articles de ce nom usuel dans chaque enseigne, chacun à son dernier prix connu (ticket, prix vu en rayon, web ou offre en cours : le même que dans le catalogue) ; le moins cher d'abord, les prix anciens après les récents ; au kilo ou au litre quand la contenance est connue.</p>
             </div>
             <div class="divide-y divide-slate-100">
                 {% for chain in selectedGroup.chains %}
                     <div class="flex items-center justify-between px-5 py-3 text-sm">
-                        <span><span class="font-medium">{{ chain.chain }}</span> <span class="ml-2 text-xs text-slate-500">le {{ chain.date|date('d/m/Y') }}</span>{% if chain.old %}<span class="ml-1 text-xs text-amber-800">· ancien</span>{% endif %}</span>
+                        <span><span class="font-medium">{{ chain.chain }}</span> <span class="ml-2 text-xs text-slate-500">le {{ chain.date|date('d/m/Y') }}</span>{% if chain.old %}<span class="ml-1 text-xs text-amber-800">· ancien</span>{% endif %}{% if chain.promo is not null %}<span class="ml-1 text-xs text-slate-500">· payé {{ chain.promo|course_unit_price(chain.promoUnit) }} en promotion</span>{% endif %}</span>
                         <span class="font-semibold tabular-nums">{{ chain.price|course_unit_price(chain.unit) }}</span>
                     </div>
                 {% else %}
@@ -164,7 +164,7 @@
         <section class="rounded-lg border border-slate-200 bg-white">
             <div class="border-b border-slate-200 px-5 py-4">
                 <h2 class="text-base font-semibold">Coût d'un même panier selon le magasin</h2>
-                <p class="text-xs text-slate-500">Les produits vendus à la pièce et achetés dans tous les magasins comparés, chacun à son dernier prix normal connu. Un produit absent d'un des magasins n'entre pas dans le panier : les totaux portent donc sur les mêmes produits.</p>
+                <p class="text-xs text-slate-500">Les produits vendus à la pièce dont le prix est connu dans tous les magasins comparés, chacun à son dernier prix connu (ticket, prix vu en rayon, web ou offre en cours : le même que dans le catalogue). Un produit absent d'un des magasins n'entre pas dans le panier : les totaux portent donc sur les mêmes produits.</p>
             </div>
             {% if basket.stores|length %}
                 <div class="overflow-x-auto">

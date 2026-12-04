@@ -30,6 +30,8 @@ class CourseReceiptRepository extends ServiceEntityRepository
     public function findPendingReviewForUser(User $user): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('s')
+            ->leftJoin('r.store', 's')
             ->andWhere('r.user = :user')
             ->andWhere('r.status IN (:statuses)')
             ->andWhere('r.archivedAt IS NULL')
@@ -44,6 +46,8 @@ class CourseReceiptRepository extends ServiceEntityRepository
     public function findConfirmedForUser(User $user, int $limit = 100, int $offset = 0): array
     {
         return $this->createQueryBuilder('r')
+            ->addSelect('s')
+            ->leftJoin('r.store', 's')
             ->andWhere('r.user = :user')
             ->andWhere('r.status = :status')
             ->andWhere('r.archivedAt IS NULL')
@@ -53,6 +57,26 @@ class CourseReceiptRepository extends ServiceEntityRepository
             ->addOrderBy('r.id', 'DESC')
             ->setFirstResult($offset)
             ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Lit en une requete les paiements de plusieurs tickets (la liste des tickets dit lesquels sont « hors
+     * Banque »): sans cela, chaque ticket affiche relisait les siens.
+     *
+     * @param CourseReceipt[] $receipts
+     */
+    public function loadPayments(array $receipts): void
+    {
+        if ($receipts === []) {
+            return;
+        }
+        $this->createQueryBuilder('r')
+            ->addSelect('pay')
+            ->leftJoin('r.payments', 'pay')
+            ->andWhere('r IN (:receipts)')
+            ->setParameter('receipts', $receipts)
             ->getQuery()
             ->getResult();
     }

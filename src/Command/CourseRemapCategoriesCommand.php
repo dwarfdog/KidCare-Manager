@@ -4,7 +4,7 @@ namespace App\Command;
 
 use App\Repository\UserRepository;
 use App\Service\Course\CourseCategorySeeder;
-use App\Service\Course\CourseReceiptReviewService;
+use App\Service\Course\CourseProductCategoryFollower;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -13,9 +13,11 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Rattache les categories de Courses fournies par defaut a leur categorie de la Banque (hygiene,
- * animaux, vetements...), au lieu de tout envoyer dans "Alimentation", et cree dans la Banque les
- * categories qui manquent. A lancer une fois sur une base creee avant decembre 2026; sans effet ensuite.
+ * Rattache a leur categorie de la Banque (hygiene, animaux, vetements...) les categories de Courses
+ * fournies par defaut qui n'en ont pas, ou dont la categorie de la Banque a ete archivee, et cree dans la
+ * Banque les categories qui manquent. Depuis le 04/12/2026, une famille deja rattachee a une categorie en
+ * service n'est plus deplacee, meme si ce n'est pas celle par defaut: un rattachement choisi a la main sur
+ * l'ecran des familles est donc garde. (Avant, la commande remettait le defaut partout.)
  *
  * Quand un rattachement change, la repartition par categorie des operations des tickets deja confirmes
  * est refaite: sans cela, la Banque gardait l'ancienne categorie pour tout le passe.
@@ -26,7 +28,7 @@ final class CourseRemapCategoriesCommand extends Command
     public function __construct(
         private readonly UserRepository $users,
         private readonly CourseCategorySeeder $seeder,
-        private readonly CourseReceiptReviewService $reviewService,
+        private readonly CourseProductCategoryFollower $follower,
         private readonly EntityManagerInterface $entityManager,
     ) {
         parent::__construct();
@@ -45,7 +47,10 @@ final class CourseRemapCategoriesCommand extends Command
             }
             if ($changes !== []) {
                 $changed += count($changes);
-                $receipts += $this->reviewService->reapplyAllCategories($user);
+                $receipts += $this->follower->reapplyAllCategories($user);
+                foreach ($this->follower->notices() as $notice) {
+                    $io->warning($notice);
+                }
                 $this->entityManager->flush();
             }
         }

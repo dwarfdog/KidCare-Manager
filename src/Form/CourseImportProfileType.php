@@ -23,11 +23,6 @@ final class CourseImportProfileType extends AbstractType
                 'help' => 'Ex : Export Carrefour Drive',
                 'constraints' => [new NotBlank(['message' => 'Le nom du profil est obligatoire.'])],
             ])
-            ->add('delimiter', TextType::class, [
-                'label' => 'Delimiteur CSV',
-                'required' => false,
-                'help' => 'Laisser vide pour une detection automatique (; , ou tabulation).',
-            ])
             ->add('mappingLabel', TextType::class, [
                 'label' => 'Colonne : libellé du produit',
                 'constraints' => [new NotBlank(['message' => 'La colonne libellé est obligatoire.'])],

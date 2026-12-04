@@ -9,7 +9,10 @@ use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use App\Service\Course\CourseBarcodeLookup;
+use Symfony\Component\Validator\Constraints\Callback;
 use Symfony\Component\Validator\Constraints\GreaterThan;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\Regex;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -70,8 +73,18 @@ final class CourseProductType extends AbstractType
             ->add('barcode', TextType::class, [
                 'label' => 'Code-barres',
                 'required' => false,
-                'help' => 'Les chiffres sous le code-barres de l\'emballage (8 à 14 chiffres). Sert à lire les prix publics et le nom allemand.',
-                'constraints' => [new Regex(['pattern' => '/^\\s*\\d{8,14}\\s*$/', 'message' => 'Un code-barres compte de 8 à 14 chiffres.'])],
+                'help' => 'Les chiffres sous le code-barres de l\'emballage (8, 12, 13 ou 14 chiffres). Sert à lire les prix publics et le nom allemand.',
+                'constraints' => [
+                    new Regex(['pattern' => '/^\\s*\\d{8,14}\\s*$/', 'message' => 'Un code-barres compte de 8 à 14 chiffres.']),
+                    // Meme regle que le lecteur de code-barres: le dernier chiffre est une cle de controle. Le code
+                    // que la fiche porte deja (lu sur un ticket, par exemple) n'est pas remis en cause.
+                    new Callback(static function (mixed $value, ExecutionContextInterface $context) use ($options): void {
+                        $code = preg_replace('/\D/', '', (string) $value) ?? '';
+                        if (preg_match('/^\d{8,14}$/', $code) === 1 && $code !== (string) $options['known_barcode'] && !CourseBarcodeLookup::valid($code)) {
+                            $context->addViolation('Ce code-barres n\'est pas valide : vérifiez les chiffres recopiés.');
+                        }
+                    }),
+                ],
             ])
             ->add('germanName', TextType::class, [
                 'label' => 'Nom en allemand',
@@ -83,6 +96,7 @@ final class CourseProductType extends AbstractType
 
     public function configureOptions(OptionsResolver $resolver): void
     {
-        $resolver->setDefaults(['data_class' => null, 'category_choices' => []]);
+        // known_barcode: le code que la fiche porte deja, pour ne valider que celui qui vient d'etre saisi.
+        $resolver->setDefaults(['data_class' => null, 'category_choices' => [], 'known_barcode' => null]);
     }
 }

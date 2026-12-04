@@ -70,7 +70,7 @@ final class CourseShopController extends AbstractController
 
         return $this->screen($this->currentList(), $receipts, $suggestions, 'catalogue', [
             'neverResearched' => count(array_filter($all, static fn (CourseProduct $product): bool => $product->getResearchedAt() === null)),
-            'unclassified' => count(array_filter($all, static fn (CourseProduct $product): bool => $product->getCategory() === null || mb_strtolower($product->getCategory()->getName()) === 'autres')),
+            'unclassified' => count(array_filter($all, static fn (CourseProduct $product): bool => $product->isUnclassified())),
             'productCount' => count($all),
             'groupCount' => count(array_filter($this->catalog->build($this->getUser())['entries'], static fn (array $entry): bool => $entry['named'])),
             'researchConfigured' => $researcher->isConfigured(),

@@ -29,6 +29,9 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         CourseParsedPayment::KIND_CARD => ['carte', 'cb', 'visa', 'mastercard', 'karte', 'girocard', 'maestro', 'sans contact', 'nfc'],
     ];
 
+    /** Monnaie rendue sur un paiement en especes: « Rendu 2,12 », « Monnaie », « Rückgeld EUR -17,05 ». */
+    private const CHANGE = '/^[^\p{L}]{0,3}(?:Rendu|Monnaie|R[uü]ckgeld)\b[^\d]*?(' . self::M . ')/iu';
+
     protected function money(string $value): float
     {
         return (float) str_replace(',', '.', preg_replace('/\s+/', '', $value) ?? $value);
@@ -202,6 +205,24 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         $payments[$target] = new CourseParsedPayment($payment->label, round($payment->amount - $change, 2), $payment->kind);
 
         return $payments;
+    }
+
+    /**
+     * Monnaie rendue annoncee entre deux lignes du pied de ticket. Tous les lecteurs la retirent du
+     * paiement en especes: sans cela le paiement lu serait la somme remise (20,00) et non la somme payee.
+     *
+     * @param string[] $lines
+     */
+    protected function changeIn(array $lines, int $from, int $to): float
+    {
+        $change = 0.0;
+        for ($index = max(0, $from), $stop = min(count($lines), $to); $index < $stop; ++$index) {
+            if (preg_match(self::CHANGE, $lines[$index], $m) === 1) {
+                $change += $this->money($m[1]);
+            }
+        }
+
+        return $change;
     }
 
     /**

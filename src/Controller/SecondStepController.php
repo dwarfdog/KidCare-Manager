@@ -3,13 +3,13 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\Security\PasswordCheck;
 use App\Security\SecondStep;
 use App\Service\ActivityLogger;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -28,7 +28,7 @@ final class SecondStepController extends AbstractController
 
     public function __construct(
         private readonly SecondStep $secondStep,
-        private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly PasswordCheck $passwordCheck,
         private readonly EntityManagerInterface $entityManager,
         private readonly ActivityLogger $activityLogger,
     ) {
@@ -73,8 +73,10 @@ final class SecondStepController extends AbstractController
         if ($secret === '' || $this->secondStep->isEnabled($user)) {
             return $this->redirectToRoute('app_account_profile');
         }
-        if (!$this->passwordHasher->isPasswordValid($user, (string) $request->request->get('password'))) {
-            $this->addFlash('error', 'Mot de passe incorrect : la seconde étape n\'est pas activée.');
+        // Les mots de passe faux sont comptes: au-dela de la limite, plus aucun n'est examine pendant un moment.
+        $password = $this->passwordCheck->check($user, (string) $request->request->get('password'));
+        if ($password !== PasswordCheck::OK) {
+            $this->addFlash('error', $password === PasswordCheck::BLOCKED ? $this->passwordCheck->blockedMessage($user) : 'Mot de passe incorrect : la seconde étape n\'est pas activée.');
 
             return $this->redirectToRoute('app_account_second_step_setup');
         }
@@ -150,8 +152,10 @@ final class SecondStepController extends AbstractController
 
             return false;
         }
-        if (!$this->passwordHasher->isPasswordValid($user, (string) $request->request->get('password'))) {
-            $this->addFlash('error', sprintf('Mot de passe incorrect : %s.', $otherwise));
+        // Les mots de passe faux sont comptes: au-dela de la limite, plus aucun n'est examine pendant un moment.
+        $password = $this->passwordCheck->check($user, (string) $request->request->get('password'));
+        if ($password !== PasswordCheck::OK) {
+            $this->addFlash('error', $password === PasswordCheck::BLOCKED ? $this->passwordCheck->blockedMessage($user) : sprintf('Mot de passe incorrect : %s.', $otherwise));
 
             return false;
         }

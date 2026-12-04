@@ -2,10 +2,8 @@
 
 namespace App\Service\Course;
 
-use App\Entity\CourseCategory;
 use App\Entity\CourseProduct;
 use App\Entity\CourseProductGroup;
-use App\Entity\CourseStore;
 use App\Entity\User;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseProductRepository;
@@ -28,13 +26,6 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  */
 final class CourseCatalog
 {
-    /**
-     * Un prix du jour trouve EN PROMOTION sur le web vaut comme une offre courte: il est retenu ce nombre
-     * de jours apres son releve, puis oublie (le prix du dernier ticket revient). Sans cela, un prix de
-     * promotion passait pour le prix normal jusqu'a devenir « ancien ».
-     */
-    public const WEB_PROMO_DAYS = CoursePriceBook::WEB_PROMO_DAYS;
-
     /** @var array<int, array<string, mixed>> */
     private array $built = [];
 
@@ -371,6 +362,8 @@ final class CourseCatalog
             'source' => $price['source'],
             'until' => $price['until'],
             'promo' => $price['promo'],
+            // Le prix paye en promotion, toujours avec son unite de vente: le prix affiche a cote peut etre au kilo.
+            'promoText' => $price['promo'] !== null ? number_format((float) $price['promo'], 2, ',', ' ') . ' € / ' . ($price['unit'] === CourseProduct::UNIT_PIECE ? 'pièce' : CourseUnits::label($price['unit'])) : null,
             'url' => $price['url'],
             'label' => $price['label'],
             'article' => $article,
@@ -466,7 +459,8 @@ final class CourseCatalog
                     continue;
                 }
                 $row = $this->priceRow($price, $entry, $catalog);
-                $chains[] = ['k' => $chainKey, 't' => $row['text'], 'c' => $row['comparable'], 'old' => $row['old'], 'src' => $row['source'], 'd' => $row['date']->format('d/m/Y')];
+                // « p »: le prix paye quand le dernier ticket portait une remise (le prix affiche reste le prix normal).
+                $chains[] = ['k' => $chainKey, 't' => $row['text'], 'c' => $row['comparable'], 'old' => $row['old'], 'src' => $row['source'], 'd' => $row['date']->format('d/m/Y')] + ($row['promoText'] !== null ? ['p' => $row['promoText']] : []);
             }
             $articles = [];
             // Autres ecritures du meme produit (noms des articles, libelles lus sur les tickets): la recherche de

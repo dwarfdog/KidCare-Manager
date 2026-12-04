@@ -267,7 +267,8 @@ class CourseReceiptLine
     public function setBarcode(?string $barcode): static
     {
         $barcode = $barcode !== null ? preg_replace('/\D/', '', $barcode) : null;
-        $this->barcode = $barcode !== null && $barcode !== '' ? substr($barcode, 0, 14) : null;
+        // Un numero de plus de 14 chiffres n'est pas un code-barres: il n'est pas garde, plutot que coupe en un code faux.
+        $this->barcode = $barcode !== null && $barcode !== '' && strlen($barcode) <= 14 ? $barcode : null;
 
         return $this;
     }

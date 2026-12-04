@@ -7,6 +7,7 @@ use App\Entity\BankCategoryRule;
 use App\Form\BankCategoryType;
 use App\Repository\BankCategoryRepository;
 use App\Repository\BankCategoryRuleRepository;
+use App\Repository\CourseCategoryRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankCategoryRuleMatcher;
 use App\Service\BankChoiceProvider;
@@ -29,6 +30,7 @@ final class CategoryController extends AbstractController
         private readonly BankChoiceProvider $choices,
         private readonly BankCategoryRepository $categoryRepository,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseCategoryRepository $courseCategories,
     ) {
     }
 
@@ -51,6 +53,8 @@ final class CategoryController extends AbstractController
         return $this->render('bank/categories.html.twig', [
             'categoryGroups' => $this->choices->groupedCategories($user),
             'analyticsCategoryIds' => array_map(static fn (BankCategory $item): string => $item->getPublicId(), $this->categoryRepository->findActiveWithRealDataForUser($user)),
+            // Les familles des Courses que porte chaque categorie: nommees avant un archivage (decision du 04/12/2026).
+            'courseFamilies' => $this->courseCategories->namesByBankCategory($user),
             'form' => $form,
         ]);
     }
@@ -76,9 +80,16 @@ final class CategoryController extends AbstractController
     public function categoryArchive(string $publicId, Request $request): Response
     {
         $this->requireCsrf($request, 'bank_category_archive_' . $publicId);
-        $this->resolver->category($this->currentUser(), $publicId)->archive();
+        $category = $this->resolver->category($this->currentUser(), $publicId);
+        $families = $this->courseCategories->namesByBankCategory($this->currentUser())[(int) $category->getId()] ?? [];
+        $category->archive();
         $this->entityManager->flush();
-        $this->addFlash('warning', 'Catégorie archivée. Les opérations qui la portent la conservent.');
+        $this->addFlash('warning', 'Catégorie archivée. Les opérations qui la portent la conservent.' . ($families === [] ? '' : sprintf(
+            ' Attention : %s des Courses %s rattachée%s : un ticket qui en contient ne pourra plus être confirmé tant que ce rattachement n\'est pas changé (Courses, « Familles et sous-catégories »).',
+            count($families) > 1 ? 'les familles' : 'la famille',
+            implode(', ', array_map(static fn (string $name): string => '« ' . $name . ' »', $families)) . (count($families) > 1 ? ' y sont' : ' y est'),
+            count($families) > 1 ? 's' : '',
+        )));
 
         return $this->redirectToRoute('app_bank_categories');
     }

@@ -2,16 +2,8 @@
 
 namespace App\Service\Course\Ai;
 
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIConnectionException;
 use Anthropic\Core\Exceptions\APIException;
-use Anthropic\Core\Exceptions\APIStatusException;
-use Anthropic\Core\Exceptions\AuthenticationException;
 use Anthropic\Core\Exceptions\BadRequestException;
-use Anthropic\Core\Exceptions\PermissionDeniedException;
-use Anthropic\Core\Exceptions\RateLimitException;
-use Symfony\Component\HttpClient\HttpClient;
-use Symfony\Component\HttpClient\Psr18Client;
 
 /**
  * Recherche de produits par Claude (SDK officiel d'Anthropic). Claude dispose de trois outils:
@@ -27,14 +19,8 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
     private const MAX_TURNS = 10;
     /** En dessous de cette longueur de reponse, un tour de plus ne vaut pas d'etre lance. */
     private const MIN_TURN_TOKENS = 1500;
-    private const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
-    /** Modeles pour lesquels le repli cote serveur est demande. */
-    private const MODELS_WITH_FALLBACK = ['claude-opus-5-5', 'claude-sonnet-5-5'];
-
-    private ?Client $client = null;
-
-    public function __construct(private readonly ?string $claudeApiKey)
+    public function __construct(private readonly AnthropicGateway $gateway)
     {
     }
 
@@ -53,7 +39,7 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
 
     public function isConfigured(): bool
     {
-        return $this->claudeApiKey !== null && trim($this->claudeApiKey) !== '';
+        return $this->gateway->isConfigured();
     }
 
     public function research(string $model, string $system, string $instruction, array $resultSchema, callable $searchOpenFoodFacts, int $maxWebSearches, ?float $maxCost = null): array
@@ -105,7 +91,7 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
 
         $messages = [['role' => 'user', 'content' => $instruction]];
         $totals = ['inputTokens' => 0, 'cachedTokens' => 0, 'cacheWriteTokens' => 0, 'outputTokens' => 0, 'webSearches' => 0, 'openSearches' => 0, 'turns' => 0];
-        $useFallback = in_array($model, self::MODELS_WITH_FALLBACK, true);
+        $useFallback = AnthropicGateway::offersFallback($model);
         $servedBy = $model;
         $stopReason = null;
         $nudged = false;
@@ -186,16 +172,9 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
                 $nudged = true;
                 $messages[] = ['role' => 'user', 'content' => 'Record the result now by calling ' . $resultTool . ', with one entry per item of the request.'];
             }
-        } catch (AuthenticationException|PermissionDeniedException $exception) {
-            throw new CourseAiException('Claude a refusé la clé de l\'API (CLAUDE_API_KEY) : vérifiez-la dans la console Anthropic.', 0, $exception);
-        } catch (RateLimitException $exception) {
-            throw new CourseAiException('Claude est momentanément saturé ou la limite du compte est atteinte : réessayez dans un moment.', 0, $exception);
-        } catch (APIConnectionException $exception) {
-            throw new CourseAiException('Le service Claude n\'a pas pu être joint (réseau, délai dépassé).', 0, $exception);
-        } catch (APIStatusException $exception) {
-            throw new CourseAiException(sprintf('Claude a répondu par une erreur (%s).', $exception->type?->value ?? 'erreur inconnue'), 0, $exception);
         } catch (APIException $exception) {
-            throw new CourseAiException('La demande à Claude a échoué.', 0, $exception);
+            // Les tours deja rendus sont factures par Anthropic meme si le suivant echoue: leur compte suit.
+            throw (new CourseAiException(AnthropicGateway::failure($exception), 0, $exception))->withSpent(['model' => $servedBy] + $totals);
         }
 
         return ['result' => null, 'model' => $servedBy, 'stopReason' => $stopReason] + $totals;
@@ -209,8 +188,10 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
     {
         // Le debut de la demande (consignes, outils, liste des produits) est repris a chaque tour de la
         // boucle: mis en cache, il est facture bien moins cher aux tours suivants.
+        // Une recherche sur le web se deroule chez Anthropic pendant l'appel: elle peut durer plusieurs minutes.
+        $client = $this->gateway->client(300, 600);
         if ($withFallback) {
-            return $this->client()->beta->messages->create(
+            return $client->beta->messages->create(
                 maxTokens: $maxTokens,
                 messages: $messages,
                 model: $model,
@@ -219,11 +200,11 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
                 outputConfig: ['effort' => 'medium'],
                 cacheControl: ['type' => 'ephemeral'],
                 fallbacks: 'default',
-                betas: [self::FALLBACK_BETA],
+                betas: [AnthropicGateway::FALLBACK_BETA],
             );
         }
 
-        return $this->client()->messages->create(
+        return $client->messages->create(
             maxTokens: $maxTokens,
             messages: $messages,
             model: $model,
@@ -231,15 +212,6 @@ final class AnthropicProductClient implements CourseProductAiClientInterface
             tools: $tools,
             outputConfig: ['effort' => 'medium'],
             cacheControl: ['type' => 'ephemeral'],
-        );
-    }
-
-    private function client(): Client
-    {
-        // Une recherche sur le web se deroule chez Anthropic pendant l'appel: elle peut durer plusieurs minutes.
-        return $this->client ??= new Client(
-            apiKey: trim((string) $this->claudeApiKey),
-            requestOptions: ['transporter' => new Psr18Client(HttpClient::create(['timeout' => 300, 'max_duration' => 600]))],
         );
     }
 }

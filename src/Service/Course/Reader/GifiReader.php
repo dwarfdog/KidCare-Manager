@@ -2,9 +2,6 @@
 
 namespace App\Service\Course\Reader;
 
-use App\Entity\CourseProduct;
-use App\Entity\CourseReceiptLine;
-use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
@@ -57,9 +54,13 @@ final class GifiReader extends AbstractReceiptReader
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 5); $index < $stop; ++$index) {
             if (preg_match('/^(?<label>CB|Carte|Esp[eè]ces|Ch[eè]que|Bon|Avoir)[^\d]*\s+(?<amount>' . self::M . ')\s?[E€]?$/iu', $lines[$index], $m) === 1) {
-                $payments[] = $this->payment(trim($m[0], '0123456789.,E€ '), $this->money($m['amount']));
+                // Le libelle est la ligne sans son montant. (Retirer les lettres « E » des deux bouts changeait
+                // « ESPECES » en « SPECES » et « CARTE » en « CART »: le moyen de paiement n'etait plus reconnu.)
+                $payments[] = $this->payment(trim(preg_replace('/\s*' . self::M . '\s?[E€]?$/u', '', $lines[$index]) ?? $m['label']), $this->money($m['amount']));
             }
         }
+
+        $payments = $this->withChange($payments, $this->changeIn($lines, $end + 1, $end + 7));
 
         $city = $this->cityFromPostalLine($lines, 6);
 

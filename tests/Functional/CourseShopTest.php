@@ -591,9 +591,22 @@ final class CourseShopTest extends WebTestCase
         self::assertSame('Ferme Exemple', $this->encryption->decrypt((string) $articles['eggs6']->getEncryptedBrand()));
 
         // Deux magasins reunis: le magasin garde reste « habituel », et le prix du jour releve dans l'autre le suit.
+        // L'ordre des rayons appris sous l'autre nom suit aussi, sauf pour une famille deja classee dans le magasin garde.
+        $salty = $articles['lidl']->getCategory();
+        $left = [
+            (new \App\Entity\CourseStoreAisle())->setUser($user)->setStore($stores['Lidl Autreville'])->setCategory($salty)->countPass($list, 0),
+            (new \App\Entity\CourseStoreAisle())->setUser($user)->setStore($stores['Lidl Autreville'])->setCategory($dairy)->countPass($list, 1),
+        ];
+        $keptAisle = (new \App\Entity\CourseStoreAisle())->setUser($user)->setStore($stores['Lidl Exempleville'])->setCategory($dairy)->countPass($list, 0);
+        foreach ([...$left, $keptAisle] as $aisle) {
+            $this->entityManager->persist($aisle);
+        }
+        $this->entityManager->flush();
         static::getContainer()->get(CourseStoreManager::class)->merge($user, $stores['Lidl Autreville'], $stores['Lidl Exempleville']);
         $this->entityManager->flush();
         $this->entityManager->refresh($day);
+        $aisles = $this->entityManager->getRepository(\App\Entity\CourseStoreAisle::class)->createQueryBuilder('a')->select('IDENTITY(a.store) AS store', 'IDENTITY(a.category) AS category', 'a.id AS id')->orderBy('a.id')->getQuery()->getArrayResult();
+        self::assertSame([[(int) $stores['Lidl Exempleville']->getId(), (int) $salty?->getId(), $left[0]->getId()], [(int) $stores['Lidl Exempleville']->getId(), (int) $dairy->getId(), $keptAisle->getId()]], array_map(static fn (array $row): array => [(int) $row['store'], (int) $row['category'], $row['id']], $aisles));
         self::assertTrue($stores['Lidl Exempleville']->isUsual());
         self::assertSame($stores['Lidl Exempleville']->getPublicId(), $day->getStore()?->getPublicId());
 
@@ -631,6 +644,103 @@ final class CourseShopTest extends WebTestCase
             $this->client->request('POST', $url, [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $shopToken], (string) json_encode($body));
             self::assertResponseStatusCodeSame(422, $url);
             self::assertStringContainsString('archivée', (string) (json_decode((string) $this->client->getResponse()->getContent(), true)['error'] ?? ''));
+        }
+    }
+
+    public function testAnArticleThatChangesOrLosesItsUsualNameTakesItsListLinesWithIt(): void
+    {
+        [$user, $pasta, $eggs, $articles] = $this->catalogueFixture('heritage');
+        $dairy = $articles['eggs6']->getCategory();
+        self::assertNotNull($dairy);
+        $butterGroup = $this->group($user, 'Beurre doux')->setCompare('kg');
+        $butter = $this->product($user, 'BEURRE DOUX 250G', $dairy, $butterGroup);
+        $list = (new CourseShoppingList())->setUser($user)->setName('Samedi');
+        $butterLine = (new CourseShoppingListItem())->setGroup($butterGroup)->setDesiredQuantity(1)->setUnit('piece');
+        // « Des coquillettes, celles du drive »: le nom usuel et l'article.
+        $pinned = (new CourseShoppingListItem())->setGroup($pasta)->setProduct($articles['drive'])->setDesiredQuantity(1)->setUnit('piece');
+        $list->addItem($butterLine);
+        $list->addItem($pinned);
+        $this->entityManager->persist($list);
+        $this->entityManager->flush();
+        $organizer = static::getContainer()->get(\App\Service\Course\CourseProductOrganizer::class);
+
+        // Le seul article d'un nom usuel en recoit un autre (formulaire du produit): la ligne de liste suit
+        // le nouveau nom, qui garde l'unite de comparaison, au lieu de rester sur un nom archive.
+        $renamed = $organizer->assign($user, $butter, 'Beurre');
+        $this->entityManager->flush();
+        $organizer->organize($user);
+        $this->entityManager->refresh($butterLine);
+        self::assertNotNull($renamed);
+        self::assertTrue($butterGroup->isArchived());
+        self::assertSame($renamed->getPublicId(), $butterLine->getGroup()?->getPublicId());
+        self::assertSame('kg', $renamed->getCompareUnit());
+
+        // Il n'a plus de nom usuel du tout: la ligne designe l'article lui-meme.
+        $organizer->assign($user, $butter, '');
+        $this->entityManager->flush();
+        $organizer->organize($user);
+        $this->entityManager->refresh($butterLine);
+        self::assertTrue($renamed->isArchived());
+        self::assertNull($butterLine->getGroup());
+        self::assertSame($butter->getPublicId(), $butterLine->getProduct()?->getPublicId());
+
+        // Une fiche reprise par une fiche d'un autre nom usuel: la ligne « ce nom, cet article » designe
+        // desormais la fiche gardee ET son nom usuel, pas l'ancien nom avec un article qui n'en est pas.
+        static::getContainer()->get(CourseProductManager::class)->merge($user, $articles['drive'], $articles['eggs12']);
+        $this->entityManager->flush();
+        $this->entityManager->refresh($pinned);
+        self::assertSame($articles['eggs12']->getPublicId(), $pinned->getProduct()?->getPublicId());
+        self::assertSame($eggs->getPublicId(), $pinned->getGroup()?->getPublicId());
+        self::assertFalse($pasta->isArchived());
+
+        // Une proposition de reunion dont une fiche a ete archivee entre-temps: rien n'est reuni, et elle
+        // n'est pas notee « acceptee ».
+        $suggestion = (new \App\Entity\CourseProductMergeSuggestion())->setUser($user)->setProduct($articles['lidl'])->setTarget($articles['panzani'])->setEncryptedReason($this->encryption->encrypt('Même marque') ?? '');
+        $this->entityManager->persist($suggestion);
+        $articles['lidl']->archive();
+        $this->entityManager->flush();
+        self::assertFalse($organizer->accept($user, $suggestion));
+        self::assertSame(\App\Entity\CourseProductMergeSuggestion::STATUS_REFUSED, $suggestion->getStatus());
+        self::assertFalse($articles['panzani']->isArchived());
+    }
+
+    /**
+     * « Magasins du secteur »: une adresse ouverte depuis ailleurs (lien recu, page prechargee) n'interroge
+     * pas l'exterieur et ne memorise rien; la recherche lancee depuis l'ecran, si.
+     */
+    public function testANearbySearchOnlyRunsAndRemembersWhenAskedFromItsOwnScreen(): void
+    {
+        [$user] = $this->fixture('secteur');
+        $this->client->loginUser($user);
+        FakeOpenServicesHttpClient::$responses = ['overpass-api.de' => ['elements' => [['type' => 'node', 'id' => 42, 'lat' => 48.801, 'lon' => 7.701, 'tags' => ['name' => 'Magasin Exemple', 'shop' => 'supermarket']]]]];
+        $settings = function () use ($user): array {
+            $manager = static::getContainer()->get(EntityManagerInterface::class);
+            $manager->clear();
+            $found = static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($manager->getRepository(User::class)->find($user->getId()));
+
+            return [array_column($found->getSearchPlaces(), 'label'), $found->getSearchRadiusKm()];
+        };
+        [, $radius] = $settings();
+        $wanted = ['lat' => '48.8', 'lon' => '7.7', 'label' => 'Exempleville, Bas-Rhin', 'radius' => (string) ($radius + 3)];
+
+        $crawler = $this->client->request('GET', '/courses/stores/nearby', $wanted);
+        self::assertResponseIsSuccessful();
+        self::assertSame([], FakeOpenServicesHttpClient::$requests);
+        self::assertSame([[], $radius], $settings());
+        self::assertStringNotContainsString('Magasin Exemple', $crawler->filter('main')->text());
+
+        $token = $crawler->filter('form[method="get"] input[name="_token"]')->attr('value');
+        $crawler = $this->client->request('GET', '/courses/stores/nearby', $wanted + ['_token' => $token]);
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, FakeOpenServicesHttpClient::$requests);
+        self::assertStringContainsString('Magasin Exemple', $crawler->filter('main')->text());
+        self::assertSame([['Exempleville'], $radius + 3], $settings());
+
+        // L'ajout d'un magasin ne renvoie que vers une page de cette application.
+        $add = $crawler->filter('form[action$="/stores/nearby/add"]')->first()->form();
+        foreach (["/\t/ailleurs.example", '//ailleurs.example', 'https://ailleurs.example/courses/'] as $back) {
+            $this->client->request('POST', '/courses/stores/nearby/add', ['back' => $back] + $add->getPhpValues());
+            self::assertResponseRedirects('/courses/stores/nearby', null, 'retour refusé : ' . json_encode($back));
         }
     }
 
@@ -854,7 +964,7 @@ final class CourseShopTest extends WebTestCase
         $catalog->reset();
         $entry = $catalog->entry($user, 'g' . $flour->getPublicId());
         self::assertSame(CourseChains::fold('Norma'), $entry['best']);
-        self::assertSame((new \DateTimeImmutable($day(2)))->modify('+' . CourseCatalog::WEB_PROMO_DAYS . ' days')->format('Y-m-d'), $entry['byStore'][(int) $norma->getId()]['until']->format('Y-m-d'));
+        self::assertSame((new \DateTimeImmutable($day(2)))->modify('+' . \App\Service\Course\CoursePriceBook::WEB_PROMO_DAYS . ' days')->format('Y-m-d'), $entry['byStore'][(int) $norma->getId()]['until']->format('Y-m-d'));
         // Le meme prix du jour, hors promotion, reste retenu comme un prix normal.
         $promo->setDiscounted(false)->setObservedOn(new \DateTime($day(10)));
         $this->entityManager->flush();

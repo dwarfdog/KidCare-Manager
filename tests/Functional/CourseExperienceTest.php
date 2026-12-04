@@ -348,11 +348,12 @@ final class CourseExperienceTest extends WebTestCase
             'account' => $account->getPublicId(),
             'purchaseDate' => '',
             'store' => '',
-            'newStoreName' => 'super u  exempleville',
+            // Ni la casse, ni les accents, ni la ponctuation ne font un nouveau magasin ou un nouveau produit (decision du 04/12/2026).
+            'newStoreName' => 'SUPER-U  exempleville',
             'lines' => [
-                ['rawLabel' => 'LAIT UHT', 'product' => '', 'newProductName' => 'lait demi-écrémé', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '0.98'],
+                ['rawLabel' => 'LAIT UHT', 'product' => '', 'newProductName' => 'LAIT DEMI ECREME', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '0.98'],
                 ['rawLabel' => 'BEURRE DOUX', 'product' => '', 'newProductName' => 'Beurre doux', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.45'],
-                ['rawLabel' => 'BEURRE DOUX 250G', 'product' => '', 'newProductName' => 'beurre doux', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.45'],
+                ['rawLabel' => 'BEURRE DOUX 250G', 'product' => '', 'newProductName' => 'beurre-doux.', 'category' => $category->getPublicId(), 'quantity' => '1', 'unit' => 'piece', 'unitPrice' => '', 'lineTotal' => '2.45'],
             ],
         ];
 
@@ -369,7 +370,7 @@ final class CourseExperienceTest extends WebTestCase
         $this->entityManager->clear();
         $names = array_map(fn (CourseProduct $product): string => $this->encryption->decrypt($product->getEncryptedName()), $this->entityManager->getRepository(CourseProduct::class)->findAll());
         sort($names);
-        // "lait demi-écrémé" a repris le produit existant; "Beurre doux" n'a ete cree qu'une fois.
+        // « LAIT DEMI ECREME » a repris le produit existant; « Beurre doux » n'a ete cree qu'une fois.
         self::assertSame(['Beurre doux', 'Lait demi-écrémé'], $names);
         self::assertCount(1, $this->entityManager->getRepository(CourseStore::class)->findAll());
     }
@@ -677,12 +678,17 @@ final class CourseExperienceTest extends WebTestCase
     /**
      * app:courses:remap-categories rattache une categorie de Courses a sa categorie de la Banque: les
      * operations des tickets deja confirmes doivent suivre, sinon tout le passe reste dans l'ancienne.
+     * Depuis le 04/12/2026, elle ne touche qu'une famille sans categorie de la Banque ou dont la categorie
+     * est archivee: un rattachement en service, meme different du defaut, est celui de l'utilisateur.
      */
     public function testRemappingCourseCategoriesRedoesTheDistributionOfConfirmedReceipts(): void
     {
         [$user, $account, $foodCategory] = $this->baseFixture('remap');
-        // Etat d'avant decembre 2026: « Animalerie » pointe vers « Alimentation ».
-        $pets = $this->courseCategory($user, $foodCategory, 'Animalerie');
+        // « Animalerie » pointe vers une categorie de la Banque choisie a la main.
+        $beasts = (new BankCategory())->setUser($user)->setName('Bêtes')->setType(BankCategory::TYPE_EXPENSE);
+        $this->entityManager->persist($beasts);
+        $this->entityManager->flush();
+        $pets = $this->courseCategory($user, $beasts, 'Animalerie');
         $store = $this->store($user, 'Lidl Exempleville');
         $kibble = $this->product($user, 'Croquettes', $pets);
         $this->client->loginUser($user);
@@ -703,11 +709,21 @@ final class CourseExperienceTest extends WebTestCase
         ]);
         self::assertResponseRedirects('/courses/receipts/' . $publicId);
         $operation = fn (): BankTransaction => $this->transactionOf(static::getContainer()->get(CourseReceiptRepository::class)->findOneForUserByPublicId($user, $publicId));
-        self::assertSame('Alimentation', $operation()->getCategory()?->getName());
+        self::assertSame('Bêtes', $operation()->getCategory()?->getName());
 
         $tester = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application($this->client->getKernel()))->find('app:courses:remap-categories'));
+        // Tant que « Bêtes » est en service, le rattachement choisi a la main est garde.
         self::assertSame(0, $tester->execute([]));
-        self::assertStringContainsString('Animalerie : « Alimentation » -> « Animaux »', $tester->getDisplay());
+        self::assertStringContainsString('Aucun rattachement à changer', $tester->getDisplay());
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
+        self::assertSame('Bêtes', $operation()->getCategory()?->getName());
+
+        // « Bêtes » est archivee dans la Banque: la famille n'a plus de categorie en service, elle reprend celle par defaut.
+        $manager = static::getContainer()->get(EntityManagerInterface::class);
+        $manager->getRepository(BankCategory::class)->find($beasts->getId())->archive();
+        $manager->flush();
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Animalerie : « Bêtes » -> « Animaux »', $tester->getDisplay());
         self::assertStringContainsString('1 ticket(s) confirmé(s)', $tester->getDisplay());
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertSame('Animaux', $operation()->getCategory()?->getName(), 'L\'operation deja ecrite suit le nouveau rattachement.');

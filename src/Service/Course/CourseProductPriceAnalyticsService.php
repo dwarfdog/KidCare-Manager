@@ -4,7 +4,6 @@ namespace App\Service\Course;
 
 use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
-use App\Entity\CourseReceiptLine;
 use App\Entity\CourseStore;
 use App\Entity\User;
 use App\Repository\CoursePriceObservationRepository;
@@ -80,11 +79,9 @@ final class CourseProductPriceAnalyticsService
      * (App\Service\Course\CoursePriceBook::latest()), toutes sources confondues. Une offre valable
      * aujourd'hui passe devant le prix du ticket.
      *
-     * @param bool $usualOnly ne garder que les magasins d'habitude
-     *
      * @return array<string, array{store:CourseStore, storeName:string, unitPrice:float, unit:string, date:\DateTimeInterface, old:bool, source:string, offerUntil:?\DateTimeInterface, promoUnitPrice:?float, referencePrice:?float, referenceUnit:?string, content:?array{quantity:float, unit:string}, url:?string}>
      */
-    public function latestPricesByStore(User $user, CourseProduct $product, bool $usualOnly = false): array
+    public function latestPricesByStore(User $user, CourseProduct $product): array
     {
         $oldBefore = (new \DateTimeImmutable('today'))->modify('-' . $this->settingsRepository->forUser($user)->getPriceMaxAgeDays() . ' days');
 
@@ -92,7 +89,7 @@ final class CourseProductPriceAnalyticsService
         $latest = [];
         foreach ($this->book->latest($user, [$product])['products'][(int) $product->getId()] ?? [] as $price) {
             $store = $price['store'];
-            if (($usualOnly && !$store->isUsual()) || $store->getArchivedAt() !== null) {
+            if ($store->getArchivedAt() !== null) {
                 continue;
             }
             $offer = $price['source'] === CoursePriceObservation::SOURCE_OFFER;
@@ -232,9 +229,12 @@ final class CourseProductPriceAnalyticsService
     }
 
     /**
-     * Panier type: les produits achetes dans au moins deux magasins, chiffres dans chaque magasin au
-     * dernier prix normal connu. Seuls les produits presents dans TOUS les magasins compares entrent
-     * dans le total, pour que les totaux se comparent.
+     * Panier type: les produits vendus a la piece dont le prix est connu dans au moins deux magasins,
+     * chiffres dans chaque magasin a leur dernier prix connu, celui du releve des prix
+     * (App\Service\Course\CoursePriceBook::latest(): ticket, prix vu en rayon, web, offre en cours), le
+     * meme que dans le catalogue et la liste (decision du 04/12/2026; avant, les tickets seuls). Seuls
+     * les produits presents dans TOUS les magasins compares entrent dans le total, pour que les totaux
+     * se comparent.
      *
      * @return array{stores: list<array{store:CourseStore, storeName:string, total:float}>, products: list<array{name:string, prices:array<string, float>}>}
      */
@@ -243,16 +243,21 @@ final class CourseProductPriceAnalyticsService
         $prices = [];
         $names = [];
         $stores = [];
-        foreach ($this->book->points($user) as $point) {
-            $product = $point['product'];
-            if ($product->getArchivedAt() !== null || $point['store'] === null || $point['store']->getArchivedAt() !== null || $point['unit'] !== CourseProduct::UNIT_PIECE) {
+        $products = $this->book->products($user);
+        foreach ($this->book->latest($user)['products'] as $productId => $byStore) {
+            $product = $products[$productId] ?? null;
+            if ($product === null || $product->getArchivedAt() !== null) {
                 continue;
             }
-            $storeKey = $point['store']->getPublicId();
-            $stores[$storeKey] = ['store' => $point['store'], 'storeName' => (string) $point['storeName']];
-            // Les achats arrivent par date croissante: le dernier ecrase les precedents.
-            $prices[$product->getId()][$storeKey] = $point['unitPrice'];
-            $names[$product->getId()] = $this->encryption->decrypt($product->getEncryptedName());
+            foreach ($byStore as $price) {
+                if ($price['store']->getArchivedAt() !== null || $price['unit'] !== CourseProduct::UNIT_PIECE) {
+                    continue;
+                }
+                $storeKey = $price['store']->getPublicId();
+                $stores[$storeKey] = ['store' => $price['store'], 'storeName' => (string) $price['storeName']];
+                $prices[$productId][$storeKey] = $price['unitPrice'];
+                $names[$productId] = $this->encryption->decrypt($product->getEncryptedName());
+            }
         }
 
         // Les deux magasins qui partagent le plus de produits, puis les autres qui les ont tous.
@@ -295,41 +300,13 @@ final class CourseProductPriceAnalyticsService
     }
 
     /**
-     * Produits le plus souvent achetes sur les six derniers mois, pour remplir vite une liste de courses.
-     *
-     * @param int[] $excludeIds identifiants des produits a laisser de cote (deja dans la liste)
-     * @return list<array{product: CourseProduct, name: string, purchases: int}>
-     */
-    public function frequentProducts(User $user, int $limit, array $excludeIds = []): array
-    {
-        $since = new \DateTimeImmutable('-6 months');
-        $counts = [];
-        $products = [];
-        foreach ($this->lineRepository->findConfirmedForUser($user) as $line) {
-            $product = $line->getProduct();
-            $date = $line->getReceipt()?->getPurchaseDate();
-            if ($product === null || !$line->isProduct() || $product->getArchivedAt() !== null || $date === null || $date < $since || in_array($product->getId(), $excludeIds, true)) {
-                continue;
-            }
-            $counts[$product->getId()] = ($counts[$product->getId()] ?? 0) + 1;
-            $products[$product->getId()] = $product;
-        }
-        arsort($counts);
-
-        $frequent = [];
-        foreach (array_slice($counts, 0, $limit, true) as $id => $purchases) {
-            if ($purchases >= 2) {
-                $frequent[] = ['product' => $products[$id], 'name' => $this->encryption->decrypt($products[$id]->getEncryptedName()), 'purchases' => $purchases];
-            }
-        }
-
-        return $frequent;
-    }
-
-    /**
      * Le catalogue range par nom usuel: pour chaque nom, ses articles (marque, contenance, libelles par
-     * enseigne, dernier prix) et les enseignes ou il a ete achete. Les produits sans nom usuel (jamais
+     * enseigne, dernier prix) et les enseignes ou son prix est connu. Les produits sans nom usuel (jamais
      * recherches, ou recherche peu assuree) sont rendus a part.
+     *
+     * Les achats et les libelles viennent des tickets; le dernier prix de chaque enseigne est celui du
+     * releve des prix (CoursePriceBook::latest(), toutes sources), le meme que dans le catalogue et la
+     * liste (decision du 04/12/2026; avant, le dernier ticket seul).
      *
      * @param CourseProduct[] $products produits actifs de l'utilisateur
      * @return array{groups: list<array<string, mixed>>, ungrouped: list<array<string, mixed>>}
@@ -348,19 +325,25 @@ final class CourseProductPriceAnalyticsService
             $byProduct[$id] ??= ['purchases' => 0, 'chains' => [], 'last' => null];
             ++$byProduct[$id]['purchases'];
             $byProduct[$id]['chains'][$chain]['labels'][$point['label']] = true;
-            if (!isset($byProduct[$id]['chains'][$chain]['last']) || $point['date'] >= $byProduct[$id]['chains'][$chain]['last']['date']) {
-                $byProduct[$id]['chains'][$chain]['last'] = $point;
-            }
             if ($byProduct[$id]['last'] === null || $point['date'] >= $byProduct[$id]['last']['date']) {
                 $byProduct[$id]['last'] = $point;
             }
         }
 
-        $article = function (CourseProduct $product) use ($byProduct): array {
+        $latest = $this->book->latest($user)['products'];
+        $article = function (CourseProduct $product) use ($byProduct, $latest): array {
             $data = $byProduct[(int) $product->getId()] ?? ['purchases' => 0, 'chains' => [], 'last' => null];
+            // Le dernier prix de chaque enseigne: le plus recent de ses magasins dans le releve des prix.
+            $last = [];
+            foreach ($latest[(int) $product->getId()] ?? [] as $price) {
+                $chain = self::chainOf($price['store'], (string) $price['storeName']);
+                if (!isset($last[$chain]) || $price['date'] >= $last[$chain]['date']) {
+                    $last[$chain] = $price;
+                }
+            }
             $chains = [];
-            foreach ($data['chains'] as $chain => $entry) {
-                $chains[] = ['chain' => $chain, 'labels' => array_keys($entry['labels']), 'unitPrice' => $entry['last']['unitPrice'], 'unit' => $entry['last']['unit'], 'referencePrice' => $entry['last']['referencePrice'], 'referenceUnit' => $entry['last']['referenceUnit'], 'date' => $entry['last']['date']];
+            foreach ($last as $chain => $price) {
+                $chains[] = ['chain' => $chain, 'labels' => array_keys($data['chains'][$chain]['labels'] ?? []), 'unitPrice' => $price['unitPrice'], 'unit' => $price['unit'], 'referencePrice' => $price['referencePrice'], 'referenceUnit' => $price['referenceUnit'], 'date' => $price['date'], 'promo' => $price['promo'], 'source' => $price['source'], 'until' => $price['until']];
             }
             usort($chains, static fn (array $a, array $b): int => strcasecmp($a['chain'], $b['chain']));
 
@@ -396,11 +379,11 @@ final class CourseProductPriceAnalyticsService
                 // Par enseigne: le prix le plus bas parmi les articles du groupe, au kilo ou au litre quand il est connu.
                 $price = $chain['referencePrice'] ?? $chain['unitPrice'];
                 $unit = $chain['referencePrice'] !== null ? $chain['referenceUnit'] : $chain['unit'];
-                // Un prix ancien ne l'emporte pas sur un prix recent, meme plus bas.
-                $old = $chain['date'] < $oldBefore;
+                // Un prix ancien ne l'emporte pas sur un prix recent, meme plus bas. Une offre en cours n'est jamais ancienne.
+                $old = $chain['source'] !== CoursePriceObservation::SOURCE_OFFER && $chain['date'] < $oldBefore;
                 $kept = $groups[$key]['chains'][$chain['chain']] ?? null;
                 if ($kept === null || ($kept['unit'] === $unit && [$old, $price] < [$kept['old'], $kept['price']])) {
-                    $groups[$key]['chains'][$chain['chain']] = ['chain' => $chain['chain'], 'price' => $price, 'unit' => $unit, 'date' => $chain['date'], 'old' => $old];
+                    $groups[$key]['chains'][$chain['chain']] = ['chain' => $chain['chain'], 'price' => $price, 'unit' => $unit, 'date' => $chain['date'], 'old' => $old, 'promo' => $chain['promo'], 'promoUnit' => $chain['unit'], 'source' => $chain['source'], 'until' => $chain['until']];
                 }
             }
             if ($entry['lastDate'] !== null && ($groups[$key]['lastDate'] === null || $entry['lastDate'] > $groups[$key]['lastDate'])) {
@@ -550,76 +533,91 @@ final class CourseProductPriceAnalyticsService
     }
 
     /**
-     * Tout ce qui a ete achete dans un magasin, d'apres les tickets confirmes: pour chaque produit, son
-     * dernier prix normal dans ce magasin, et le dernier prix le plus bas releve dans un autre magasin
-     * pour la comparaison (au kilo ou au litre quand les deux le permettent, sinon dans la meme unite).
+     * Tous les produits dont le prix est connu dans un magasin: pour chacun, son dernier prix ici, celui du
+     * releve des prix (CoursePriceBook::latest(): ticket, prix vu en rayon, web, offre en cours), le meme
+     * que dans le catalogue et la liste (decision du 04/12/2026; avant, le dernier ticket seul), et le
+     * dernier prix le plus bas releve dans un autre magasin.
      *
-     * @return list<array{product:CourseProduct, name:string, category:?string, label:string, unitPrice:float, unit:string, promoUnitPrice:?float, date:\DateTimeInterface, old:bool, purchases:int, referencePrice:?float, referenceUnit:?string, elsewhere:?array{storeName:string, price:float, unit:string, date:\DateTimeInterface, difference:float, percent:float, byReference:bool}}>
+     * « Ailleurs » ne compare que dans la meme unite (decision du 04/12/2026): au kilo ou au litre quand
+     * un autre magasin s'y prete, sinon a unite de vente egale, sinon rien. Les deux bases ne sont jamais
+     * melees pour choisir le moins cher (avant, un prix au kilo pouvait etre compare a un prix a la piece).
+     *
+     * @return list<array{product:CourseProduct, name:string, category:?string, label:string, unitPrice:float, unit:string, promoUnitPrice:?float, date:\DateTimeInterface, old:bool, purchases:int, referencePrice:?float, referenceUnit:?string, source:string, until:?\DateTimeInterface, elsewhere:?array{storeName:string, price:float, unit:string, date:\DateTimeInterface, difference:float, percent:float, byReference:bool}}>
      */
     public function storeCatalog(User $user, CourseStore $store): array
     {
         $oldBefore = (new \DateTimeImmutable('today'))->modify('-' . $this->settingsRepository->forUser($user)->getPriceMaxAgeDays() . ' days');
+        $storeId = (int) $store->getId();
 
-        // Dernier achat de chaque produit dans chaque magasin.
-        $latest = [];
+        // Ce que les tickets disent de ce magasin: le nombre d'achats et le dernier libelle de chaque produit.
         $purchases = [];
+        $labels = [];
         foreach ($this->book->points($user) as $point) {
-            $product = $point['product'];
-            if ($product->getArchivedAt() !== null || $point['store'] === null) {
+            if ($point['store'] !== $store) {
                 continue;
             }
-            $productId = (int) $product->getId();
-            $storeId = (int) $point['store']->getId();
-            if ($point['store'] === $store) {
-                $purchases[$productId] = ($purchases[$productId] ?? 0) + 1;
-            }
-            // Les achats arrivent par date croissante: le dernier de chaque magasin reste.
-            $latest[$productId][$storeId] = $point;
+            $productId = (int) $point['product']->getId();
+            $purchases[$productId] = ($purchases[$productId] ?? 0) + 1;
+            // Les achats arrivent par date croissante: le dernier libelle reste.
+            $labels[$productId] = (string) $point['label'];
         }
 
+        $products = $this->book->products($user);
         $rows = [];
-        foreach ($latest as $productId => $byStore) {
-            $here = $byStore[(int) $store->getId()] ?? null;
-            if ($here === null) {
+        foreach ($this->book->latest($user)['products'] as $productId => $byStore) {
+            $here = $byStore[$storeId] ?? null;
+            $product = $products[$productId] ?? null;
+            if ($here === null || $product === null || $product->getArchivedAt() !== null) {
                 continue;
             }
             $elsewhere = null;
-            foreach ($byStore as $storeId => $other) {
-                if ($storeId === (int) $store->getId() || $other['store']->getArchivedAt() !== null) {
-                    continue;
+            // D'abord au kilo ou au litre; a defaut seulement, a unite de vente egale.
+            foreach ([true, false] as $byReference) {
+                foreach ($byStore as $otherId => $other) {
+                    if ($otherId === $storeId || $other['store']->getArchivedAt() !== null) {
+                        continue;
+                    }
+                    $comparable = $byReference
+                        ? $here['referencePrice'] !== null && $other['referencePrice'] !== null && $here['referenceUnit'] === $other['referenceUnit']
+                        : $here['unit'] === $other['unit'];
+                    if (!$comparable) {
+                        continue;
+                    }
+                    $mine = $byReference ? $here['referencePrice'] : $here['unitPrice'];
+                    $theirs = $byReference ? $other['referencePrice'] : $other['unitPrice'];
+                    if ($theirs <= 0 || ($elsewhere !== null && $theirs >= $elsewhere['price'])) {
+                        continue;
+                    }
+                    $elsewhere = [
+                        'storeName' => (string) $other['storeName'],
+                        'price' => $theirs,
+                        'unit' => $byReference ? (string) $here['referenceUnit'] : $here['unit'],
+                        'date' => $other['date'],
+                        'difference' => round($mine - $theirs, 4),
+                        'percent' => round(($mine - $theirs) / $theirs * 100, 1),
+                        'byReference' => $byReference,
+                    ];
                 }
-                $byReference = $here['referencePrice'] !== null && $other['referencePrice'] !== null && $here['referenceUnit'] === $other['referenceUnit'];
-                if (!$byReference && $here['unit'] !== $other['unit']) {
-                    continue;
+                if ($elsewhere !== null) {
+                    break;
                 }
-                $mine = $byReference ? $here['referencePrice'] : $here['unitPrice'];
-                $theirs = $byReference ? $other['referencePrice'] : $other['unitPrice'];
-                if ($theirs <= 0 || ($elsewhere !== null && $theirs >= $elsewhere['price'])) {
-                    continue;
-                }
-                $elsewhere = [
-                    'storeName' => (string) $other['storeName'],
-                    'price' => $theirs,
-                    'unit' => $byReference ? (string) $here['referenceUnit'] : $here['unit'],
-                    'date' => $other['date'],
-                    'difference' => round($mine - $theirs, 4),
-                    'percent' => round(($mine - $theirs) / $theirs * 100, 1),
-                    'byReference' => $byReference,
-                ];
             }
+            $offer = $here['source'] === CoursePriceObservation::SOURCE_OFFER;
             $rows[] = [
-                'product' => $here['product'],
-                'name' => $this->encryption->decrypt($here['product']->getEncryptedName()),
-                'category' => $here['product']->getCategory()?->getName(),
-                'label' => $here['label'],
+                'product' => $product,
+                'name' => $this->encryption->decrypt($product->getEncryptedName()),
+                'category' => $product->getCategory()?->getName(),
+                'label' => $labels[$productId] ?? '',
                 'unitPrice' => $here['unitPrice'],
                 'unit' => $here['unit'],
-                'promoUnitPrice' => $here['discounted'] ? $here['paidUnitPrice'] : null,
+                'promoUnitPrice' => $here['promo'],
                 'date' => $here['date'],
-                'old' => $here['date'] < $oldBefore,
-                'purchases' => $purchases[$productId] ?? 1,
+                'old' => !$offer && $here['date'] < $oldBefore,
+                'purchases' => $purchases[$productId] ?? 0,
                 'referencePrice' => $here['referencePrice'],
                 'referenceUnit' => $here['referenceUnit'],
+                'source' => $here['source'],
+                'until' => $here['until'],
                 'elsewhere' => $elsewhere,
             ];
         }
@@ -667,42 +665,5 @@ final class CourseProductPriceAnalyticsService
         ksort($chains);
 
         return array_values($chains);
-    }
-
-    /**
-     * @return array{quantity: float, unit: string}|null
-     */
-    public function productContent(CourseProduct $product): ?array
-    {
-        return CoursePriceBook::productContent($product);
-    }
-
-    /**
-     * Prix lu sur une ligne de ticket.
-     *
-     * @return array{date:\DateTimeInterface, store:?CourseStore, storeName:?string, label:string, unit:string, unitPrice:float, paidUnitPrice:float, discounted:bool, referencePrice:?float, referenceUnit:?string, content:?array{quantity:float, unit:string}, contentFromLabel:bool}|null
-     */
-    public function point(CourseReceiptLine $line, CourseProduct $product): ?array
-    {
-        $receipt = $line->getReceipt();
-        $date = $receipt?->getPurchaseDate();
-        // Meme calcul que pour le releve des prix: une ligne et le prix qu'on en garde ne peuvent pas diverger.
-        $price = $receipt === null || $date === null || !$line->isProduct() ? null : CoursePriceObservationWriter::ticketPrice($line->getQuantity(), $line->getUnitPrice(), $line->getLineTotal(), $line->getDiscountAmount());
-        if ($receipt === null || $date === null || $price === null) {
-            return null;
-        }
-        $label = $this->encryption->decrypt($line->getEncryptedRawLabel());
-        $store = $receipt->getStore();
-
-        return [
-            'date' => $date,
-            'store' => $store,
-            'storeName' => $store !== null ? $this->encryption->decrypt($store->getEncryptedName()) : null,
-            'label' => $label,
-            'unit' => $line->getUnit(),
-            'unitPrice' => $price['unitPrice'],
-            'paidUnitPrice' => $price['paidUnitPrice'],
-            'discounted' => $price['discounted'],
-        ] + CoursePriceBook::measure($label, $line->getUnit(), $price['unitPrice'], CoursePriceBook::productContent($product));
     }
 }

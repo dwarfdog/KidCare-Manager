@@ -6,7 +6,7 @@
 {% macro field(group, index, name) %}{% if index is not null %}name="{{ group }}[{{ index }}][{{ name }}]"{% else %}data-name="{{ name }}"{% endif %}{% endmacro %}
 
 {# Une ligne du ticket. index = null pour le modele clone par "Ajouter une ligne". #}
-{% macro line(index, row, products, productManager, categories) %}
+{% macro line(index, row, productManager, categories) %}
     {% set named = index is not null %}
     {% set kind = row ? (row.kind ?? 'product') : 'product' %}
     {% set input = 'mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm' %}
@@ -18,66 +18,78 @@
         <input type="hidden" {{ _self.field('lines', index, 'box') }} data-review-box value="{{ box is iterable ? (box.page ?? 1) ~ ':' ~ box.x ~ ',' ~ box.y ~ ',' ~ box.w ~ ',' ~ box.h : (box ?? '') }}">
         <button type="button" data-action="course-receipt-review#remove" aria-label="Retirer la ligne" data-tippy-content="Retirer la ligne" class="absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-md text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-xmark"></i></button>
         <div class="lg:col-span-2">
-            <label class="text-xs text-slate-500">Nature</label>
+            <label class="block text-xs text-slate-500">Nature
             <select {{ _self.field('lines', index, 'kind') }} data-review-kind data-action="course-receipt-review#kind" class="{{ input }}">
                 <option value="product" {{ kind == 'product' ? 'selected' }}>Produit</option>
                 <option value="deposit" {{ kind == 'deposit' ? 'selected' }}>Consigne</option>
                 <option value="adjustment" {{ kind == 'adjustment' ? 'selected' }}>Remise ou ajustement</option>
             </select>
+            </label>
         </div>
         <div class="col-span-2 lg:col-span-4">
-            <label class="text-xs text-slate-500">Libellé sur le ticket</label>
+            <label class="block text-xs text-slate-500">Libellé sur le ticket
             {% if row and row.confidence in ['low', 'medium'] %}<span class="ml-1 text-[10px] font-semibold uppercase text-amber-700" data-tippy-content="La lecture de cette ligne est incertaine : comparez-la au ticket.">à vérifier</span>{% endif %}
             <input {{ _self.field('lines', index, 'rawLabel') }} value="{{ row ? row.rawLabel : '' }}" required placeholder="Libellé du produit" class="{{ input }}">
+            </label>
         </div>
         <div class="col-span-2 lg:col-span-6" data-kind-only="product">
-            <label class="text-xs text-slate-500">Produit</label>
+            <span class="text-xs text-slate-500">Produit</span>
             <div class="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <select {{ _self.field('lines', index, 'product') }} class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                {# La liste complete des produits est ecrite une seule fois dans la page (modele "options") : la ligne
+                   ne porte que son produit, et recoit la liste a l'ouverture. Ecrite dans chaque ligne, elle faisait
+                   peser la page plusieurs megaoctets sur un long ticket. #}
+                <select {{ _self.field('lines', index, 'product') }} aria-label="Produit" data-action="focus->course-product-select#fill pointerdown->course-product-select#fill change->course-product-select#chosen" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
                     <option value="">+ Nouveau produit</option>
-                    {% for product in products %}
-                        <option value="{{ product.publicId }}" {{ row and row.product and row.product.publicId == product.publicId ? 'selected' }}>{{ productManager.name(product) }}</option>
-                    {% endfor %}
+                    {% if row and row.product and not row.product.archived %}<option value="{{ row.product.publicId }}" selected>{{ productManager.name(row.product) }}</option>{% endif %}
                 </select>
-                <input {{ _self.field('lines', index, 'newProductName') }} value="{{ row ? row.newProductName : '' }}" placeholder="Nom du nouveau produit" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                <input {{ _self.field('lines', index, 'newProductName') }} value="{{ row ? row.newProductName : '' }}" placeholder="Nom du nouveau produit" aria-label="Nom du nouveau produit" class="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
             </div>
+            {# Produit propose par ressemblance seulement (pas par un libelle deja connu dans ce magasin): a verifier.
+               La mention disparait des que le produit est choisi a la main (course_product_select_controller.js). #}
+            {% if row and row.approximate|default(false) %}<p class="mt-1 text-xs font-medium text-amber-800" data-review-approximate><i class="fa-solid fa-circle-question"></i> Rapprochement approché, à vérifier : ce libellé n'a encore jamais été associé à ce produit dans ce magasin.</p>{% endif %}
         </div>
         <div class="col-span-2 lg:col-span-3">
-            <label class="text-xs text-slate-500">Catégorie <span data-kind-only="adjustment" class="text-slate-400">(facultative)</span></label>
+            <label class="block text-xs text-slate-500">Catégorie <span data-kind-only="adjustment" class="text-slate-400">(facultative)</span>
             <select {{ _self.field('lines', index, 'category') }} data-review-category class="{{ input }}">
                 <option value="">Choisir</option>
                 {% for category in categories %}
                     <option value="{{ category.publicId }}" {{ row and row.category and row.category.publicId == category.publicId ? 'selected' }}>{{ category.name }}</option>
                 {% endfor %}
             </select>
+            </label>
         </div>
         <div class="lg:col-span-1" data-kind-not="adjustment">
-            <label class="text-xs text-slate-500">Quantité</label>
+            <label class="block text-xs text-slate-500">Quantité
             <input type="number" step="0.001" min="0.001" {{ _self.field('lines', index, 'quantity') }} value="{{ row ? row.quantity : 1 }}" class="{{ input }}">
+            </label>
         </div>
         <div class="lg:col-span-2" data-kind-only="product">
-            <label class="text-xs text-slate-500">Unité</label>
+            <label class="block text-xs text-slate-500">Unité
             <select {{ _self.field('lines', index, 'unit') }} class="{{ input }}">
                 {% for value in ['piece', 'kg', 'g', 'l', 'ml'] %}
                     <option value="{{ value }}" {{ row and row.unit == value ? 'selected' }}>{{ value|course_unit }}</option>
                 {% endfor %}
             </select>
+            </label>
         </div>
         <div class="lg:col-span-2" data-kind-only="product">
-            <label class="text-xs text-slate-500" data-tippy-content="Prix normal pour une unité, avant remise">Prix normal à l'unité (€)</label>
+            <label class="block text-xs text-slate-500" data-tippy-content="Prix normal pour une unité, avant remise">Prix normal à l'unité (€)
             <input type="number" step="0.0001" min="0" {{ _self.field('lines', index, 'unitPrice') }} value="{{ row and row.unitPrice is not null and row.unitPrice != '' ? row.unitPrice : '' }}" data-review-unit-price class="{{ input }}">
+            </label>
         </div>
         {# Alerte « prix inhabituel »: remplie par le serveur (priceAlert) puis recalculee a chaque correction (course_receipt_viewer_controller.js). #}
         {% set alert = row ? (row.priceAlert ?? null) : null %}
         <p class="col-span-2 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800 lg:col-span-12 {{ alert ? '' : 'hidden' }}" role="status" data-review-price-alert
            {% if alert %}data-last="{{ alert.last }}" data-last-date="{{ alert.lastDate ?? '' }}" data-last-store="{{ alert.lastStore ?? '' }}" data-kind="{{ alert.kind ?? '' }}" data-ratio="{{ alert.ratio ?? '' }}" data-unit="{{ alert.unit ?? '' }}"{% endif %}></p>
         <div class="lg:col-span-2">
-            <label class="text-xs text-slate-500" data-review-amount-label>Montant avant remise (€)</label>
+            <label class="block text-xs text-slate-500"><span data-review-amount-label>Montant avant remise (€)</span>
             <input type="number" step="0.01" {{ _self.field('lines', index, 'lineTotal') }} value="{{ row ? row.lineTotal : '' }}" required data-review-amount class="{{ input }}">
+            </label>
         </div>
         <div class="lg:col-span-1" data-kind-only="product">
-            <label class="text-xs text-slate-500">Remise (€)</label>
+            <label class="block text-xs text-slate-500">Remise (€)
             <input type="number" step="0.01" min="0" {{ _self.field('lines', index, 'discount') }} value="{{ row and row.discount is defined and row.discount != '' and row.discount != 0 ? row.discount : '' }}" placeholder="0,00" data-review-discount class="{{ input }}">
+            </label>
         </div>
         <div class="lg:col-span-1">
             <p class="text-xs text-slate-500">Payé</p>
@@ -92,19 +104,21 @@
     <fieldset class="grid grid-cols-2 gap-3 rounded-md border border-slate-200 p-3 lg:grid-cols-12" data-payment-row data-selected-operation="{{ row ? row.operation : '' }}">
         <legend class="sr-only">Partie du paiement</legend>
         <div class="lg:col-span-3">
-            <label class="text-xs text-slate-500">Moyen de paiement</label>
+            <label class="block text-xs text-slate-500">Moyen de paiement
             <select {{ _self.field('payments', index, 'kind') }} class="{{ input }}">
                 {% for value, label in paymentKinds %}
                     <option value="{{ value }}" {{ row and row.kind == value ? 'selected' }}>{{ label }}</option>
                 {% endfor %}
             </select>
+            </label>
         </div>
         <div class="lg:col-span-2">
-            <label class="text-xs text-slate-500">Montant (€)</label>
+            <label class="block text-xs text-slate-500">Montant (€)
             <input type="number" step="0.01" min="0.01" {{ _self.field('payments', index, 'amount') }} value="{{ row ? row.amount : '' }}" data-payment-amount data-action="input->course-receipt-review#paymentChanged" class="{{ input }}">
+            </label>
         </div>
         <div class="col-span-2 lg:col-span-3">
-            <label class="text-xs text-slate-500">Payé depuis</label>
+            <label class="block text-xs text-slate-500">Payé depuis
             <select {{ _self.field('payments', index, 'account') }} data-payment-account data-action="course-receipt-review#paymentChanged" required class="{{ input }}">
                 <option value="">Choisir</option>
                 {% for label, account in accountChoices %}
@@ -112,12 +126,14 @@
                 {% endfor %}
                 <option value="outside" {{ row and row.account == 'outside' ? 'selected' }}>Hors Banque (bon d'achat, cagnotte, espèces)</option>
             </select>
+            </label>
         </div>
         <div class="col-span-2 lg:col-span-4" data-payment-operation-block>
-            <label class="text-xs text-slate-500">Opération dans la Banque</label>
+            <label class="block text-xs text-slate-500">Opération dans la Banque
             <select {{ _self.field('payments', index, 'operation') }} data-payment-operation data-action="course-receipt-review#operationChanged" class="{{ input }}">
                 <option value="{{ row ? row.operation : '' }}" selected>{{ row and row.operation == 'new' ? 'Créer une nouvelle opération' : 'Choisir' }}</option>
             </select>
+            </label>
             <p class="mt-1 text-xs text-slate-500" data-payment-hint></p>
         </div>
         <div class="col-span-2 flex justify-end lg:col-span-12">
@@ -183,18 +199,20 @@
 
         <div class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-2">
             <div>
-                <label class="text-xs text-slate-500" for="review-purchase-date">Date d'achat</label>
+                <label class="block text-xs text-slate-500" for="review-purchase-date">Date d'achat
                 <input id="review-purchase-date" type="date" name="purchaseDate" value="{{ selectedPurchaseDate }}" required data-course-receipt-review-target="date" data-action="change->course-receipt-review#dateChanged" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                </label>
                 {% if selectedPurchaseDate == '' %}<p class="mt-1 text-xs text-amber-700">La date n'a pas été lue sur le ticket : indiquez-la.</p>{% endif %}
             </div>
             <div>
-                <label class="text-xs text-slate-500" for="review-store">Magasin</label>
+                <label class="block text-xs text-slate-500" for="review-store">Magasin
                 <select id="review-store" name="store" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
                     <option value="">+ Nouveau magasin (nom ci-dessous)</option>
                     {% for store in stores %}
                         <option value="{{ store.publicId }}" {{ selectedStorePublicId == store.publicId ? 'selected' }}>{{ storeManager.name(store) }}{{ store.chain ? ' (' ~ store.chain ~ ')' : '' }}</option>
                     {% endfor %}
                 </select>
+                </label>
                 <input type="text" name="newStoreName" value="{{ selectedNewStoreName }}" placeholder="Nom du nouveau magasin" aria-label="Nom du nouveau magasin" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
             </div>
         </div>
@@ -204,16 +222,17 @@
             {% if hasViewer %}
                 {% include 'courses/_review_viewer.html.twig' %}
             {% endif %}
-            <div class="min-w-0 space-y-4">
+            <div class="min-w-0 space-y-4" data-controller="course-product-select">
+                <template data-course-product-select-target="options"><option value="">+ Nouveau produit</option>{% for product in products %}<option value="{{ product.publicId }}">{{ productManager.name(product) }}</option>{% endfor %}</template>
                 <div data-course-receipt-review-target="rows" data-action="input->course-receipt-review#recompute" class="space-y-3">
                     {% set initial = lineRows|length ? lineRows : [null] %}
                     {% for row in initial %}
-                        {{ _self.line(loop.index0, row, products, productManager, categories) }}
+                        {{ _self.line(loop.index0, row, productManager, categories) }}
                     {% endfor %}
                 </div>
 
                 <template data-course-receipt-review-target="template">
-                    {{ _self.line(null, null, products, productManager, categories) }}
+                    {{ _self.line(null, null, productManager, categories) }}
                 </template>
 
                 <div>

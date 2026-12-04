@@ -57,11 +57,12 @@ final class CourseBarcodeController extends AbstractController
         if (!CourseBarcodeLookup::valid($code)) {
             return $this->json(['error' => 'Ce code-barres n\'est pas valide : vérifiez les chiffres.'], 422);
         }
-        foreach ($this->products->findActiveForUser($this->getUser()) as $other) {
-            if ($other !== $product && CourseBarcodeLookup::same((string) $other->getBarcode(), $code)) {
-                // Deux fiches pour un meme code ne sont jamais reunies d'office (decision 16): a l'utilisateur de voir.
-                return $this->json(['error' => sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même produit, réunissez les deux fiches dans le catalogue.', $this->lookup->describe($this->getUser(), $other)['label']), 'conflict' => $this->lookup->describe($this->getUser(), $other)], 422);
-            }
+        $other = $this->lookup->holder($this->getUser(), $product, $code);
+        if ($other !== null) {
+            // Deux fiches pour un meme code ne sont jamais reunies d'office (decision 16): a l'utilisateur de voir.
+            $conflict = $this->lookup->describe($this->getUser(), $other);
+
+            return $this->json(['error' => sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même produit, réunissez les deux fiches dans le catalogue.', $conflict['label']), 'conflict' => $conflict], 422);
         }
         $current = (string) $product->getBarcode();
         if ($current !== '' && !CourseBarcodeLookup::same($current, $code) && !filter_var($data['replace'] ?? false, FILTER_VALIDATE_BOOL)) {

@@ -173,6 +173,16 @@ final class CourseCorpusCommand extends Command
             $io->writeln('Lecture actuelle écrite dans ' . $report);
         }
         if ($update) {
+            if ($stats['failed'] > 0) {
+                // Un outil absent (Tesseract, Ghostscript) ou un fichier illisible n'est pas une lecture: l'ecrire
+                // dans la reference effacerait la lecture verifiee de ces tickets, sans retour (hors de Git).
+                $io->error(sprintf('%d fichier(s) en échec : la référence n\'est pas modifiée. Corrigez la cause (outil de lecture absent, fichier illisible), puis relancez.', $stats['failed']));
+
+                return Command::FAILURE;
+            }
+            if (is_file($referencePath)) {
+                copy($referencePath, $referencePath . '.bak');
+            }
             file_put_contents($referencePath, json_encode($payload, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PRETTY_PRINT));
             $io->success(sprintf('Référence enregistrée : %d fichier(s) dans %s (hors de Git).', count($current), $referencePath));
 

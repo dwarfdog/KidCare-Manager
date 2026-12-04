@@ -26,20 +26,55 @@ final class CourseStructuredRowReader
         arsort($delimiters);
         $delimiter = (string) array_key_first($delimiters);
 
-        $csv = Reader::createFromString($content);
+        $csv = Reader::fromString($content);
         $csv->setDelimiter($delimiter);
-        $csv->setHeaderOffset(0);
+        // L'en-tete est lu ici, et non par la bibliotheque: elle refuse deux colonnes de meme nom, et une
+        // cellule vide en fin d'en-tete (« Produit;Prix;; », courant dans un export de tableur) compte
+        // pour une colonne en double. Le fichier entier etait alors rejete, avec un message en anglais.
+        $records = array_values(iterator_to_array($csv->getRecords(), false));
+        $headers = $this->headers(array_shift($records) ?? []);
+        $rows = [];
+        foreach ($records as $record) {
+            $row = [];
+            foreach ($headers as $index => $header) {
+                $row[$header] = trim((string) ($record[$index] ?? ''));
+            }
+            $rows[] = $row;
+        }
 
-        return [
-            'delimiter' => $delimiter,
-            'headers' => $csv->getHeader(),
-            'rows' => array_values(iterator_to_array($csv->getRecords())),
-        ];
+        return ['delimiter' => $delimiter, 'headers' => $headers, 'rows' => $rows];
+    }
+
+    /**
+     * Noms de colonnes uniques et jamais vides: une cellule vide devient « Colonne 3 », un nom repete
+     * recoit son rang (« Prix (2) »).
+     *
+     * @param array<int|string, mixed> $cells
+     *
+     * @return list<string>
+     */
+    private function headers(array $cells): array
+    {
+        $headers = [];
+        foreach (array_values($cells) as $index => $cell) {
+            $name = trim((string) $cell);
+            if ($name === '') {
+                $name = 'Colonne ' . ($index + 1);
+            }
+            $unique = $name;
+            for ($rank = 2; in_array($unique, $headers, true); ++$rank) {
+                $unique = $name . ' (' . $rank . ')';
+            }
+            $headers[] = $unique;
+        }
+
+        return $headers;
     }
 
     /** @return array{headers:string[], rows:array<int,array<string,string>>} */
     public function inspectXlsx(string $filePath): array
     {
+        CourseZipGuard::assertReasonable($filePath);
         $spreadsheet = IOFactory::load($filePath);
         $sheet = $spreadsheet->getActiveSheet();
         $data = $sheet->toArray(null, true, true, false);
@@ -47,7 +82,7 @@ final class CourseStructuredRowReader
             return ['headers' => [], 'rows' => []];
         }
 
-        $headers = array_map(static fn ($h) => trim((string) $h), array_shift($data));
+        $headers = $this->headers(array_shift($data));
         $rows = [];
         foreach ($data as $rawRow) {
             $row = [];
@@ -121,11 +156,11 @@ final class CourseStructuredRowReader
             if ($label === '') {
                 continue;
             }
-            $total = $this->toFloat((string) ($row[$mapping['total'] ?? ''] ?? '0'));
-            $quantity = isset($mapping['quantity']) ? $this->toFloat((string) ($row[$mapping['quantity']] ?? '1')) : 1.0;
+            $total = CourseNumbers::parse((string) ($row[$mapping['total'] ?? ''] ?? '0'));
+            $quantity = isset($mapping['quantity']) ? CourseNumbers::parse((string) ($row[$mapping['quantity']] ?? '1')) : 1.0;
             $unit = isset($mapping['unit']) ? $this->normalizeUnit((string) ($row[$mapping['unit']] ?? '')) : CourseProduct::UNIT_PIECE;
             $unitPrice = isset($mapping['unitPrice']) && ($row[$mapping['unitPrice']] ?? '') !== ''
-                ? $this->toFloat((string) $row[$mapping['unitPrice']])
+                ? CourseNumbers::parse((string) $row[$mapping['unitPrice']])
                 : ($quantity > 0 ? round($total / $quantity, 4) : null);
 
             $lines[] = new CourseParsedLine($label, $quantity ?: 1.0, $unit, $unitPrice, $total, CourseReceiptLine::CONFIDENCE_HIGH);
@@ -158,16 +193,5 @@ final class CourseStructuredRowReader
         return in_array($unit, ['KG', 'G', 'L', 'ML'], true)
             ? match ($unit) { 'KG' => CourseProduct::UNIT_KG, 'G' => CourseProduct::UNIT_G, 'L' => CourseProduct::UNIT_L, default => CourseProduct::UNIT_ML }
             : CourseProduct::UNIT_PIECE;
-    }
-
-    private function toFloat(string $value): float
-    {
-        $value = trim(str_replace(["\xc2\xa0", ' '], '', $value));
-        if (str_contains($value, ',') && str_contains($value, '.')) {
-            // Le dernier des deux signes est celui des decimales: « 1.234,56 » comme « 1,234.56 ».
-            $value = strrpos($value, ',') > strrpos($value, '.') ? str_replace('.', '', $value) : str_replace(',', '', $value);
-        }
-
-        return (float) str_replace(',', '.', $value);
     }
 }

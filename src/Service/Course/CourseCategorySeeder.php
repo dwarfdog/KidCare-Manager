@@ -30,7 +30,7 @@ final class CourseCategorySeeder
         ['Entretien & Maison', '#475569', 'spray-can-sparkles'],
         ['Bébé', '#f472b6', 'baby'],
         ['Animalerie', '#a16207', 'paw'],
-        ['Autres', '#64748b', 'shopping-basket'],
+        [CourseCategory::CATCH_ALL, '#64748b', 'shopping-basket'],
     ];
 
     /**
@@ -56,7 +56,7 @@ final class CourseCategorySeeder
         'Entretien & Maison' => ['Hygiène- Produits d\'entretien', '#db2777', 'pump-soap'],
         'Bébé' => ['Enfants', '#db2777', 'baby'],
         'Animalerie' => ['Animaux', '#a16207', 'paw'],
-        'Autres' => ['À classer', '#64748b', 'circle-question'],
+        CourseCategory::CATCH_ALL => ['À classer', '#64748b', 'circle-question'],
         'Vêtements' => ['Habillement / Chaussures', '#7c3aed', 'shirt'],
         'Maison & Décoration' => ['Maison & Décoration', '#0d9488', 'couch'],
         'Jouets & Loisirs' => ['Loisirs', '#9333ea', 'ticket'],
@@ -111,6 +111,11 @@ final class CourseCategorySeeder
      * creant dans la Banque celles qui manquent. Une categorie de Courses ajoutee ou renommee par
      * l'utilisateur n'est pas touchee.
      *
+     * Decision du 04/12/2026: seules les familles sans categorie de la Banque, ou dont la categorie est
+     * archivee, sont rattachees. Une famille deja rattachee a une categorie en service n'est plus jamais
+     * deplacee: la base ne dit pas qui a choisi ce rattachement, et celui que l'utilisateur a fait a la
+     * main sur l'ecran des familles (« Animalerie » vers « Alimentation ») etait remis au defaut.
+     *
      * @return list<array{category: string, from: string, to: string, created: bool}> ce qui a change
      */
     public function remap(User $user): array
@@ -122,6 +127,10 @@ final class CourseCategorySeeder
         $changes = [];
         foreach ($this->categoryRepository->findActiveForUser($user) as $category) {
             if (self::bankTarget($category->getName()) === null) {
+                continue;
+            }
+            $current = $category->getParentCategory();
+            if ($current !== null && !$current->isArchived()) {
                 continue;
             }
             $before = $this->createdCount;

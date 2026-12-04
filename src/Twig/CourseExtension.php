@@ -37,7 +37,6 @@ final class CourseExtension extends AbstractExtension
     public function getFunctions(): array
     {
         return [
-            new TwigFunction('course_receipt_of', $this->receiptOf(...)),
             new TwigFunction('course_receipts_of', $this->receiptsOf(...)),
             new TwigFunction('course_content', CourseUnits::content(...)),
             new TwigFunction('course_receipt_store', $this->storeOf(...)),
@@ -97,16 +96,5 @@ final class CourseExtension extends AbstractExtension
         }
 
         return array_values($receipts);
-    }
-
-    /** Ticket de courses (non archive) que porte cette operation de la Banque, s'il y en a un. */
-    public function receiptOf(BankTransaction $transaction): ?CourseReceipt
-    {
-        $user = $transaction->getUser();
-        if ($user === null || $transaction->getId() === null) {
-            return null;
-        }
-
-        return $this->payments->findOneForTransaction($user, $transaction)?->getReceipt();
     }
 }
