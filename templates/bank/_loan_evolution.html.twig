@@ -1,0 +1,55 @@
+{# Bouton « Évolution » et sa fenêtre: évolution des prêts mois par mois (assets/controllers/bank_loan_evolution_controller.js).
+   url: données JSON (LoanController::evolution ou ::loanEvolution); scope: 'all' (page Prêts, bascule Total / Par prêt)
+   ou 'loan' (fiche d'un prêt: ce prêt, sa part du taux d'endettement, le reste à vivre global)
+   ou 'budget' (accueil Banque: revenus, mensualités des prêts, charges, reste à vivre, taux; BankBudgetEvolution);
+   title: titre de la fenêtre; chart_label: nom du graphique pour les lecteurs d'écran (facultatif). #}
+{% set dialog_id = 'loan-evolution-' ~ scope %}
+<div data-controller="bank-loan-evolution" data-bank-loan-evolution-url-value="{{ url }}" data-bank-loan-evolution-scope-value="{{ scope }}" data-bank-loan-evolution-terms-value="{{ path('app_bank_loan_terms') }}" class="contents">
+    <button type="button" class="btn btn-secondary" data-action="bank-loan-evolution#open" aria-haspopup="dialog" aria-controls="{{ dialog_id }}"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Évolution</button>
+    <dialog id="{{ dialog_id }}" aria-labelledby="{{ dialog_id }}-title" data-bank-loan-evolution-target="dialog" data-action="click->bank-loan-evolution#backdrop"
+            class="m-auto max-h-[calc(100dvh-2rem)] w-[min(84rem,calc(100%-2rem))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-pop backdrop:bg-slate-900/50 max-sm:h-[100dvh] max-sm:max-h-[100dvh] max-sm:w-full max-sm:max-w-full max-sm:rounded-none max-sm:border-0">
+        <div class="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+            <div class="min-w-0">
+                <h2 id="{{ dialog_id }}-title" class="text-lg font-semibold">{{ title }}</h2>
+                <p class="text-sm text-slate-600" data-bank-loan-evolution-target="summary">Chargement…</p>
+            </div>
+            <button type="button" class="btn-icon shrink-0 max-md:h-11 max-md:w-11" data-action="bank-loan-evolution#close" aria-label="Fermer la fenêtre"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div class="space-y-3 px-4 py-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Période affichée" class="inline-flex flex-wrap rounded-md border border-slate-300 bg-white p-0.5">
+                    {% for key, label in {'1y': '1 an', '5y': '5 ans', 'end': "Jusqu'à la fin", 'all': 'Depuis le début'} %}
+                        <button type="button" data-bank-loan-evolution-target="period" data-period="{{ key }}" data-action="bank-loan-evolution#period" aria-pressed="false" class="min-h-[2.25rem] rounded px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent max-md:min-h-[2.75rem]">{{ label }}</button>
+                    {% endfor %}
+                </div>
+                {% if scope == 'all' %}
+                    <div role="group" aria-label="Détail" class="inline-flex rounded-md border border-slate-300 bg-white p-0.5">
+                        {% for key, label in {total: 'Total', loans: 'Par prêt'} %}
+                            <button type="button" data-bank-loan-evolution-target="view" data-view="{{ key }}" data-action="bank-loan-evolution#switchView" aria-pressed="false" class="min-h-[2.25rem] rounded px-3 text-sm font-medium text-slate-700 hover:bg-slate-100 max-md:min-h-[2.75rem]">{{ label }}</button>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            </div>
+            <ul data-bank-loan-evolution-target="legend" aria-label="Légende du graphique" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700"></ul>
+            <div class="relative h-[min(62vh,34rem)] min-h-[20rem]">
+                <canvas data-bank-loan-evolution-target="canvas" role="img" aria-label="{{ chart_label|default("Graphique de l'évolution des prêts") }}"></canvas>
+                <p data-bank-loan-evolution-target="status" role="status" class="absolute inset-0 flex items-center justify-center text-sm text-slate-600">Chargement…</p>
+            </div>
+            <p class="text-xs text-slate-600" data-bank-loan-evolution-target="note"></p>
+            <details class="rounded-lg border border-slate-200">
+                <summary class="cursor-pointer px-3 py-2 text-sm font-semibold max-md:py-[0.75rem]">Débuts et fins de prêt <span class="font-normal text-slate-600" data-bank-loan-evolution-target="endsCount"></span></summary>
+                <ul class="divide-y divide-slate-100 border-t border-slate-100 text-sm" data-bank-loan-evolution-target="ends"></ul>
+            </details>
+            <details class="rounded-lg border border-slate-200">
+                <summary class="cursor-pointer px-3 py-2 text-sm font-semibold max-md:py-[0.75rem]">Valeurs mois par mois <span class="font-normal text-slate-600">(période affichée)</span></summary>
+                <div class="max-h-[50vh] overflow-auto border-t border-slate-100" tabindex="0" role="region" aria-label="Valeurs mois par mois (zone défilante)">
+                    <table class="min-w-full text-sm">
+                        <caption class="sr-only">Valeurs mois par mois de la période affichée</caption>
+                        <thead class="sticky top-0 bg-slate-50 text-left text-xs font-semibold text-slate-600" data-bank-loan-evolution-target="head"></thead>
+                        <tbody class="divide-y divide-slate-100" data-bank-loan-evolution-target="rows"></tbody>
+                    </table>
+                </div>
+            </details>
+        </div>
+    </dialog>
+</div>

@@ -1,0 +1,111 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Prêts{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set totals = overview.totals %}
+<div class="space-y-6">
+    {% embed 'components/_page_header.html.twig' with {title: 'Prêts', subtitle: 'Les totaux ne comptent que les prêts en cours.'} %}
+        {% block actions %}
+            <a href="{{ path('app_bank_account_new', {type: 'loan'}) }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Prêt</a>
+            {{ include('bank/_loan_evolution.html.twig', {url: path('app_bank_loans_evolution'), scope: 'all', title: 'Évolution des prêts'}) }}
+            <a href="{{ path('app_bank_loan_capacity') }}" class="btn btn-secondary"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Capacité d'emprunt et simulations</a>
+            <a href="{{ path('app_bank_loan_terms') }}" class="btn btn-secondary"><i class="fa-solid fa-percent" aria-hidden="true"></i> Taux, assurance et dates de fin</a>
+        {% endblock %}
+    {% endembed %}
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {{ ui.stat('Capital restant dû (prêts en cours)', ui.eur(totals.remaining), totals.count ~ ' prêt' ~ (totals.count > 1 ? 's' : '') ~ ' en cours') }}
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-slate-500">Mensualités</p>
+            <p class="mt-2 text-2xl font-semibold tabular-nums">{{ ui.eur(totals.monthly) }}</p>
+            <p class="mt-1 text-xs text-slate-500">chaque mois, tous prêts en cours</p>
+            {{ include('bank/_loan_monthly_note.html.twig', {totals: totals}) }}
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-slate-500">Taux d'endettement
+                {{ include('components/_help.html.twig', {text: "Mensualités des prêts en cours rapportées à vos revenus récurrents (récurrences pas encore terminées, comptes courants). Le repère des banques est de 35 %."}) }}
+            </p>
+            {% if capacity.debt_ratio is not null %}
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ capacity.debt_ratio > capacity.limit ? 'text-rose-700' : '' }}">{{ capacity.debt_ratio|number_format(1, ',', ' ') }} %</p>
+                <div class="relative mt-2 h-2 rounded-full bg-slate-100" role="img" aria-label="Taux d'endettement {{ capacity.debt_ratio|number_format(1, ',', ' ') }} %, repère {{ capacity.limit|number_format(0) }} %">
+                    <div class="h-2 rounded-full {{ capacity.debt_ratio > capacity.limit ? 'bg-rose-600' : 'bg-brand-700' }}" style="width: {{ min(capacity.debt_ratio, 60) / 60 * 100 }}%"></div>
+                    <div class="absolute -top-1 h-4 w-0.5 bg-slate-700" style="left: {{ capacity.limit / 60 * 100 }}%"></div>
+                </div>
+                <p class="mt-1 text-xs text-slate-500">Repère : {{ capacity.limit|number_format(0) }} % · revenus récurrents {{ ui.eur(capacity.income) }}</p>
+            {% else %}
+                <p class="mt-2 text-sm text-slate-600">Non calculable : aucune récurrence de revenu.</p>
+            {% endif %}
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="text-sm font-medium text-slate-500">Sans prêt en</p>
+            {% if totals.debt_free_date and not totals.has_open_ended %}
+                <p class="mt-2 text-2xl font-semibold capitalize">{{ totals.debt_free_date|format_date('none', 'MMMM yyyy', locale='fr') }}</p>
+                <p class="mt-1 text-xs text-slate-500">fin du dernier prêt en cours</p>
+            {% elseif totals.count == 0 %}
+                <p class="mt-2 text-sm text-slate-600">Aucun prêt en cours.</p>
+            {% else %}
+                <p class="mt-2 text-sm text-slate-600">Indéterminé : un prêt n'a pas de date de fin calculable.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if overview.incomplete|length > 0 %}
+        <section>
+            <h2 class="mb-3 text-lg font-semibold text-amber-900">À compléter <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{{ overview.incomplete|length }}</span></h2>
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                {% for loan in overview.incomplete %}{{ include('bank/_loan_card.html.twig', {loan: loan, today: today}) }}{% endfor %}
+            </div>
+        </section>
+    {% endif %}
+
+    <section x-data="{ order: 'default', sort(key, numeric) {
+            this.order = key;
+            const grid = this.$refs.grid;
+            const cards = [...grid.children].filter((el) => el.dataset && 'name' in el.dataset);
+            if (key === 'default') { cards.sort((a, b) => Number(a.dataset.index) - Number(b.dataset.index)); }
+            else { cards.sort((a, b) => numeric ? Number(a.dataset[key]) - Number(b.dataset[key]) : a.dataset[key].localeCompare(b.dataset[key], 'fr', { numeric: true })); }
+            cards.forEach((el) => grid.append(el));
+        } }">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold">En cours <span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">{{ overview.active|length }}</span></h2>
+            {% if overview.active|length > 1 %}
+                <div class="flex flex-wrap items-center gap-1 text-sm" role="group" aria-label="Trier les prêts en cours">
+                    <span class="mr-1 text-slate-500">Trier par</span>
+                    {% for key, option in {name: ['Nom', false], remaining: ['Capital restant dû', true], monthly: ['Mensualité', true], end: ['Date de fin', true]} %}
+                        <button type="button" @click="sort('{{ key }}', {{ option[1] ? 'true' : 'false' }})" :aria-pressed="(order === '{{ key }}').toString()" :class="order === '{{ key }}' ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100'" class="inline-flex min-h-[36px] items-center rounded-md border border-slate-300 px-3 font-medium">{{ option[0] }}</button>
+                    {% endfor %}
+                </div>
+            {% endif %}
+        </div>
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" x-ref="grid">
+            {% for loan in overview.active %}
+                {{ include('bank/_loan_card.html.twig', {loan: loan, today: today, index: loop.index}) }}
+            {% else %}
+                <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500 lg:col-span-2 xl:col-span-3">Aucun prêt en cours.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    {% if overview.finished|length > 0 %}
+        <section>
+            <h2 class="mb-1 text-lg font-semibold text-emerald-800">Terminés <span class="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">{{ overview.finished|length }}</span></h2>
+            <p class="mb-3 text-sm text-slate-500">Remboursés mais pas encore clôturés. Ils ne comptent dans aucun total.</p>
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                {% for loan in overview.finished %}{{ include('bank/_loan_card.html.twig', {loan: loan, today: today}) }}{% endfor %}
+            </div>
+        </section>
+    {% endif %}
+
+    <details class="rounded-lg border border-brand-200 bg-brand-50/60 px-5 py-3 text-sm text-brand-900">
+        <summary class="cursor-pointer font-semibold">Comment ça marche ?</summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li>Le <strong>capital restant dû</strong> part du montant constaté sur votre relevé, à la date indiquée, et diminue à chaque échéance réalisée ensuite. Corriger, archiver ou ajouter une échéance le met à jour.</li>
+            <li>Sans taux, chaque échéance retire la mensualité entière. Avec un taux, les intérêts du mois sont payés d'abord et seul le reste diminue le capital. Si l'assurance est renseignée, elle est retirée de la mensualité avant ce calcul. Utilisez « Recaler » quand votre relevé diffère.</li>
+            <li><strong>Clôturer</strong> range un prêt dans les archives en gardant son historique. <strong>Supprimer</strong> l'efface avec toutes ses échéances, et le solde du compte débité remonte d'autant.</li>
+        </ul>
+    </details>
+</div>
+{% endblock %}

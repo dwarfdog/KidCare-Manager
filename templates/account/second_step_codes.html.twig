@@ -1,0 +1,28 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Codes de secours{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-2xl">
+    {{ include('components/_page_header.html.twig', {title: 'Vos codes de secours', subtitle: 'La seconde étape de connexion est activée. Chaque code ci-dessous remplace une fois le code à six chiffres, si votre téléphone est perdu ou en panne.'}) }}
+
+    <section class="card space-y-5 border-amber-200 p-5 text-sm sm:p-6"
+             x-data="{ copied: false, codes: {{ codes|json_encode|e('html_attr') }},
+                async copy() { try { await navigator.clipboard.writeText(this.codes.join('\n')); this.copied = true; setTimeout(() => this.copied = false, 2500); } catch (e) { this.copied = false; } },
+                download() { const blob = new Blob(['Codes de secours {{ app_name }} ({{ app.user.userIdentifier|e('js') }}), créés le {{ 'now'|date('d/m/Y') }}\n\n' + this.codes.join('\n') + '\n'], {type: 'text/plain'}); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'codes-de-secours.txt'; link.click(); URL.revokeObjectURL(link.href); } }">
+        <p class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> <strong>Notez-les, enregistrez-les ou imprimez-les maintenant :</strong> cette page ne sera plus jamais montrée. L'application n'en garde qu'une empreinte et ne peut pas vous les redonner ; elle peut seulement en créer de nouveaux.</p>
+        <ul class="grid grid-cols-2 gap-2 font-mono text-base tracking-wider text-slate-900" aria-label="Codes de secours">
+            {% for code in codes %}
+                <li class="select-all rounded-md bg-slate-100 px-3 py-2 text-center">{{ code }}</li>
+            {% endfor %}
+        </ul>
+        <div class="flex flex-wrap items-center gap-2 print:hidden">
+            <button type="button" @click="copy()" class="btn btn-secondary"><i class="fa-solid" :class="copied ? 'fa-check' : 'fa-copy'" aria-hidden="true"></i><span x-text="copied ? 'Copiés' : 'Copier'">Copier</span></button>
+            <button type="button" @click="download()" class="btn btn-secondary"><i class="fa-solid fa-download" aria-hidden="true"></i>Télécharger (.txt)</button>
+            <button type="button" onclick="window.print()" class="btn btn-secondary"><i class="fa-solid fa-print" aria-hidden="true"></i>Imprimer</button>
+            <a href="{{ path('app_account_profile') }}#seconde-etape" class="btn btn-primary sm:ml-auto">Je les ai mis de côté</a>
+        </div>
+        <p class="sr-only" role="status" x-text="copied ? 'Codes copiés dans le presse-papiers.' : ''"></p>
+    </section>
+</div>
+{% endblock %}

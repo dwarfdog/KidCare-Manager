@@ -1,0 +1,3 @@
+{# Aide accessible: une icone « ? » qui est un vrai bouton (focus clavier, nom pour les lecteurs d'ecran, toucher).
+   {{ include('components/_help.html.twig', {text: 'Ce qui reste une fois les charges payées.'}) }} #}
+<button type="button" class="help-tip inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full align-middle text-slate-500 hover:text-slate-800 focus-visible:text-slate-700" aria-label="Aide : {{ text }}" data-tippy-content="{{ text }}"><i class="fa-regular fa-circle-question text-[13px]" aria-hidden="true"></i></button>

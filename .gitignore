@@ -1,10 +1,6 @@
 ###> symfony/framework-bundle ###
 /.env.dev
-/.env.test
 /.env.local
-/composer.lock
-/package-lock.json
-/symfony.lock
 /.env.local.php
 /.env.*.local
 /config/secrets/prod/prod.decrypt.private.php
@@ -23,10 +19,34 @@
 /phpunit.xml
 ###< symfony/phpunit-bridge ###
 /bdd/data.db
+/bdd/*.db
+/bdd/*.backup-*
+# Fichiers des tickets de caisse (chiffrés), gardés hors de la base
+/bdd/tickets/
 
 ###> symfony/webpack-encore-bundle ###
 /node_modules/
 /public/build/
 npm-debug.log
 yarn-error.log
+/test-results/
+/playwright-report/
 ###< symfony/webpack-encore-bundle ###
+
+# Tickets de caisse réels (données personnelles), utilisés pour régler la lecture
+/docs/tickets/
+
+# Certificat de l'autorité locale (propre à chaque installation)
+/deploy/CA/*
+
+# Fichiers temporaires de SQLite (journal, WAL)
+/bdd/*.db-*
+
+# Journaux rapatriés du Pi
+/deploy/**/*.log
+
+# Réglages locaux d'outils
+/.claude/
+
+# Dossier local, non versionné
+/docs/interne/

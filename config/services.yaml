@@ -12,6 +12,35 @@ parameters:
     app.care_default_start: '%env(CARE_DEFAULT_START)%'
     app.care_default_end: '%env(CARE_DEFAULT_END)%'
     app.care_default_meals: '%env(int:CARE_DEFAULT_MEALS)%'
+    app.bank_encryption_key: '%env(BANK_ENCRYPTION_KEY)%'
+    app.document_encryption_key: '%env(DOCUMENT_ENCRYPTION_KEY)%'
+    app.tesseract_binary_path: '%env(TESSERACT_BINARY_PATH)%'
+    app.tesseract_languages: '%env(TESSERACT_LANGUAGES)%'
+    app.ghostscript_binary_path: '%env(GHOSTSCRIPT_BINARY_PATH)%'
+    # Courses, alertes sur les produits d'habitude: ecart (en pour cent) a partir duquel une hausse, une baisse
+    # ou un « moins cher ailleurs » est signale, et periode (en mois) sur laquelle la hausse ou la baisse se mesure.
+    app.courses.alert_percent: 10
+    app.courses.alert_months: 3
+    # Courses, relecture d'un ticket: une ligne est signalee quand son prix vaut au moins « high » fois le dernier
+    # prix connu du produit, ou au plus « low » fois (le double ou la moitie). Signalement seul, jamais bloquant.
+    app.courses.price_check_high: 2.0
+    app.courses.price_check_low: 0.5
+    # Budget Claude: taux fixe d'affichage, 1 dollar = tant d'euros (le budget est tenu en dollars).
+    app.courses.ai_euro_rate: 0.92
+    # Comptes administrateurs: un login ou plusieurs separes par des virgules (ADMIN_ACCOUNT). Absent ou vide: aucun.
+    app.admin_account_none: ''
+    app.admin_account: '%env(default:app.admin_account_none:ADMIN_ACCOUNT)%'
+    # Inscription par l'ecran: fermee, sauf REGISTRATION_OPEN=1. Les comptes se creent par « php bin/console app:user:create ».
+    app.registration_open_default: false
+    app.registration_open: '%env(default:app.registration_open_default:bool:REGISTRATION_OPEN)%'
+    # Base SQLite en mode WAL (App\Doctrine\SqliteConnectionMiddleware): seulement si DATABASE_SQLITE_WAL=1, pose dans le
+    # .env.local du Pi. Absent ou 0: la base garde son mode actuel.
+    app.database_sqlite_wal_default: false
+    app.database_sqlite_wal: '%env(default:app.database_sqlite_wal_default:bool:DATABASE_SQLITE_WAL)%'
+    # Cookies de session et « se souvenir de moi » (framework.yaml, security.yaml): « auto » hors production (reserves au
+    # HTTPS seulement quand la page est servie en HTTPS, le poste reste utilisable en HTTP), toujours reserves au HTTPS
+    # en production (voir when@prod en bas de ce fichier).
+    app.cookie_secure: auto
 
 services:
     # default configuration for services in *this* file
@@ -27,6 +56,23 @@ services:
             string $defaultCareStart: '%app.care_default_start%'
             string $defaultCareEnd: '%app.care_default_end%'
             int $defaultCareMeals: '%app.care_default_meals%'
+            string $bankEncryptionKey: '%app.bank_encryption_key%'
+            string $documentEncryptionKey: '%app.document_encryption_key%'
+            string $tesseractBinaryPath: '%app.tesseract_binary_path%'
+            string $tesseractLanguages: '%app.tesseract_languages%'
+            string $ghostscriptBinaryPath: '%app.ghostscript_binary_path%'
+            int $courseAlertPercent: '%app.courses.alert_percent%'
+            int $courseAlertMonths: '%app.courses.alert_months%'
+            float $coursePriceCheckHigh: '%app.courses.price_check_high%'
+            float $coursePriceCheckLow: '%app.courses.price_check_low%'
+            float $aiEuroRate: '%app.courses.ai_euro_rate%'
+            string $adminAccount: '%app.admin_account%'
+            bool $registrationOpen: '%app.registration_open%'
+            # Secret de l'application: sert aux empreintes des codes de secours de la seconde etape.
+            string $appSecret: '%kernel.secret%'
+            string $projectDir: '%kernel.project_dir%'
+            # Cle de l'API Claude (Anthropic), posee dans .env.local. Absente: la lecture par Claude reste eteinte.
+            $claudeApiKey: '%env(default::CLAUDE_API_KEY)%'
 
     # makes classes in src/ available to be used as services
     # this creates a service per class whose id is the fully-qualified class name
@@ -37,5 +83,27 @@ services:
             - '../src/Entity/'
             - '../src/Kernel.php'
 
+    # Seconde etape de connexion: le fournisseur de l'application, sous le nom « code ».
+    App\Security\SecondStepProvider:
+        tags:
+            - { name: scheb_two_factor.provider, alias: code }
+
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+
+when@test:
+    services:
+        # En test, aucune demande ne part vers Claude: la reponse est posee par le test.
+        App\Service\Course\Ai\CourseAiClientInterface:
+            class: App\Tests\Support\FakeReceiptAiClient
+        App\Service\Course\Ai\CourseProductAiClientInterface:
+            class: App\Tests\Support\FakeProductAiClient
+        # Ni aucune vers les services ouverts (Open Food Facts...).
+        App\Tests\Support\FakeOpenServicesHttpClient: ~
+        App\Service\Course\External\CourseHttp:
+            arguments: ['@App\Tests\Support\FakeOpenServicesHttpClient']
+
+when@prod:
+    parameters:
+        # Production (le Pi, servi en HTTPS): les cookies ne partent jamais en HTTP.
+        app.cookie_secure: true

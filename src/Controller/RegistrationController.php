@@ -5,10 +5,12 @@ namespace App\Controller;
 use App\Entity\User;
 use App\Form\RegistrationFormType;
 use App\Repository\UserRepository;
+use App\Security\AdminAccounts;
 use App\Service\EmailVerificationService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Bundle\SecurityBundle\Security;
+use Symfony\Component\Form\FormError;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
@@ -24,9 +26,17 @@ class RegistrationController extends AbstractController
         Security $security,
         EntityManagerInterface $entityManager,
         EmailVerificationService $verificationService,
+        bool $registrationOpen,
+        AdminAccounts $admins,
     ): Response {
         if ($this->getUser() !== null) {
             return $this->redirectToRoute('app_home');
+        }
+        if (!$registrationOpen) {
+            // Inscription fermee (REGISTRATION_OPEN absent): les comptes se creent par app:user:create.
+            $this->addFlash('error', 'Les inscriptions sont fermées. Demandez un compte à l\'administrateur.');
+
+            return $this->redirectToRoute('app_login');
         }
 
         $user = new User();
@@ -34,6 +44,10 @@ class RegistrationController extends AbstractController
             'email_required' => $verificationService->isRequired(),
         ]);
         $form->handleRequest($request);
+        if ($form->isSubmitted() && $admins->isListedLogin((string) $user->getUsername())) {
+            // L'identifiant d'un administrateur ne se prend pas par l'ecran: son compte se cree depuis le serveur.
+            $form->get('username')->addError(new FormError('Cet identifiant est réservé. Choisissez-en un autre.'));
+        }
 
         if ($form->isSubmitted() && $form->isValid()) {
             try {
@@ -120,7 +134,7 @@ class RegistrationController extends AbstractController
         $entityManager->flush();
         $verificationService->sendVerificationEmail($user, $token);
 
-        $this->addFlash('success', 'Un nouvel email de validation a ete envoye.');
+        $this->addFlash('success', 'Un nouvel email de validation a été envoyé.');
 
         return $this->redirectToRoute('app_verification_required');
     }

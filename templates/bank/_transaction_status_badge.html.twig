@@ -1,0 +1,13 @@
+{% set labels = {'planned': 'Prévue', 'real': 'Réelle'} %}
+{% set icons = {'planned': 'hourglass-half', 'real': 'calendar-check'} %}
+{% set styles = {
+    'planned': 'bg-cyan-50 text-cyan-700 ring-cyan-600/20',
+    'real': 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+} %}
+{% set tooltips = {
+    'planned': 'Prévue : pas encore réalisée',
+    'real': 'Réelle : opération effectuée',
+} %}
+<span role="img" class="inline-flex h-7 w-7 items-center justify-center rounded-full ring-1 ring-inset {{ styles[status]|default('bg-slate-100 text-slate-700 ring-slate-500/20') }}" data-tippy-content="{{ tooltips[status]|default(status) }}" aria-label="{{ labels[status]|default(status) }}">
+    <i class="fa-solid fa-{{ icons[status]|default('circle') }} text-xs"></i>
+</span>

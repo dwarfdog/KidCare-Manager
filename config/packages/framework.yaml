@@ -5,12 +5,41 @@ framework:
     http_method_override: false
     handle_all_throwables: true
 
+    # Derriere le proxy de l'hebergeur (qui pose le HTTPS): TRUSTED_PROXIES donne son adresse, ou plusieurs
+    # separees par des virgules (« 127.0.0.1 », « 10.0.0.0/8 », ou « private_ranges »). Sans cette variable,
+    # aucun proxy n'est cru: l'adresse du visiteur est celle de la connexion. Elle sert a la limite d'essais
+    # de mot de passe et aux cookies reserves au HTTPS.
+    trusted_proxies: '%env(default::TRUSTED_PROXIES)%'
+    trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
+
     # Enables session support. Note that the session will ONLY be started if you read or write from it.
     # Remove or comment this section to explicitly disable session support.
     session:
-        handler_id: null
-        cookie_secure: auto
+        # Sessions dans var/sessions/<environnement>: elles survivent au vidage du cache et
+        # ne dependent pas du reglage de PHP de la machine. Une session sans activite depuis 8 heures est effacee par
+        # l'application (une requete sur cent fait le menage). « Se souvenir de moi » reconnecte ensuite, s'il a ete coche.
+        handler_id: session.handler.native_file
+        save_path: '%kernel.project_dir%/var/sessions/%kernel.environment%'
+        gc_maxlifetime: 28800
+        gc_probability: 1
+        gc_divisor: 100
+        # Reserve au HTTPS: « auto » hors production, toujours en production (app.cookie_secure, services.yaml).
+        cookie_secure: '%app.cookie_secure%'
         cookie_samesite: lax
+        cookie_httponly: true
+
+    # Seconde etape de connexion: 5 codes faux par compte en 15 minutes, puis plus aucun code n'est accepte
+    # pour ce compte jusqu'a la fin du delai (App\Security\SecondStep). La meme mesure que pour les mots de passe.
+    rate_limiter:
+        second_step:
+            policy: fixed_window
+            limit: 5
+            interval: '15 minutes'
+        # Mot de passe redemande a un utilisateur connecte (App\Security\PasswordCheck): essais faux par compte.
+        password_check:
+            policy: fixed_window
+            limit: 5
+            interval: '15 minutes'
 
     #esi: true
     #fragments: true
@@ -22,3 +51,6 @@ when@test:
         test: true
         session:
             storage_factory_id: session.storage.factory.mock_file
+            # Sessions simulees en test: pas de gestionnaire de fichiers (il changerait les reglages de session de PHP
+            # apres le debut de l'affichage de PHPUnit).
+            handler_id: null

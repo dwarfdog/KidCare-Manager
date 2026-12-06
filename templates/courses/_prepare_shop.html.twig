@@ -1,0 +1,108 @@
+{# La liste en magasin: gros caracteres, une main. Inclus par prepare.html.twig, dans le composant Alpine courseShop.
+   Un article pris quitte sa place et rejoint le bloc « Pris (n) », replie, en bas de son magasin. Une petite icone « fiche » ouvre la fiche
+   du produit en fenetre ; toucher le nom coche toujours l'article. Les boutons flottants (scanner, ajout libre) remplacent la barre du bas, masquee en magasin. #}
+{% macro row(taken) %}
+    <li class="flex items-stretch" :class="{{ taken ? "'bg-slate-50'" : "''" }}">
+        <button type="button" @click="toggle(line, section.id)" class="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 py-3 pl-4 pr-2 text-left active:bg-slate-100" :aria-pressed="line.checked.toString()">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2" :class="line.checked ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 text-transparent'"><i class="fa-solid fa-check text-sm" aria-hidden="true"></i></span>
+            <span class="min-w-0 flex-1">
+                <span class="block text-base font-medium leading-tight" :class="line.checked ? 'text-slate-500 line-through' : 'text-slate-950'"><span class="tabular-nums" x-text="line.qtyText + (line.unit === 'piece' ? ' ×' : ' de')"></span> <span x-text="line.name"></span></span>
+                <span class="block text-sm text-slate-600" x-show="section.id && line.prices[section.id]" x-text="section.id && line.prices[section.id] ? [line.prices[section.id].article, line.prices[section.id].sold + (line.prices[section.id].sizePhrase ? ' ' + line.prices[section.id].sizePhrase : ''), line.prices[section.id].src === 'shelf' ? 'vu en rayon le ' + line.prices[section.id].date : (line.prices[section.id].src === 'web' ? 'trouvé sur le web le ' + line.prices[section.id].date : '')].filter(Boolean).join(' · ') : ''"></span>
+                <span class="block text-sm text-amber-800" x-show="!section.id && !line.free" x-text="!section.id && !line.free ? noPriceText(line) : ''"></span>
+                <span class="block text-sm text-slate-600" x-show="line.detail && !(section.id && line.prices[section.id] && line.prices[section.id].article)" x-text="line.detail"></span>
+            </span>
+            <span class="shrink-0 text-sm font-semibold tabular-nums text-slate-700" x-show="section.id && line.prices[section.id]" x-text="section.id && line.prices[section.id] ? money(line.prices[section.id].total) : ''"></span>
+        </button>
+        {# Fiche du produit en fenetre (un article libre n'en a pas). #}
+        <a x-show="line.key" :href="line.key ? cardUrl(line.key) : '#'" :data-card-url="line.key ? cardUrl(line.key) : ''" class="flex w-11 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-brand-700" :aria-label="'Fiche de ' + line.name" data-tippy-content="Fiche du produit"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></a>
+        {# Prix vu en rayon: deux gestes (ce bouton, puis le prix). Pas pour un article libre. #}
+        <button type="button" x-show="canShelf(line)" @click="openShelf(line, section.id)" class="flex w-11 shrink-0 items-center justify-center text-slate-500 hover:bg-slate-100 hover:text-brand-700" :aria-label="'Saisir le prix vu en rayon pour ' + line.name" data-tippy-content="Prix vu en rayon"><i class="fa-solid fa-tag" aria-hidden="true"></i></button>
+    </li>
+{% endmacro %}
+{% import _self as shop %}
+        <section x-show="mode === 'shop'" class="max-w-3xl pb-36 sm:mx-auto lg:mx-0" aria-label="Ma liste en magasin">
+            <template x-if="state">
+                <div>
+                    {# Une seule rangee collante: retour, progression, total estime, reglages (ecran allume, magasin). #}
+                    <div class="sticky top-14 z-20 -mx-4 mb-3 border-b border-slate-200 bg-white px-4 py-2 sm:mx-0 sm:rounded-lg sm:border">
+                        <div class="flex items-center gap-2">
+                            <button type="button" @click="mode = 'prepare'; window.scrollTo(0, 0)" class="btn-icon h-11 w-11 shrink-0" aria-label="Retour à la préparation de la liste" data-tippy-content="Retour à la préparation"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-baseline justify-between gap-3 text-sm">
+                                    <span class="font-semibold text-slate-900" x-text="state.checked + ' sur ' + state.count + ' pris'"></span>
+                                    <span class="tabular-nums text-slate-600" x-text="'Total estimé : ' + money(readingTotal)"></span>
+                                </div>
+                                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Articles pris" :aria-valuenow="state.checked" aria-valuemin="0" :aria-valuemax="state.count"><div class="h-full rounded-full bg-brand-600 transition-all" :style="'width:' + (state.count ? Math.round(state.checked / state.count * 100) : 0) + '%'"></div></div>
+                            </div>
+                            <div class="relative shrink-0" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                                <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="btn-icon h-11 w-11" aria-label="Réglages du mode en magasin" data-tippy-content="Réglages : écran allumé, magasin"><i class="fa-solid fa-sliders" aria-hidden="true"></i></button>
+                                <div x-show="open" x-transition class="absolute right-0 top-full z-30 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-lg border border-slate-200 bg-white p-4 shadow-pop">
+                                    <label class="flex min-h-[2.75rem] items-center gap-3 text-sm text-slate-700" :class="screenOk ? '' : 'opacity-60'">
+                                        <input type="checkbox" x-model="keepScreen" @change="screen()" :disabled="!screenOk" class="h-5 w-5 shrink-0">
+                                        <span>Garder l'écran allumé <span class="text-xs text-slate-500" x-show="awake">· actif</span></span>
+                                    </label>
+                                    <p class="text-xs text-amber-800" x-show="!screenOk">Indisponible ici : il faut une adresse sécurisée (https).</p>
+                                    <label class="mt-3 block text-sm text-slate-700">
+                                        <span class="mb-1 block">Magasin ou parcours affiché</span>
+                                        <select x-model="reading" class="field">
+                                            <template x-for="choice in routeChoices.filter((one) => one.route)" :key="choice.id"><option :value="choice.id" :selected="reading === choice.id" x-text="(choice.count === 1 ? choice.route.stores[0].name : choice.count + ' magasins : ' + choice.route.stores.map((row) => row.name).join(' + ')) + ' — ' + money(choice.route.total)"></option></template>
+                                            <template x-for="row in singles" :key="row.id"><option :value="row.id" :selected="reading === row.id" x-text="row.name + ' — ' + money(row.total)"></option></template>
+                                        </select>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <template x-for="section in sections" :key="section.id || 'rest'">
+                        <div class="mb-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                            <div class="flex items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
+                                <h2 class="flex min-w-0 items-center gap-2 text-base font-semibold text-slate-950"><template x-if="section.chain"><span class="inline-flex"><template x-if="chainLogo(section.chain)"><img :src="chainLogo(section.chain)" data-logo :alt="chainName(section.chain)" class="course-logo h-6 w-6 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(section.chain)"><span class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-slate-200 text-xs font-bold text-slate-700" x-text="initials(section.chain)" :title="chainName(section.chain)"></span></template></span></template><span class="truncate" x-text="section.name"></span><template x-if="section.linked"><span class="inline-flex shrink-0 text-brand-700" role="img" tabindex="0" aria-label="Rattaché à un magasin du secteur : position connue" data-tippy-content="Rattaché à un magasin du secteur : position connue"><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span></template></h2>
+                                <span class="flex shrink-0 items-center gap-1 text-sm text-slate-600"><template x-if="section.map"><a :href="section.map" target="_blank" rel="noopener noreferrer" aria-label="Voir sur Google Maps" data-tippy-content="Voir sur Google Maps" class="inline-flex h-11 w-11 items-center justify-center rounded-md text-brand-700 hover:bg-brand-50 hover:text-brand-800"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i></a></template><span><span x-show="section.total > 0" class="tabular-nums" x-text="money(section.total)"></span><span x-show="section.left === 0" class="ml-2 font-semibold text-brand-700"><i class="fa-solid fa-check" aria-hidden="true"></i> fait</span></span></span>
+                            </div>
+                            <template x-for="group in section.families" :key="group.name">
+                                <div>
+                                    <h3 class="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500" x-text="group.name"></h3>
+                                    <ul>
+                                        <template x-for="line in group.lines" :key="line.id">
+                                            {{ shop.row(false) }}
+                                        </template>
+                                    </ul>
+                                </div>
+                            </template>
+                            <div x-show="section.taken.length > 0" class="border-t border-slate-100">
+                                <button type="button" @click="takenOpen[section.id || 'rest'] = !takenOpen[section.id || 'rest']" :aria-expanded="Boolean(takenOpen[section.id || 'rest']).toString()" class="flex min-h-[2.75rem] w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                    <span><i class="fa-solid fa-circle-check text-brand-700" aria-hidden="true"></i> Pris (<span x-text="section.taken.length"></span>)</span>
+                                    <i class="fa-solid fa-chevron-down text-xs text-slate-500 transition-transform" :class="takenOpen[section.id || 'rest'] ? 'rotate-180' : ''" aria-hidden="true"></i>
+                                </button>
+                                <ul x-show="takenOpen[section.id || 'rest']" x-collapse>
+                                    <template x-for="line in section.taken" :key="line.id">
+                                        {{ shop.row(true) }}
+                                    </template>
+                                </ul>
+                            </div>
+                        </div>
+                    </template>
+                    <div class="mb-8 flex flex-wrap justify-center gap-2" x-show="state.count > 0 && state.checked === state.count && !state.list.completed">
+                        <button type="button" @click="update({ completed: true })" class="btn btn-primary btn-lg"><i class="fa-solid fa-flag-checkered" aria-hidden="true"></i> Courses terminées</button>
+                    </div>
+                    <p class="mb-8 text-center text-sm text-slate-600" x-show="state.list.completed">Cette liste est terminée. N'oubliez pas d'importer le ticket : ses prix mettront le catalogue à jour.</p>
+                </div>
+            </template>
+
+            {# Boutons flottants : le scanner (au-dessus de rien, la barre du bas est masquee en magasin) et l'ajout libre, en tiroir. #}
+            {% include 'courses/_scan_dialog.html.twig' with {float: true} %}
+            <button type="button" @click="freeOpen = true" class="fixed bottom-[5.5rem] right-4 z-40 flex h-12 w-12 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-pop hover:bg-slate-50" aria-label="Ajouter un article hors catalogue" data-tippy-content="Ajouter un article"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+            <div x-show="freeOpen" x-transition.opacity @click.self="freeOpen = false" @keydown.escape.window="freeOpen = false" class="fixed inset-0 z-[60] bg-slate-900/40" role="dialog" aria-modal="true" aria-label="Ajouter un article" x-effect="if (freeOpen) $nextTick(() => $refs.freeShop && $refs.freeShop.focus())">
+                <form @submit.prevent="addFree().then((ok) => { if (ok) freeOpen = false })" class="absolute inset-x-0 bottom-0 mx-auto max-w-2xl rounded-t-2xl bg-white p-4 pb-6 shadow-pop">
+                    <div class="mb-3 flex items-center justify-between gap-3">
+                        <label for="course-free-shop" class="text-base font-semibold text-slate-950">Ajouter un article à la liste</label>
+                        <button type="button" @click="freeOpen = false" class="btn-icon h-11 w-11" aria-label="Fermer"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                    </div>
+                    <div class="flex gap-2">
+                        <input id="course-free-shop" x-ref="freeShop" type="text" x-model="freeLabel" maxlength="120" placeholder="Ce que vous avez oublié…" class="field min-w-0 flex-1 py-3 text-base">
+                        <button type="submit" :disabled="freeLabel.trim() === ''" class="btn btn-primary btn-lg">Ajouter</button>
+                    </div>
+                    <p class="mt-2 text-xs text-slate-500">Article hors catalogue : il n'a pas de prix, il se coche comme les autres.</p>
+                </form>
+            </div>
+        </section>

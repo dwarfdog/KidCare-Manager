@@ -3,53 +3,52 @@
 {% block title %}Connexion{% endblock %}
 
 {% block body %}
-<div class="mx-auto flex min-h-[calc(100vh-14rem)] max-w-md items-center px-4 py-10">
-    <div class="w-full rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <div>
-            <h1 class="text-2xl font-semibold text-slate-950">Connexion</h1>
-            <p class="mt-2 text-sm text-slate-500">Utilisez votre identifiant et votre mot de passe.</p>
-        </div>
-
+{% embed 'components/_auth_card.html.twig' with {title: 'Connexion', subtitle: 'Entrez votre identifiant et votre mot de passe.'} %}
+    {% block content %}
         <form method="post" class="mt-6 space-y-5">
             {% if error %}
-                <div class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                <div role="alert" class="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                     {{ error.messageKey|trans(error.messageData, 'security') }}
                 </div>
             {% endif %}
 
             {% if app.user %}
-                <div class="rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-                    Connecté en tant que {{ app.user.userIdentifier }}.
-                    <a href="{{ path('app_logout') }}" class="font-medium underline">Déconnexion</a>
+                <div class="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
+                    Vous êtes déjà connecté en tant que {{ app.user.userIdentifier }}.
+                    <a href="{{ logout_path('main') }}" class="font-medium underline">Se déconnecter</a>
                 </div>
             {% endif %}
 
             <input type="hidden" name="_csrf_token" value="{{ csrf_token('authenticate') }}">
 
             <div>
-                <label for="username" class="text-sm font-medium text-slate-700">Identifiant</label>
-                <input type="text" id="username" name="_username" value="{{ last_username }}" required autocomplete="username" autofocus class="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+                <label for="username" class="field-label">Identifiant</label>
+                <input type="text" id="username" name="_username" value="{{ last_username }}" required autocomplete="username" autocapitalize="none" spellcheck="false" autofocus class="field mt-1.5">
             </div>
 
             <div>
-                <label for="password" class="text-sm font-medium text-slate-700">Mot de passe</label>
-                <input type="password" id="password" name="_password" required autocomplete="current-password" class="mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100">
+                <label for="password" class="field-label">Mot de passe</label>
+                <input type="password" id="password" name="_password" required autocomplete="current-password" class="field mt-1.5">
             </div>
 
-            <label class="flex items-center gap-2 text-sm text-slate-700">
-                <input type="checkbox" id="_remember_me" name="_remember_me" class="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500">
-                Se souvenir de moi
-            </label>
+            <div>
+                <label class="flex min-h-[44px] items-center gap-2.5 text-sm font-medium text-slate-700 sm:min-h-0">
+                    <input type="checkbox" id="_remember_me" name="_remember_me" aria-describedby="remember-help" class="h-4 w-4 rounded border-slate-300 text-brand-700 focus:ring-brand-500">
+                    Se souvenir de moi sur cet appareil
+                </label>
+                <p id="remember-help" class="field-help ml-6">Vous restez connecté 7 jours. Sans cette case, la session s'arrête à la fermeture du navigateur. À cocher sur le téléphone pour les courses en magasin.</p>
+            </div>
 
-            <button type="submit" class="inline-flex w-full items-center justify-center rounded-md bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2">
-                Se connecter
-            </button>
+            <button type="submit" class="btn btn-primary btn-lg w-full">Se connecter</button>
         </form>
-
-        <p class="mt-5 text-center text-sm text-slate-500">
-            Pas encore de compte ?
-            <a href="{{ path('app_register') }}" class="font-medium text-sky-700 hover:text-sky-800">Créer un compte</a>
-        </p>
-    </div>
-</div>
+    {% endblock %}
+    {% block footer %}
+        {% if registration_open %}
+            <p class="mt-5 text-center text-sm text-slate-600">
+                Pas encore de compte ?
+                <a href="{{ path('app_register') }}" class="font-semibold text-brand-700 hover:text-brand-800">Créer un compte</a>
+            </p>
+        {% endif %}
+    {% endblock %}
+{% endembed %}
 {% endblock %}

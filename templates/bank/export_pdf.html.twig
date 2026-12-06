@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <style>
+        @page { margin: 28px 28px 40px; }
+        body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #0f172a; }
+        h1 { font-size: 17px; margin: 0 0 4px; }
+        p.meta { color: #475569; margin: 0 0 3px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        thead { display: table-header-group; }
+        th, td { border-bottom: 1px solid #e2e8f0; padding: 4px 5px; text-align: left; vertical-align: top; }
+        th { background: #f1f5f9; font-size: 9px; color: #334155; border-bottom: 1px solid #94a3b8; }
+        .amount { text-align: right; white-space: nowrap; }
+        .muted { color: #475569; }
+        tr { page-break-inside: avoid; }
+        .neg { color: #9f1239; }
+        table.totals { width: 52%; margin-left: auto; }
+        table.totals td { font-weight: bold; border-bottom: none; border-top: 1px solid #cbd5e1; }
+    </style>
+</head>
+<body>
+    <h1>Opérations du {{ from|date('d/m/Y') }} au {{ to|date('d/m/Y') }}</h1>
+    <p class="meta">Compte(s) : {{ accounts ? accounts|join(', ') : 'aucun' }}</p>
+    <p class="meta">{{ rows|length }} opération(s), réalisées et prévues. Document établi le {{ generatedAt|date('d/m/Y à H:i') }}.</p>
+    <table>
+        <thead>
+            <tr><th>Date</th><th>Compte</th><th>Libellé</th><th>Catégorie</th><th>Nature</th><th>Pour qui</th><th>Statut</th><th>Vérification</th><th>PJ</th><th class="amount">Montant</th><th class="amount">Solde après (réalisées)</th></tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.date|date('d/m/Y') }}</td>
+                    <td>{{ row.account }}</td>
+                    <td>{{ row.label }}</td>
+                    <td>{{ row.category }}</td>
+                    <td>{{ row.nature }}</td>
+                    <td>{{ row.member }}</td>
+                    <td>{{ row.status }}</td>
+                    <td>{{ row.verification }}</td>
+                    <td>{{ row.attachments > 0 ? row.attachments : '' }}</td>
+                    <td class="amount {{ row.amount < 0 ? 'neg' : '' }}">{{ row.amount|number_format(2, ',', ' ') }} €</td>
+                    <td class="amount muted">{{ row.balance is not null ? row.balance|number_format(2, ',', ' ') ~ ' €' : '—' }}</td>
+                </tr>
+            {% else %}
+                <tr><td colspan="11">Aucune opération sur cette période.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    <table class="totals">
+        <tr><td>Entrées (hors virements internes)</td><td class="amount">+{{ income|number_format(2, ',', ' ') }} €</td></tr>
+        <tr><td>Sorties (hors virements internes)</td><td class="amount">−{{ expense|number_format(2, ',', ' ') }} €</td></tr>
+        <tr><td>Entrées moins sorties</td><td class="amount">{{ (income - expense)|number_format(2, ',', ' ') }} €</td></tr>
+    </table>
+</body>
+</html>

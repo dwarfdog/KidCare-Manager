@@ -1,0 +1,19 @@
+{# Les rubriques de la partie Nounou sont dans la barre laterale (ordinateur) et les pastilles et le menu
+   (telephone): voir src/Twig/AppNavigationExtension.php.
+   Ce gabarit affiche le choix de la nounou, sur les ecrans propres a une nounou, quand il y en a plusieurs. #}
+{% set current_route = app.request.attributes.get('_route')|default('') %}
+{% set nav = kidcare_nav() %}
+{% set nanny = kidcare_nanny|default(nav.current) %}
+{% set switch_routes = ['app_care_index', 'app_care_absence_index', 'app_nanny_documents', 'app_care_calendar_manage'] %}
+{% if current_route in switch_routes and nav.nannies|length > 1 %}
+    <div class="mb-4 flex justify-end">
+        <label class="flex items-center gap-2 text-sm font-medium text-slate-700">
+            <span>Nounou</span>
+            <select aria-label="Changer de nounou" onchange="if (this.value) { window.location.assign(this.value); }" class="rounded-md border border-slate-300 bg-white py-1.5 pl-3 pr-[2rem] text-sm">
+                {% for option in nav.nannies %}
+                    <option value="{{ path(current_route, {publicId: option.publicId}) }}" {{ nanny and nanny.publicId == option.publicId ? 'selected' : '' }}>{{ option.fullName }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+{% endif %}

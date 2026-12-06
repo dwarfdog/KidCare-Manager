@@ -1,0 +1,166 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rapports et exports{% endblock %}
+
+{% block body %}
+{{ include('care/_tabs.html.twig', {kidcare_nanny: selected_nanny|default(null)}) }}
+{% set field = 'field mt-1' %}
+{% set query = {from: from|date('Y-m-d'), to: to|date('Y-m-d'), nanny: selected_nanny ? selected_nanny.publicId : '', child: selected_child ? selected_child.publicId : ''} %}
+{% set shortcuts = {
+    'Ce mois-ci': {from: 'first day of this month'|date('Y-m-d'), to: 'today'|date('Y-m-d')},
+    'Mois dernier': {from: 'first day of last month'|date('Y-m-d'), to: 'last day of last month'|date('Y-m-d')},
+    'Cette année': {from: 'first day of january'|date('Y-m-d'), to: 'today'|date('Y-m-d')},
+    'Année dernière': {from: 'first day of january last year'|date('Y-m-d'), to: 'last day of december last year'|date('Y-m-d')},
+    '12 derniers mois': {from: 'first day of this month -11 months'|date('Y-m-d'), to: 'today'|date('Y-m-d')},
+} %}
+{# Nounou et enfant n'ont pas leur colonne quand ils sont les memes sur toutes les lignes: ils sont dits au-dessus. #}
+{% set nanny_names = report.rows|map(r => r.nanny)|reduce((carry, v) => v in carry ? carry : carry|merge([v]), []) %}
+{% set child_names = report.rows|map(r => r.child)|filter(v => v != '')|reduce((carry, v) => v in carry ? carry : carry|merge([v]), []) %}
+{% set show_nanny = nanny_names|length > 1 %}
+{% set show_child = child_names|length > 1 %}
+{% set month_totals = {} %}
+{% for m in report.byMonth %}{% set month_totals = month_totals|merge({(m.month): m}) %}{% endfor %}
+{% set groups = {} %}
+{% for row in report.rows %}{% set key = row.care.month %}{% set groups = groups|merge({(key): (groups[key] ?? [])|merge([row])}) %}{% endfor %}
+{% set current_month = 'now'|date('Y-m') %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Rapports et exports', subtitle: 'Gardes réalisées, et gardes annulées mais rémunérées. Les gardes encore prévues ne sont pas comptées.'} %}
+    {% block actions %}
+        {% set format_icons = {csv: 'file-csv', xlsx: 'file-excel', pdf: 'file-pdf'} %}
+        {% for format in ['csv', 'xlsx', 'pdf'] %}
+            <a href="{{ path('app_kidcare_report_export', query|merge({format: format})) }}" class="btn btn-secondary min-h-[44px] md:min-h-0"><i class="fa-solid fa-{{ format_icons[format] }}" aria-hidden="true"></i>Exporter en {{ format|upper }}</a>
+        {% endfor %}
+    {% endblock %}
+{% endembed %}
+
+<div class="space-y-5">
+    <form method="get" class="card p-4">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 {{ children|length > 0 ? 'lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]' : 'lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]' }} lg:items-end">
+            <label class="field-label">Du<input type="date" name="from" value="{{ from|date('Y-m-d') }}" class="{{ field }}"></label>
+            <label class="field-label">Au<input type="date" name="to" value="{{ to|date('Y-m-d') }}" class="{{ field }}"></label>
+            <label class="field-label">Nounou
+                <select name="nanny" class="{{ field }}"><option value="">Toutes</option>{% for nanny in nannies %}<option value="{{ nanny.publicId }}" {{ selected_nanny and selected_nanny.publicId == nanny.publicId ? 'selected' : '' }}>{{ nanny.fullName }}</option>{% endfor %}</select>
+            </label>
+            {% if children|length > 0 %}
+                <label class="field-label">Enfant
+                    <select name="child" class="{{ field }}"><option value="">Tous</option>{% for child in children %}<option value="{{ child.publicId }}" {{ selected_child and selected_child.publicId == child.publicId ? 'selected' : '' }}>{{ child.name }}</option>{% endfor %}</select>
+                </label>
+            {% endif %}
+            <button class="btn btn-secondary">Afficher</button>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <span class="text-sm font-medium text-slate-700">Périodes rapides</span>
+            {% for label, range in shortcuts %}
+                {% set active = range.from == from|date('Y-m-d') and range.to == to|date('Y-m-d') %}
+                <a href="{{ path('app_kidcare_report', query|merge(range)) }}" class="inline-flex min-h-[36px] items-center rounded-full border px-3 text-sm font-medium {{ active ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}" {% if active %}aria-current="true"{% endif %}>{{ label }}</a>
+            {% endfor %}
+        </div>
+    </form>
+
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div class="card p-4"><p class="text-sm text-slate-600">Heures sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.hours|number_format(2, ',', ' ') }} h</p></div>
+        <div class="card p-4"><p class="text-sm text-slate-600">Repas sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.meals }}</p></div>
+        <div class="card p-4"><p class="text-sm text-slate-600">Montant des gardes sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.amount|number_format(2, ',', ' ') }} {{ currency }}</p></div>
+    </div>
+
+    {% if report.byMonth|length > 0 %}
+        {% set last_month = report.byMonth|last.month %}
+        {% if last_month == to|date('Y-m') and to|date('Y-m-d') < to|date('Y-m-t') %}
+            <p class="rounded-md border border-cyan-200 bg-cyan-50 px-4 py-2 text-sm text-cyan-900"><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i><span class="capitalize-first inline-block">{{ last_month|month_label }}</span> n'est compté que jusqu'au {{ to|date('d/m/Y') }}{{ last_month == current_month ? ' : le mois est en cours' : '' }}.</p>
+        {% endif %}
+        <div class="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {% set labels = report.byMonth|map(m => date(m.month ~ '-01')|format_date('none', 'MMM yyyy', locale='fr'))|json_encode %}
+            {% set amounts = report.byMonth|map(m => m.amount)|json_encode %}
+            {% set hours = report.byMonth|map(m => m.hours)|json_encode %}
+            <div class="card p-5"><h2 class="font-semibold text-slate-900">Montant des gardes par mois</h2><div class="mt-3 h-64" data-controller="bank-chart" data-bank-chart-type-value="line" data-bank-chart-labels-value="{{ labels|e('html_attr') }}" data-bank-chart-values-value="{{ amounts|e('html_attr') }}"><canvas data-bank-chart-target="canvas"></canvas></div></div>
+            <div class="card p-5"><h2 class="font-semibold text-slate-900">Heures par mois</h2><div class="mt-3 h-64" data-controller="bank-chart" data-bank-chart-type-value="line" data-bank-chart-unit-value="hours" data-bank-chart-labels-value="{{ labels|e('html_attr') }}" data-bank-chart-values-value="{{ hours|e('html_attr') }}"><canvas data-bank-chart-target="canvas"></canvas></div></div>
+        </div>
+    {% endif %}
+
+    {# Bilan annuel: independant des dates choisies ci-dessus #}
+    <section class="card overflow-hidden">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold text-slate-900">Bilan par année</h2>
+            <p class="text-sm text-slate-600">Toutes les années, quelles que soient les dates choisies plus haut. L'évolution compare à période égale : l'année en cours, arrêtée à aujourd'hui, est comparée à la même période de l'année précédente.</p>
+        </div>
+        {% for entry in annual %}
+            <div class="overflow-x-auto {{ loop.first ? '' : 'border-t border-slate-200' }}">
+                <table class="w-full min-w-[40rem] table-fixed text-sm">
+                    <caption class="px-5 pt-3 text-left text-sm font-semibold text-slate-900">{{ entry.nanny }}</caption>
+                    <colgroup><col class="w-[17%]"><col class="w-[13%]"><col class="w-[19%]"><col class="w-[10%]"><col class="w-[18%]"><col class="w-[23%]"></colgroup>
+                    <thead class="text-left text-xs font-semibold uppercase text-slate-600"><tr><th class="px-5 py-2">Année</th><th class="px-3 py-2 text-right">Heures</th><th class="px-3 py-2 text-right">Évolution des heures</th><th class="px-3 py-2 text-right">Repas</th><th class="px-3 py-2 text-right">Montant des gardes</th><th class="px-5 py-2 text-right">Évolution du montant</th></tr></thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for year in entry.years %}
+                            <tr>
+                                <td class="px-5 py-2 font-medium">{{ year.year }}{% if year.partial %} <span class="text-xs font-normal text-slate-600">jusqu'au {{ 'now'|date('d/m') }}</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700">{% if year.hoursChange is not null %}{{ year.hoursChange > 0 ? '+' : '' }}{{ year.hoursChange|number_format(1, ',', ' ') }} % <span class="text-xs text-slate-600">({{ year.previous.hours|number_format(2, ',', ' ') }} h)</span>{% else %}—{% endif %}</td>
+                                <td class="px-3 py-2 text-right tabular-nums">{{ year.meals }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ year.amount|number_format(2, ',', ' ') }} {{ currency }}</td>
+                                <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-700">{% if year.amountChange is not null %}{{ year.amountChange > 0 ? '+' : '' }}{{ year.amountChange|number_format(1, ',', ' ') }} % <span class="text-xs text-slate-600">({{ year.previous.amount|number_format(2, ',', ' ') }} {{ currency }})</span>{% else %}—{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="p-8 text-center text-sm text-slate-600">Aucune garde réalisée pour l'instant.</p>
+        {% endfor %}
+        {% if annual|length > 0 %}<p class="border-t border-slate-200 px-5 py-2 text-xs text-slate-600">Entre parenthèses : la valeur de l'année précédente qui sert à la comparaison.</p>{% endif %}
+    </section>
+
+    <section class="card overflow-hidden" x-data>
+        <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <div>
+                <h2 class="text-lg font-semibold text-slate-900">Gardes de la période, mois par mois</h2>
+                <p class="text-sm text-slate-600">Du {{ from|date('d/m/Y') }} au {{ to|date('d/m/Y') }} · {{ report.rows|length }} garde{{ report.rows|length > 1 ? 's' : '' }}.
+                    {% if nanny_names|length == 1 %}Nounou : {{ nanny_names|first }}.{% endif %}{% if child_names|length == 1 %} Enfant : {{ child_names|first }}.{% endif %}
+                    Le montant de chaque garde est exact ; le total de chaque mois est arrondi une seule fois, comme les paiements.</p>
+            </div>
+            {% if groups|length > 1 %}
+                <div class="flex gap-2">
+                    <button type="button" class="btn btn-secondary btn-sm" @click="$root.querySelectorAll('details').forEach(d => { d.open = true; })">Tout déplier</button>
+                    <button type="button" class="btn btn-secondary btn-sm" @click="$root.querySelectorAll('details').forEach(d => { d.open = false; })">Tout replier</button>
+                </div>
+            {% endif %}
+        </div>
+        {% for month, rows in groups|reverse(true) %}
+            {% set total = month_totals[month] ?? null %}
+            <details class="group border-b border-slate-100 last:border-b-0" {{ loop.first ? 'open' : '' }}>
+                <summary class="flex min-h-[48px] cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 hover:bg-slate-50">
+                    <span class="font-semibold text-slate-900"><i class="fa-solid fa-chevron-right mr-2 text-xs text-slate-500 transition-transform group-open:rotate-90" aria-hidden="true"></i><span class="capitalize-first inline-block">{{ month|month_label }}</span>{% if month == current_month %} <span class="badge bg-cyan-50 text-cyan-800 ring-cyan-600/20">en cours</span>{% endif %}</span>
+                    <span class="text-sm text-slate-700"><span class="tabular-nums">{{ rows|length }} garde{{ rows|length > 1 ? 's' : '' }}</span> · <span class="tabular-nums">{{ total ? total.hours|number_format(2, ',', ' ') : '' }} h</span> · {{ total ? total.meals : 0 }} repas · <span class="font-semibold tabular-nums text-slate-900">{{ total ? total.amount|number_format(2, ',', ' ') : '' }} {{ currency }}</span></span>
+                </summary>
+                <div class="overflow-x-auto border-t border-slate-100">
+                    <table data-controller="table-sort" class="w-full table-fixed text-sm">
+                        <caption class="sr-only">Gardes de {{ month|month_label }}</caption>
+                        <colgroup>
+                            <col class="w-[14%]">
+                            {% if show_nanny %}<col class="w-[16%]">{% endif %}
+                            {% if show_child %}<col class="w-[14%]">{% endif %}
+                            <col class="w-[16%]"><col class="w-[9%]"><col class="hidden w-[8%] sm:table-column"><col class="w-[17%]"><col class="w-[16%]">
+                        </colgroup>
+                        <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-600"><tr><th data-table-sort-target="header" data-sort="date" class="px-5 py-2">Date</th>{% if show_nanny %}<th data-table-sort-target="header" data-sort="text" class="px-3 py-2">Nounou</th>{% endif %}{% if show_child %}<th data-table-sort-target="header" data-sort="text" class="px-3 py-2">Enfant</th>{% endif %}<th data-table-sort-target="header" data-sort="text" class="px-3 py-2">Horaires</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Heures</th><th data-table-sort-target="header" data-sort="number" class="hidden px-3 py-2 text-right sm:table-cell">Repas</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2">État</th><th data-table-sort-target="header" data-sort="number" class="px-5 py-2 text-right">Montant exact</th></tr></thead>
+                        <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                            {% for row in rows %}
+                                <tr>
+                                    <td class="whitespace-nowrap px-5 py-2">{{ row.care.date|date('d/m/Y') }}</td>
+                                    {% if show_nanny %}<td class="truncate px-3 py-2">{{ row.nanny }}</td>{% endif %}
+                                    {% if show_child %}<td class="truncate px-3 py-2">{{ row.child ?: '—' }}</td>{% endif %}
+                                    <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ row.care.startTime|date('H:i') }} - {{ row.care.endTime|date('H:i') }}</td>
+                                    <td class="px-3 py-2 text-right tabular-nums">{{ row.care.hoursCount|number_format(2, ',', ' ') }}</td>
+                                    <td class="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{{ row.care.mealsCount }}</td>
+                                    <td class="px-3 py-2">{{ row.status }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ row.amount|care_amount }} {{ currency }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </details>
+        {% else %}
+            {{ include('components/_empty_state.html.twig', {compact: true, icon: 'calendar-xmark', title: 'Aucune garde sur cette période', text: 'Essayez une autre période avec les raccourcis ci-dessus.'}) }}
+        {% endfor %}
+    </section>
+</div>
+{% endblock %}

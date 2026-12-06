@@ -1,0 +1,141 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Paiements{% endblock %}
+
+{% macro money(value, currency) -%}
+    {{ value|number_format(2, ',', ' ') }} {{ currency }}
+{%- endmacro %}
+
+{% block body %}
+{% import _self as fmt %}
+{{ include('care/_tabs.html.twig') }}
+{% set several = nannyChoices|length > 1 %}
+{% set tones = {paid: 'bg-brand-50 text-brand-700 ring-brand-600/20', pending: 'bg-amber-50 text-amber-800 ring-amber-600/20', progress: 'bg-cyan-50 text-cyan-800 ring-cyan-600/20'} %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Paiements', subtitle: 'Un paiement par nounou et par mois, calculé à partir des gardes réalisées. Le plus récent en premier.'} %}
+    {% block actions %}
+        <form method="get" class="flex flex-wrap items-end gap-3 text-sm">
+            {% if nannyChoices|length > 1 %}
+                <label class="field-label">Nounou
+                    <select name="nanny" onchange="this.form.submit()" class="field mt-1 !w-auto">
+                        <option value="">Toutes</option>
+                        {% for key, name in nannyChoices %}
+                            <option value="{{ key }}" {{ key == nannyKey ? 'selected' : '' }}>{{ name }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+            {% endif %}
+            <label class="field-label">Afficher les mois
+                <select name="status" onchange="this.form.submit()" class="field mt-1 !w-auto">
+                    <option value="">Tous</option>
+                    <option value="pending" {{ status == 'pending' ? 'selected' : '' }}>Non soldés</option>
+                    <option value="paid" {{ status == 'paid' ? 'selected' : '' }}>Soldés</option>
+                </select>
+            </label>
+            <noscript><button class="btn btn-secondary">Afficher</button></noscript>
+        </form>
+    {% endblock %}
+{% endembed %}
+
+<div class="space-y-5">
+    {# Bandeau d'action: ce qui reste a faire, et le mois en cours qui n'est pas encore a solder. #}
+    <div class="card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between {{ pending.count > 0 ? '!border-amber-200 !bg-amber-50' : '' }}">
+        <div class="min-w-0 space-y-1">
+            {% if pending.count > 0 %}
+                <p class="text-sm font-semibold text-amber-900"><i class="fa-solid fa-hourglass-half mr-1" aria-hidden="true"></i>{{ pending.count }} mois terminé{{ pending.count > 1 ? 's' : '' }} à solder : <span class="tabular-nums">{{ fmt.money(pending.amount, currency) }}</span> restent à verser</p>
+            {% else %}
+                <p class="text-sm font-medium text-slate-800"><i class="fa-regular fa-circle-check mr-1 text-emerald-700" aria-hidden="true"></i>Tous les mois terminés sont soldés.</p>
+            {% endif %}
+            {% if current %}
+                <p class="text-sm text-slate-700"><span class="capitalize-first inline-block">{{ current.month|month_label }}</span> est en cours : <span class="font-semibold tabular-nums">{{ fmt.money(current.totalAmount, currency) }}</span> dus à ce jour (gardes réalisées et reliquats). Un mois se solde une fois terminé.</p>
+            {% endif %}
+            {% if waiting|abs >= 0.005 %}
+                <p class="text-sm text-slate-700"><i class="fa-solid fa-right-left mr-1 text-slate-600" aria-hidden="true"></i>Reliquat en attente : <span class="font-semibold tabular-nums">{{ waiting > 0 ? '+' : '−' }}{{ fmt.money(waiting|abs, currency) }}</span>. Il sera {{ waiting > 0 ? 'ajouté au' : 'déduit du' }} prochain mois, dès qu'une garde y sera réalisée.</p>
+            {% endif %}
+        </div>
+        {% if pending.count > 0 and pending.oldest %}
+            <a href="{{ path('app_monthly_payment_show', {publicId: pending.oldest.publicId}) }}" class="btn btn-primary shrink-0 min-h-[44px] md:min-h-0">{{ pending.count > 1 ? 'Commencer par ' ~ pending.oldest.month|month_label : 'Verser pour ' ~ pending.oldest.month|month_label }}</a>
+        {% endif %}
+    </div>
+
+    {% for year in years %}
+        <section class="card overflow-hidden" aria-labelledby="year-{{ year.year }}" data-controller="table-sort">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-200 px-5 py-3">
+                <h2 id="year-{{ year.year }}" class="text-lg font-semibold text-slate-900">{{ year.year }}</h2>
+                <p class="text-sm text-slate-700"><span class="tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</span> · {{ year.meals }} repas · montant des gardes <span class="font-semibold tabular-nums text-slate-900">{{ fmt.money(year.amount, currency) }}</span> · versé <span class="tabular-nums">{{ fmt.money(year.paid, currency) }}</span></p>
+            </div>
+
+            {# Telephone: une carte par mois, sans defilement lateral. #}
+            <ul class="divide-y divide-slate-100 md:hidden" data-table-sort-target="cards">
+                {% for row in year.rows %}
+                    {% set payment = row.payment %}
+                    {% set tone = payment.isPaid ? 'paid' : (row.in_progress ? 'progress' : 'pending') %}
+                    <li data-sort-month="{{ payment.month }}" data-sort-nanny="{{ payment.nannyDisplayName }}" data-sort-hours="{{ payment.totalsHours }}" data-sort-meals="{{ payment.totalMeals }}" data-sort-due="{{ payment.totalAmount }}" data-sort-paid="{{ payment.paidAmount }}" data-sort-state="{{ payment.isPaid ? 'Soldé' : (row.in_progress ? 'En cours' : 'À solder') }}">
+                        <a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="block min-h-[44px] px-4 py-3 active:bg-slate-50">
+                            <span class="flex items-center justify-between gap-2">
+                                <span class="font-semibold capitalize text-slate-900">{{ payment.month|month_label }}</span>
+                                <span class="badge {{ tones[tone] }}">{{ payment.isPaid ? 'Soldé' : (row.in_progress ? 'En cours' : 'À solder') }}</span>
+                            </span>
+                            {% if several %}<span class="block text-sm text-slate-600">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} (détachée){% endif %}</span>{% endif %}
+                            <span class="mt-1 flex items-baseline justify-between gap-2 text-sm text-slate-700">
+                                <span class="tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h{% if payment.totalMeals > 0 %} · {{ payment.totalMeals }} repas{% endif %}</span>
+                                <span><span class="text-slate-600">{{ row.in_progress ? 'Dû à ce jour' : 'Dû' }}</span> <span class="font-semibold tabular-nums text-slate-900">{{ fmt.money(payment.totalAmount, currency) }}</span></span>
+                            </span>
+                            <span class="flex items-baseline justify-between gap-2 text-sm text-slate-700">
+                                <span>{% if payment.paidAt %}soldé le {{ payment.paidAt|date('d/m/Y') }}{% endif %}</span>
+                                <span><span class="text-slate-600">Versé</span> <span class="tabular-nums">{{ fmt.money(payment.paidAmount, currency) }}</span></span>
+                            </span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+
+            <div class="hidden overflow-x-auto md:block">
+                <table class="w-full table-fixed text-sm">
+                    <caption class="sr-only">Paiements de {{ year.year }}</caption>
+                    <colgroup>
+                        <col class="w-[19%]">
+                        {% if several %}<col class="w-[17%]">{% endif %}
+                        <col class="w-[9%]">
+                        <col class="w-[7%]">
+                        <col class="w-[12%]">
+                        <col class="w-[12%]">
+                        <col class="w-[15%]">
+                        <col class="w-[9%]">
+                    </colgroup>
+                    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-600">
+                        <tr>
+                            <th data-table-sort-target="header" data-sort="date" data-sort-key="month" scope="col" class="px-5 py-2">Mois</th>
+                            {% if several %}<th data-table-sort-target="header" data-sort="text" data-sort-key="nanny" scope="col" class="px-3 py-2">Nounou</th>{% endif %}
+                            <th data-table-sort-target="header" data-sort="number" data-sort-key="hours" scope="col" class="px-3 py-2 text-right">Heures</th>
+                            <th data-table-sort-target="header" data-sort="number" data-sort-key="meals" scope="col" class="px-3 py-2 text-right">Repas</th>
+                            <th data-table-sort-target="header" data-sort="number" data-sort-key="due" scope="col" class="px-3 py-2 text-right">Dû</th>
+                            <th data-table-sort-target="header" data-sort="number" data-sort-key="paid" scope="col" class="px-3 py-2 text-right">Versé</th>
+                            <th data-table-sort-target="header" data-sort="text" data-sort-key="state" scope="col" class="px-3 py-2">État</th>
+                            <th scope="col" class="px-5 py-2"><span class="sr-only">Ouvrir le paiement</span></th>
+                        </tr>
+                    </thead>
+                    <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                        {% for row in year.rows %}
+                            {% set payment = row.payment %}
+                            {% set tone = payment.isPaid ? 'paid' : (row.in_progress ? 'progress' : 'pending') %}
+                            <tr class="hover:bg-slate-50">
+                                <td class="whitespace-nowrap px-5 py-3 font-medium capitalize" data-sort-value="{{ payment.month }}"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="text-slate-900 hover:text-brand-700">{{ payment.month|month_label }}</a></td>
+                                {% if several %}<td class="truncate px-3 py-3">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} <span class="text-xs text-slate-600">(détachée)</span>{% endif %}</td>{% endif %}
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalMeals }}</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{{ fmt.money(payment.totalAmount, currency) }}{% if row.in_progress %}<span class="block text-xs font-normal text-slate-600">à ce jour</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ fmt.money(payment.paidAmount, currency) }}</td>
+                                <td class="whitespace-nowrap px-3 py-3"><span class="badge {{ tones[tone] }}">{{ payment.isPaid ? 'Soldé' : (row.in_progress ? 'En cours' : 'À solder') }}</span>{% if payment.paidAt %}<span class="block text-xs text-slate-600">le {{ payment.paidAt|date('d/m/Y') }}</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-5 py-3 text-right"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="font-medium text-brand-700 hover:text-brand-900">{{ payment.isPaid ? 'Détail' : (row.in_progress ? 'Voir' : 'Verser') }} →</a></td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    {% else %}
+        {{ include('components/_empty_state.html.twig', {icon: 'coins', title: (status or nannyKey) ? 'Aucun paiement pour ces filtres' : 'Aucun paiement pour l\'instant', text: (status or nannyKey) ? 'Essayez d\'autres filtres.' : 'Un paiement se crée dès qu\'une garde est réalisée dans un mois.'}) }}
+    {% endfor %}
+</div>
+{% endblock %}

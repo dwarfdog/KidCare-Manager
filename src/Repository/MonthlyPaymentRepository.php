@@ -54,6 +54,29 @@ class MonthlyPaymentRepository extends ServiceEntityRepository
         return $qb->getQuery()->getOneOrNullResult();
     }
 
+    /**
+     * Tous les paiements, du plus recent au plus ancien; filtrables par nounou (cle memorisee, pour
+     * retrouver aussi une nounou detachee) et par etat.
+     *
+     * @return MonthlyPayment[]
+     */
+    public function findFiltered(User $user, ?string $nannySnapshotKey = null, ?bool $paid = null): array
+    {
+        $qb = $this->createQueryBuilder('mp')
+            ->andWhere('mp.user = :user')
+            ->setParameter('user', $user)
+            ->orderBy('mp.month', 'DESC')
+            ->addOrderBy('mp.nannyDisplayName', 'ASC');
+        if ($nannySnapshotKey !== null) {
+            $qb->andWhere('mp.nannySnapshotKey = :key')->setParameter('key', $nannySnapshotKey);
+        }
+        if ($paid !== null) {
+            $qb->andWhere('mp.isPaid = :paid')->setParameter('paid', $paid);
+        }
+
+        return $qb->getQuery()->getResult();
+    }
+
     /** @return MonthlyPayment[] */
     public function findAllExceptCurrentMonth(User $user): array
     {
@@ -71,6 +94,23 @@ class MonthlyPaymentRepository extends ServiceEntityRepository
     }
 
     /** @return MonthlyPayment[] */
+    public function findRecentBeforeCurrentMonth(User $user, int $limit = 8): array
+    {
+        $currentMonth = (new \DateTimeImmutable())->format('Y-m');
+
+        return $this->createQueryBuilder('mp')
+            ->andWhere('mp.user = :user')
+            ->andWhere('mp.month < :currentMonth')
+            ->setParameter('user', $user)
+            ->setParameter('currentMonth', $currentMonth)
+            ->orderBy('mp.month', 'DESC')
+            ->addOrderBy('mp.nannyDisplayName', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /** @return MonthlyPayment[] */
     public function findCurrentMonth(User $user): array
     {
         $currentMonth = (new \DateTime())->format('Y-m');
@@ -83,5 +123,19 @@ class MonthlyPaymentRepository extends ServiceEntityRepository
             ->orderBy('mp.nannyDisplayName', 'ASC')
             ->getQuery()
             ->getResult();
+    }
+
+    /** Nombre de paiements de findUnpaidBeforeMonth() (compteur du menu, rubrique Paiements). */
+    public function countUnpaidBeforeMonth(User $user, string $month): int
+    {
+        return (int) $this->createQueryBuilder('mp')->select('COUNT(mp.id)')->andWhere('mp.user = :user')->andWhere('mp.month < :month')->andWhere('mp.isPaid = false')
+            ->setParameter('user', $user)->setParameter('month', $month)->getQuery()->getSingleScalarResult();
+    }
+
+    /** @return MonthlyPayment[] */
+    public function findUnpaidBeforeMonth(User $user, string $month): array
+    {
+        return $this->createQueryBuilder('mp')->andWhere('mp.user = :user')->andWhere('mp.month < :month')->andWhere('mp.isPaid = false')
+            ->setParameter('user', $user)->setParameter('month', $month)->orderBy('mp.month', 'ASC')->getQuery()->getResult();
     }
 }

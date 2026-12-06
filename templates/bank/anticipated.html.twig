@@ -1,0 +1,116 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Charges anticipées{% endblock %}
+
+{% macro range(period) %}du {{ period.start|date('d/m/Y') }} au {{ period.end|date('d/m/Y') }}{% endmacro %}
+{% import _self as a %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set periods = overview.periods %}
+{% set current = periods|first %}
+<div class="space-y-5" x-data="{ adding: {{ showForm ? 'true' : 'false' }} }">
+    {% embed 'components/_page_header.html.twig' with {title: 'Charges anticipées', subtitle: 'Dépenses que vous savez devoir payer sans date fixe (coiffeur…). Leur montant est réservé dans le reste à vivre de chaque période de paie, jusqu\'à ce que vous rattachiez la dépense réelle.'} %}
+        {% block actions %}<button type="button" @click="adding = !adding" :aria-expanded="adding.toString()" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Charge anticipée</button>{% endblock %}
+    {% endembed %}
+
+    <section x-show="adding" x-cloak class="rounded-lg border border-brand-200 bg-white p-5">
+        <h2 class="mb-4 text-lg font-semibold">Nouvelle charge anticipée</h2>
+        {{ include('bank/_anticipated_fields.html.twig', {form: form}) }}
+    </section>
+
+    {% if overview.period_basis == 'income' %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Aucun repère de salaire : une période va d'un versement à l'autre de votre plus gros revenu récurrent mensuel, comme sur l'accueil. Cochez « Repère de salaire » sur la récurrence de votre salaire pour le choisir vous-même.</div>
+    {% elseif not overview.follows_salary %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Aucun repère de salaire ni revenu récurrent mensuel : une période est un mois civil. Cochez « Repère de salaire » sur la récurrence de votre salaire pour suivre vos périodes de paie.</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {{ ui.stat('Encore réservé sur la période en cours', ui.eur(overview.totals.reserved), a.range(current) ~ ' · charges sans dépense rattachée, hors « N\'aura pas lieu »', '', 'Ce montant est compté dans la tuile « Reste à vivre » de l\'accueil, comme une dépense prévue.') }}
+        {{ ui.stat('Dépenses rattachées sur la période en cours', ui.eur(overview.totals.attached), a.range(current) ~ ' · dépenses réelles rattachées') }}
+        {{ ui.stat('Montant prévu par mois', ui.eur(overview.totals.monthly), 'toutes les charges actives ; une annuelle compte pour un douzième') }}
+    </div>
+
+    <section class="min-w-0 rounded-lg border border-slate-200 bg-white">
+        {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur telephone. #}
+        <div class="relative overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                    <tr>
+                        <th scope="col" class="px-5 py-2">Charge</th>
+                        <th scope="col" class="px-3 py-2 text-right">Montant</th>
+                        {% for period in periods %}
+                            <th scope="col" class="whitespace-nowrap px-3 py-2">{% if loop.first %}<span class="block text-brand-700">Période en cours</span>{% else %}<span class="block">Période suivante{{ loop.index > 2 ? ' (+' ~ (loop.index - 1) ~ ')' : '' }}</span>{% endif %}<span class="font-normal">{{ a.range(period) }}</span></th>
+                        {% endfor %}
+                        <th scope="col" class="px-5 py-2"><span class="sr-only">Actions</span></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in overview.rows %}
+                        {% set charge = row.charge %}
+                        <tr class="align-top hover:bg-slate-50">
+                            <td class="max-w-[16rem] px-5 py-2">
+                                <span class="flex items-center gap-2">
+                                    {% if charge.category %}<span data-tippy-content="{{ charge.category.name }}">{{ include('bank/_category_icon.html.twig', {icon: charge.category.icon, color: charge.category.color, size: 'h-4 w-4'}) }}</span>{% endif %}
+                                    <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
+                                    {% if charge.member %}<span class="h-2 w-2 shrink-0 rounded-full" style="background: {{ charge.member.color }}" data-tippy-content="Pour {{ charge.member.name }}"></span>{% endif %}
+                                </span>
+                                <span class="mt-0.5 block text-xs text-slate-500">{{ row.frequency_label }} · {{ accountManager.displayName(charge.account) }}{% if charge.endDate %} · jusqu'au {{ charge.endDate|date('d/m/Y') }}{% endif %}</span>
+                            </td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ ui.eur(charge.amount) }}</td>
+                            {% for cell in row.cells %}
+                                {% set token = csrf_token('bank_anticipated_period_' ~ charge.publicId ~ '_' ~ cell.period.key) %}
+                                <td class="whitespace-nowrap px-3 py-2">
+                                    {% if cell.state == 'attached' %}
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"><i class="fa-solid fa-check text-xs" aria-hidden="true"></i> Dépense rattachée</span>
+                                        <a href="{{ path('app_bank_transaction_edit', {publicId: cell.expense.publicId}) }}" class="mt-1 block text-xs text-slate-600 hover:text-brand-700"><span class="tabular-nums">{{ ui.eur(cell.expense.amount|abs) }}</span> le {{ cell.expense.date|date('d/m/Y') }}</a>
+                                    {% elseif cell.state == 'reserved' %}
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Montant réservé dans le reste à vivre jusqu'à la dépense réelle"><i class="fa-solid fa-hourglass-half text-xs" aria-hidden="true"></i> Réservée{% if cell.reservation and (cell.reservation.amount|abs) != charge.amount %} · {{ ui.eur(cell.reservation.amount|abs) }}{% endif %}</span>
+                                        <div class="mt-1">{{ ui.confirm_button(
+                                            path('app_bank_anticipated_skip', {publicId: charge.publicId}),
+                                            token,
+                                            'N\'aura pas lieu',
+                                            '« ' ~ row.label ~ ' » n\'aura pas lieu ?',
+                                            'Période ' ~ a.range(cell.period) ~ ' : sa réservation est retirée du reste à vivre et des prévisions. Vous pourrez revenir en arrière tant que la période n\'est pas terminée.',
+                                            'N\'aura pas lieu',
+                                            'inline-flex min-h-[32px] max-md:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white',
+                                            'ban',
+                                            {period: cell.period.key},
+                                            'N\'aura pas lieu : ' ~ row.label ~ ', période ' ~ a.range(cell.period)
+                                        ) }}</div>
+                                    {% elseif cell.state == 'skipped' %}
+                                        <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600"><i class="fa-solid fa-ban text-xs" aria-hidden="true"></i> N'aura pas lieu</span>
+                                        <form method="post" action="{{ path('app_bank_anticipated_unskip', {publicId: charge.publicId}) }}" class="mt-1">
+                                            <input type="hidden" name="_token" value="{{ token }}">
+                                            <input type="hidden" name="period" value="{{ cell.period.key }}">
+                                            <button class="inline-flex min-h-[32px] max-md:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white" aria-label="Elle aura lieu : {{ row.label }}, période {{ a.range(cell.period) }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Elle aura lieu</button>
+                                        </form>
+                                    {% else %}
+                                        <span class="text-slate-400" aria-hidden="true" data-tippy-content="{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}">—</span><span class="sr-only">{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}</span>
+                                    {% endif %}
+                                </td>
+                            {% endfor %}
+                            <td class="whitespace-nowrap px-5 py-2 text-right">
+                                <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="inline-flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="{{ periods|length + 3 }}" class="px-5 py-10 text-center text-slate-500">Aucune charge anticipée. Ajoutez-en une avec le bouton « Charge anticipée ».</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <details class="rounded-lg border border-brand-200 bg-brand-50/60 px-5 py-3 text-sm text-brand-900">
+        <summary class="cursor-pointer font-semibold">Comment ça marche ?</summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li>Une période de paie va du salaire à la veille du salaire suivant, comme la tuile « Reste à vivre » de l'accueil. Chaque période attendue, une opération prévue datée de la veille du salaire réserve le montant de la charge. Elle ne passe jamais en réelle toute seule.</li>
+            <li>Quand vous saisissez la dépense, choisissez la charge dans « Charge anticipée » (une proposition apparaît si la catégorie est la même ou le libellé proche). Vous pouvez aussi la rattacher après coup depuis la fiche de l'opération, ou la cocher dans l'aperçu d'un import ou d'une synchronisation. La dépense remplace alors la réservation, quel que soit son montant. Une seule dépense par période.</li>
+            <li>Sans dépense à la fin de la période, la réservation est supprimée, sans trace. « N'aura pas lieu » la retire tout de suite, pour la période en cours ou une période à venir ; « Elle aura lieu » la remet.</li>
+            <li>Les charges anticipées comptent dans le reste à vivre, la trésorerie à venir, le calendrier, les graphiques « Évolution » (dans le mois où se termine leur période ; une annuelle en entier dans son mois) et la capacité d'emprunt (une annuelle pour un douzième par mois).</li>
+        </ul>
+    </details>
+</div>
+{% endblock %}

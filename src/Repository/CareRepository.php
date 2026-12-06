@@ -21,6 +21,7 @@ class CareRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('c')
             ->andWhere('c.user = :user')
             ->andWhere('c.publicId = :publicId')
+            ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
             ->setParameter('publicId', $publicId)
             ->getQuery()
@@ -33,6 +34,7 @@ class CareRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('c')
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
+            ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
             ->setParameter('nanny', $nanny)
             ->orderBy('c.date', 'ASC')
@@ -47,8 +49,12 @@ class CareRepository extends ServiceEntityRepository
         $qb = $this->createQueryBuilder('c')
             ->andWhere('c.user = :user')
             ->andWhere('c.month = :month')
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('(c.status = :realized OR (c.status = :cancelled AND c.remuneratedOverride = true))')
             ->setParameter('user', $user)
             ->setParameter('month', $month)
+            ->setParameter('realized', Care::STATUS_REALIZED)
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
             ->orderBy('c.date', 'ASC')
             ->addOrderBy('c.startTime', 'ASC');
 
@@ -71,9 +77,12 @@ class CareRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('c')
             ->andWhere('c.user = :user')
             ->andWhere('(c.date > :date OR (c.date = :date AND c.startTime >= :time))')
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.status = :planned')
             ->setParameter('user', $user)
             ->setParameter('date', $now->format('Y-m-d'))
             ->setParameter('time', $now->format('H:i:s'))
+            ->setParameter('planned', Care::STATUS_PLANNED)
             ->orderBy('c.date', 'ASC')
             ->addOrderBy('c.startTime', 'ASC')
             ->setMaxResults(1)
@@ -90,10 +99,15 @@ class CareRepository extends ServiceEntityRepository
             ->leftJoin('App\Entity\MonthlyPayment', 'mp', 'WITH', 'mp.user = c.user AND mp.nanny = c.nanny AND mp.month = c.month')
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
-            ->andWhere('(c.date >= :today OR mp.isPaid = false OR mp.id IS NULL)')
+            // Bloquent le detachement: une garde a venir non annulee, ou une garde facturable d'un mois pas encore paye.
+            // Une garde annulee non remuneree, ou restee "prevue" dans le passe, ne doit rien et ne bloque rien.
+            ->andWhere('((c.date >= :today AND c.status != :cancelled) OR ((c.status = :realized OR (c.status = :cancelled AND c.remuneratedOverride = true)) AND (mp.id IS NULL OR mp.isPaid = false)))')
+            ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
             ->setParameter('nanny', $nanny)
             ->setParameter('today', $today->format('Y-m-d'))
+            ->setParameter('realized', Care::STATUS_REALIZED)
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
             ->getQuery()
             ->getSingleScalarResult();
 
@@ -113,6 +127,7 @@ class CareRepository extends ServiceEntityRepository
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
             ->andWhere('c.date >= :fromDate')
+            ->andWhere('c.archivedAt IS NULL')
             ->andWhere('mp.isPaid = true')
             ->setParameter('user', $user)
             ->setParameter('nanny', $nanny)
@@ -136,6 +151,7 @@ class CareRepository extends ServiceEntityRepository
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
             ->andWhere('c.date >= :fromDate')
+            ->andWhere('c.archivedAt IS NULL')
             ->andWhere('(mp.id IS NULL OR mp.isPaid = false)')
             ->setParameter('user', $user)
             ->setParameter('nanny', $nanny)
@@ -146,23 +162,27 @@ class CareRepository extends ServiceEntityRepository
             $qb->andWhere('c.date < :toDate')->setParameter('toDate', $to->format('Y-m-d'));
         }
 
-        return array_map(static fn (array $row): string => $row['month'], $qb->getQuery()->getArrayResult());
+        return array_map(static fn(array $row): string => $row['month'], $qb->getQuery()->getArrayResult());
     }
 
-    public function overlaps(User $user, Nanny $nanny, \DateTimeImmutable $start, \DateTimeImmutable $end, ?Care $ignoredCare = null): bool
+    /**
+     * Detect a shared-nanny conflict without returning another family's data.
+     */
+    public function overlapsNannySchedule(Nanny $nanny, \DateTimeImmutable $start, \DateTimeImmutable $end, ?Care $ignoredCare = null): bool
     {
         if ($end <= $start) {
             $end = $end->modify('+1 day');
         }
 
         $cares = $this->createQueryBuilder('c')
-            ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
             ->andWhere('c.date BETWEEN :fromDate AND :toDate')
-            ->setParameter('user', $user)
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.status != :cancelled')
             ->setParameter('nanny', $nanny)
             ->setParameter('fromDate', $start->modify('-1 day')->format('Y-m-d'))
             ->setParameter('toDate', $end->format('Y-m-d'))
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
             ->getQuery()
             ->getResult();
 
@@ -170,12 +190,131 @@ class CareRepository extends ServiceEntityRepository
             if ($ignoredCare !== null && $care->getId() === $ignoredCare->getId()) {
                 continue;
             }
-
             if ($care->getStartDateTime() < $end && $care->getEndDateTime() > $start) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Gardes de la nounou (non annulees, toutes familles confondues) qui en chevauchent une autre.
+     * Une seule requete pour tout le planning, au lieu d'une par garde.
+     *
+     * @return array<int, true> identifiant de garde => true
+     */
+    public function conflictingCareIds(Nanny $nanny): array
+    {
+        $rows = $this->createQueryBuilder('c')
+            ->select('c.id, c.date, c.startTime, c.endTime')
+            ->andWhere('c.nanny = :nanny')
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.status != :cancelled')
+            ->setParameter('nanny', $nanny)
+            ->setParameter('cancelled', Care::STATUS_CANCELLED)
+            ->getQuery()
+            ->getArrayResult();
+        $intervals = [];
+        foreach ($rows as $row) {
+            $start = new \DateTimeImmutable($row['date']->format('Y-m-d') . ' ' . $row['startTime']->format('H:i:s'));
+            $end = new \DateTimeImmutable($row['date']->format('Y-m-d') . ' ' . $row['endTime']->format('H:i:s'));
+            if ($end <= $start) {
+                $end = $end->modify('+1 day');
+            }
+            $intervals[] = [(int) $row['id'], $start->getTimestamp(), $end->getTimestamp()];
+        }
+        usort($intervals, static fn (array $a, array $b): int => $a[1] <=> $b[1]);
+        $conflicts = [];
+        $count = count($intervals);
+        for ($i = 0; $i < $count; ++$i) {
+            for ($j = $i + 1; $j < $count && $intervals[$j][1] < $intervals[$i][2]; ++$j) {
+                $conflicts[$intervals[$i][0]] = true;
+                $conflicts[$intervals[$j][0]] = true;
+            }
+        }
+
+        return $conflicts;
+    }
+
+    /**
+     * Horaires les plus utilises sur les six derniers mois (debuts et fins confondus), dans l'ordre de la journee.
+     *
+     * @return list<string> horaires HH:MM
+     */
+    public function frequentTimes(User $user, ?Nanny $nanny = null, int $limit = 8): array
+    {
+        $parameters = ['user' => $user->getId(), 'since' => (new \DateTimeImmutable('-6 months'))->format('Y-m-d')];
+        $filter = '';
+        if ($nanny !== null) {
+            $filter = ' AND nanny_id = :nanny';
+            $parameters['nanny'] = $nanny->getId();
+        }
+        $where = 'FROM care WHERE user_id = :user AND archived_at IS NULL AND date >= :since' . $filter;
+        $rows = $this->getEntityManager()->getConnection()->fetchAllAssociative(
+            'SELECT substr(t, 1, 5) AS time, COUNT(*) AS uses FROM (SELECT start_time AS t ' . $where . ' UNION ALL SELECT end_time AS t ' . $where . ') GROUP BY substr(t, 1, 5) ORDER BY uses DESC, time ASC LIMIT ' . max(1, min(20, $limit)),
+            $parameters,
+        );
+        $times = array_map(static fn (array $row): string => (string) $row['time'], $rows);
+        sort($times);
+
+        return $times;
+    }
+
+    /** @return Care[] */
+    public function findEndedPlannedUnlocked(User $user, ?Nanny $nanny = null): array
+    {
+        $now = new \DateTimeImmutable();
+        $qb = $this->createQueryBuilder('c')
+            ->andWhere('c.user = :user')
+            ->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.status = :planned')
+            ->andWhere('c.statusLocked = false')
+            ->andWhere('(c.date < :date OR (c.date = :date AND c.endTime <= :time))')
+            ->setParameter('user', $user)
+            ->setParameter('planned', Care::STATUS_PLANNED)
+            ->setParameter('date', $now->format('Y-m-d'))
+            ->setParameter('time', $now->format('H:i:s'));
+
+        if ($nanny !== null) {
+            $qb->andWhere('c.nanny = :nanny')->setParameter('nanny', $nanny);
+        }
+
+        return $qb->getQuery()->getResult();
+    }
+
+    /** @return Care[] */
+    public function findArchivedForUser(User $user, int $limit = 200): array
+    {
+        return $this->createQueryBuilder('c')
+            ->andWhere('c.user = :user')
+            ->andWhere('c.archivedAt IS NOT NULL')
+            ->setParameter('user', $user)
+            ->orderBy('c.archivedAt', 'DESC')
+            ->setMaxResults($limit)
+            ->getQuery()->getResult();
+    }
+
+    /** @return Care[] */
+    public function findBetween(User $user, Nanny $nanny, \DateTimeInterface $from, \DateTimeInterface $to): array
+    {
+        return $this->createQueryBuilder('c')
+            ->andWhere('c.user = :user')->andWhere('c.nanny = :nanny')->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.date BETWEEN :from AND :to')->setParameter('user', $user)->setParameter('nanny', $nanny)
+            ->setParameter('from', $from->format('Y-m-d'))->setParameter('to', $to->format('Y-m-d'))
+            ->orderBy('c.date', 'ASC')->addOrderBy('c.startTime', 'ASC')->getQuery()->getResult();
+    }
+
+    /** @return Care[] */
+    public function findBillableForReport(User $user, \DateTimeInterface $from, \DateTimeInterface $to, ?Nanny $nanny = null): array
+    {
+        $qb = $this->createQueryBuilder('c')->andWhere('c.user = :user')->andWhere('c.archivedAt IS NULL')
+            ->andWhere('c.date BETWEEN :from AND :to')->andWhere('(c.status = :realized OR (c.status = :cancelled AND c.remuneratedOverride = true))')
+            ->setParameter('user', $user)->setParameter('from', $from->format('Y-m-d'))->setParameter('to', $to->format('Y-m-d'))
+            ->setParameter('realized', Care::STATUS_REALIZED)->setParameter('cancelled', Care::STATUS_CANCELLED)->orderBy('c.date', 'ASC')->addOrderBy('c.startTime', 'ASC');
+        if ($nanny !== null) {
+            $qb->andWhere('c.nanny = :nanny')->setParameter('nanny', $nanny);
+        }
+        return $qb->getQuery()->getResult();
     }
 }

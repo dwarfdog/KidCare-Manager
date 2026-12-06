@@ -2,79 +2,79 @@
 <html lang="fr">
     <head>
         <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>{% block title %}{% endblock %} - KidCare Manager</title>
-        <meta name="description" content="{% block meta_description %}Gestion des heures de garde, contrats et paiements{% endblock %}">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+        {% set page_title %}{{ block('title') }}{% endset %}
+        <title>{% if page_title|trim is not empty %}{{ page_title }} · {% endif %}{{ app_name }}</title>
+        <meta name="description" content="{% block meta_description %}Garde d'enfants, budget et courses du foyer, au même endroit.{% endblock %}">
         <link rel="icon" href="{{ asset('favicon.png') }}">
+        {# Applique le theme (clair, sombre ou celui de l'appareil) avant le premier affichage, pour eviter un eclair de page claire. #}
+        <script>(function () { try { var p = window.localStorage.getItem('app-theme') || window.localStorage.getItem('bank-theme') || 'system'; if (p === 'dark' || (p === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) { document.documentElement.setAttribute('data-theme', 'dark'); } } catch (e) {} })();</script>
         {% block stylesheets %}{{ encore_entry_link_tags('app') }}{% endblock %}
         {% block javascripts_head %}{{ encore_entry_script_tags('app') }}{% endblock %}
+        {# Application installable et liste hors ligne: balises fournies par ce gabarit a part, s'il existe. #}
+        {{ include('_pwa_head.html.twig', ignore_missing = true) }}
+        {# Pages de navigation prechargees au survol (Chrome, Edge): seulement les liens des menus, qui n'ont aucun effet de bord. #}
+        <script type="speculationrules">{"prefetch": [{"where": {"and": [{"selector_matches": "[data-prefetch] a[href^='/']"}, {"not": {"href_matches": "/logout"}}]}, "eagerness": "moderate"}]}</script>
     </head>
-    <body class="min-h-screen bg-slate-50 text-slate-900">
-        {% set current_route = app.request.attributes.get('_route')|default('') %}
-        <header class="border-b border-slate-200 bg-white">
-            <nav class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-                <a href="{{ path('app_home') }}" class="text-lg font-semibold text-slate-950">KidCare Manager</a>
+    {% set current_route = app.request.attributes.get('_route')|default('') %}
+    {# Mot de passe donne mais code de la seconde etape pas encore: la page reste celle d'un visiteur. #}
+    {% set signed_in = app.user and not is_granted('IS_AUTHENTICATED_2FA_IN_PROGRESS') %}
+    <body class="min-h-screen bg-canvas text-slate-900 {{ signed_in ? 'has-shell' : 'is-visitor' }}" {{ stimulus_controller('tippy') }}>
+        <a href="#contenu" class="sr-only z-[100] rounded-md bg-white px-4 py-2 text-sm font-semibold text-brand-800 shadow-pop focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Aller au contenu</a>
 
-                {% if app.user %}
-                    <div class="hidden items-center gap-1 md:flex">
-                        <a href="{{ path('app_home') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route == 'app_home' or current_route starts with 'app_monthly_payment_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Tableau de bord</a>
-                        <a href="{{ path('app_care_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_care_' and not (current_route starts with 'app_care_template_') ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Planning</a>
-                        <a href="{{ path('app_nanny_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_nanny_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Nounous</a>
-                        <a href="{{ path('app_care_template_index') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_care_template_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Templates</a>
-                        <a href="{{ path('app_account_profile') }}" class="rounded-md px-3 py-2 text-sm font-medium {{ current_route starts with 'app_account_' ? 'bg-slate-100 text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Compte</a>
+        {% if signed_in %}
+            {% set nav = app_navigation() %}
+            {% set notifBadge = notification_badge(app.user) %}
+            {% set notif_label = notifBadge.count > 0 ? notifBadge.count ~ ' notification' ~ (notifBadge.count > 1 ? 's' : '') ~ ' non lue' ~ (notifBadge.count > 1 ? 's' : '') ~ (notifBadge.severity == 'warning' ? ', dont au moins une importante' : '') : 'Aucune notification non lue' %}
+            {% set quick_actions = [
+                {label: 'Opération bancaire', hint: 'Dépense, revenu ou opération prévue', icon: 'pen-to-square', url: path('app_bank_transaction_new')},
+                {label: 'Virement entre comptes', hint: 'De l\'un de vos comptes vers un autre', icon: 'right-left', url: path('app_bank_transfer_new')},
+                {label: 'Garde', hint: 'Depuis le planning de la nounou', icon: 'calendar-plus', url: nav.spaces[1].url},
+                {label: 'Liste de courses', hint: 'Une nouvelle liste vide', icon: 'list-check', url: path('app_courses_shopping_list_new')},
+                {label: 'Ticket de caisse', hint: 'Photo, PDF ou fichier du magasin', icon: 'receipt', url: path('app_courses_receipt_upload')},
+            ] %}
+            {{ include('_shell/_sidebar.html.twig') }}
+            <div class="flex min-h-screen flex-col lg:pl-64">
+                {{ include('_shell/_topbar.html.twig') }}
+                {{ include('_shell/_mobile_nav.html.twig') }}
+        {% else %}
+            <header class="app-visitor-header border-b border-slate-200 bg-white print:hidden">
+                <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8" aria-label="Navigation principale">
+                    <a href="{{ path('app_home') }}" class="flex items-center gap-2.5">
+                        <span class="app-logo-mark flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-sm text-white" aria-hidden="true"><i class="fa-solid fa-house-chimney-user"></i></span>
+                        <span class="text-[15px] font-semibold tracking-tight text-slate-900">{{ app_name }}</span>
+                    </a>
+                    <div class="flex items-center gap-2">
+                        <button type="button" data-controller="theme" data-action="theme#cycle" class="btn-icon" aria-label="Changer de thème"><i class="fa-solid fa-circle-half-stroke" data-theme-target="icon" aria-hidden="true"></i></button>
+                        {% if current_route != 'app_login' %}<a href="{{ path('app_login') }}" class="btn btn-secondary">Se connecter</a>{% endif %}
+                        {% if registration_open and current_route != 'app_register' %}<a href="{{ path('app_register') }}" class="btn btn-primary hidden sm:inline-flex">Créer un compte</a>{% endif %}
                     </div>
-                {% endif %}
+                </nav>
+            </header>
+        {% endif %}
 
-                <div class="hidden items-center gap-4 md:flex">
-                    {% if app.user %}
-                        <span class="text-sm text-slate-500">{{ app.user.username }}</span>
-                        <a href="{{ path('app_logout') }}" class="text-sm font-medium text-slate-700 hover:text-slate-950">Deconnexion</a>
-                    {% else %}
-                        <a href="{{ path('app_login') }}" class="text-sm font-medium text-slate-700 hover:text-slate-950">Connexion</a>
-                        <a href="{{ path('app_register') }}" class="rounded-md bg-teal-600 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-700">Inscription</a>
-                    {% endif %}
-                </div>
+                <div id="flash-messages" data-flashes='{{ app.flashes|json_encode }}' {{ stimulus_controller('notyf') }}></div>
 
-                <div x-data="{ open: false }" class="md:hidden">
-                    <button type="button" @click="open = !open" class="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-700 hover:bg-slate-100">
-                        <i class="fa-solid fa-bars"></i>
-                    </button>
-                    <div x-show="open" x-cloak @click.away="open = false" class="absolute right-4 top-14 z-50 w-56 rounded-md border border-slate-200 bg-white py-2 shadow-lg">
-                        {% if app.user %}
-                            <a href="{{ path('app_home') }}" class="block px-4 py-2 text-sm {{ current_route == 'app_home' or current_route starts with 'app_monthly_payment_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Tableau de bord</a>
-                            <a href="{{ path('app_care_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_care_' and not (current_route starts with 'app_care_template_') ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Planning</a>
-                            <a href="{{ path('app_nanny_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_nanny_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Nounous</a>
-                            <a href="{{ path('app_care_template_index') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_care_template_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Templates</a>
-                            <a href="{{ path('app_account_profile') }}" class="block px-4 py-2 text-sm {{ current_route starts with 'app_account_' ? 'bg-slate-100 font-medium text-slate-950' : 'text-slate-700 hover:bg-slate-100' }}">Compte</a>
-                            <a href="{{ path('app_logout') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Deconnexion</a>
-                        {% else %}
-                            <a href="{{ path('app_login') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Connexion</a>
-                            <a href="{{ path('app_register') }}" class="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-100">Inscription</a>
-                        {% endif %}
-                    </div>
-                </div>
-            </nav>
-        </header>
+                <main id="contenu" tabindex="-1" class="mx-auto w-full flex-1 px-4 focus:outline-none sm:px-6 lg:px-8 {{ signed_in ? 'app-main max-w-[1600px] pb-24 pt-4 lg:pb-10 lg:pt-6' : 'max-w-6xl py-8' }}">
+                    {% block body %}{% endblock %}
+                </main>
 
-        <div id="flash-messages" data-flashes='{{ app.flashes|json_encode }}' {{ stimulus_controller('notyf') }}></div>
-
-        <main class="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:px-8">
-            {% block sidebar %}{% endblock %}
-            <section class="{% if show_sidebar is defined and show_sidebar %}min-w-0 flex-1{% else %}w-full{% endif %}">
-                {% block body %}{% endblock %}
-            </section>
-        </main>
-
-        <footer class="mt-8 border-t border-slate-200 bg-white">
-            <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 text-sm text-slate-500 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
-                <p>&copy; {{ "now"|date("Y") }} KidCare Manager.</p>
-                <div class="flex flex-wrap gap-4">
-                    <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-900">Confidentialite</a>
-                    <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-900">Conditions</a>
-                </div>
+        {% if signed_in %}
             </div>
-        </footer>
+            {{ include('_shell/_command_palette.html.twig') }}
+        {% else %}
+            <footer class="border-t border-slate-200 bg-white print:hidden">
+                <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-sm text-slate-500 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+                    <p>&copy; {{ "now"|date("Y") }} {{ app_name }}</p>
+                    <div class="flex flex-wrap gap-4">
+                        <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-900">Confidentialité</a>
+                        <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-900">Conditions</a>
+                    </div>
+                </div>
+            </footer>
+        {% endif %}
 
         {% block javascripts %}{% endblock %}
+        {{ include('_pwa_body.html.twig', ignore_missing = true) }}
     </body>
 </html>

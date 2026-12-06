@@ -58,7 +58,7 @@ final class EmailVerificationService
         $email = (new TemplatedEmail())
             ->from($this->mailerFrom)
             ->to($user->getEmail())
-            ->subject('Validation de votre compte KidCare Manager')
+            ->subject('Validez votre adresse e-mail pour Maisonnée')
             ->htmlTemplate('registration/verify_email.html.twig')
             ->context(['verificationUrl' => $url, 'user' => $user]);
 

@@ -1,0 +1,55 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}Catégories{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set families = {need: 'Besoins', want: 'Envies', saving: 'Épargne'} %}
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+    <div class="space-y-5 lg:col-span-2">
+        {% embed 'components/_page_header.html.twig' with {title: 'Catégories'} %}
+        {% block subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">Groupées par type, par ordre alphabétique. C'est dans cet ordre qu'elles sont proposées partout.</p>{% endblock %}
+    {% endembed %}
+        {% for group, categories in categoryGroups %}
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <h2 class="border-b border-slate-200 px-5 py-3 text-sm font-semibold uppercase tracking-wide text-slate-600">{{ group }} <span class="ml-1 font-normal normal-case text-slate-500">{{ categories|length }}</span></h2>
+                <div class="divide-y divide-slate-100">
+                    {% for category in categories %}
+                        <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                            <div class="flex min-w-0 items-center gap-3">
+                                {{ include('bank/_category_icon.html.twig', {icon: category.icon, color: category.color}) }}
+                                <span class="font-medium">{{ category.name }}</span>
+                                {% if category.budgetFamily %}<span class="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{{ families[category.budgetFamily] }}</span>{% endif %}
+                            </div>
+                            <div class="flex items-center gap-1">
+                                {% if category.publicId in analyticsCategoryIds %}
+                                    {{ icons.link('chart-line', 'Analyser ' ~ category.name, path('app_bank_analytics', {view: 'categories', 'categories[]': category.publicId, direction: category.type == 'income' ? 'income' : 'expense'}), 'primary') }}
+                                {% endif %}
+                                {{ icons.link('pen', 'Modifier ' ~ category.name, path('app_bank_category_edit', {publicId: category.publicId})) }}
+                                <form method="post" action="{{ path('app_bank_category_archive', {publicId: category.publicId}) }}"
+                                      data-controller="confirm" data-action="submit->confirm#submit"
+                                      data-confirm-title-value="Archiver la catégorie « {{ category.name }} » ?"
+                                      {% set bound = courseFamilies[category.id]|default([]) %}data-confirm-text-value="Elle ne sera plus proposée. Les opérations qui la portent la conservent. L'archivage est sans retour.{% if bound %} Attention : {{ bound|length > 1 ? 'les familles' : 'la famille' }} des Courses {{ bound|map(name => '« ' ~ name ~ ' »')|join(', ') }} y {{ bound|length > 1 ? 'sont rattachées' : 'est rattachée' }} : un ticket qui en contient ne pourra plus être confirmé tant que ce rattachement n'est pas changé (Courses, « Familles et sous-catégories »).{% endif %}"
+                                      data-confirm-confirm-text-value="Archiver">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('bank_category_archive_' ~ category.publicId) }}">
+                                    {{ icons.button('box-archive', 'Archiver ' ~ category.name, 'danger') }}
+                                </form>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+        {% else %}
+            <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">Aucune catégorie.</p>
+        {% endfor %}
+    </div>
+    <div class="self-start rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="mb-4 text-base font-semibold">Nouvelle catégorie</h2>
+        {{ form_start(form, {attr: {class: 'space-y-4'}}) }}
+            {{ form_widget(form) }}
+            <button class="btn btn-primary">Ajouter</button>
+        {{ form_end(form) }}
+    </div>
+</div>
+{% endblock %}

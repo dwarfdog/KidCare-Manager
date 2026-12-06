@@ -17,81 +17,30 @@ final class MonthlyPaymentCalculator
         private readonly MonthlyPaymentRepository $paymentRepository,
         private readonly NannyRateRepository $rateRepository,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CareStatusSynchronizer $statusSynchronizer,
+        private readonly KidCarePaymentLedger $ledger,
     ) {
     }
 
+    /** Sert aux applications de template, qui ne creent jamais de garde dans un mois solde. */
     public function assertMonthEditable(User $user, ?Nanny $nanny, string $month): void
     {
         $payment = $this->paymentRepository->findOneFor($user, $nanny, $month);
         if ($payment?->isPaid()) {
-            throw new \DomainException('Ce mois est deja marque comme paye. Les modifications sont bloquees.');
+            throw new \DomainException('Ce mois est déjà soldé.');
         }
     }
 
+    /**
+     * Recalcule le mois d'une nounou. Un mois solde se recalcule aussi: l'ecart
+     * avec ce qui a ete verse est reporte sur le mois suivant (voir KidCarePaymentLedger).
+     * $force est sans effet.
+     */
     public function recalculate(User $user, ?Nanny $nanny, string $month, bool $force = false, ?string $nannySnapshotKey = null): ?MonthlyPayment
     {
-        $payment = $this->paymentRepository->findOneFor($user, $nanny, $month, $nannySnapshotKey);
-        if ($payment?->isPaid() && !$force) {
-            return $payment;
-        }
+        $this->statusSynchronizer->synchronize($user, $nanny);
 
-        $snapshotKey = $payment?->getNannySnapshotKey() ?? $nannySnapshotKey ?? $nanny?->getPublicId();
-        $cares = $this->careRepository->findForPayment($user, $nanny, $month, $snapshotKey);
-        if ($cares === []) {
-            if ($payment !== null && !$payment->isPaid()) {
-                $this->entityManager->remove($payment);
-            }
-
-            return null;
-        }
-
-        if ($payment === null) {
-            $payment = new MonthlyPayment();
-            $payment->setUser($user);
-            $payment->setNanny($nanny);
-            $payment->setNannyDisplayName($nanny?->getFullName() ?? $cares[0]->getNannyDisplayName());
-            $payment->setNannySnapshotKey($nanny?->getPublicId() ?? $cares[0]->getNannySnapshotKey());
-            $payment->setMonth($month);
-            $this->entityManager->persist($payment);
-        }
-
-        $hours = 0.0;
-        $meals = 0;
-        $amountHours = 0.0;
-        $amountMeals = 0.0;
-
-        foreach ($cares as $care) {
-            $hours += $care->getHoursCount();
-            $meals += $care->getMealsCount();
-
-            $rate = $nanny !== null
-                ? $this->rateRepository->findApplicableRate($user, $nanny, $care->getDate())
-                : ($care->getNannySnapshotKey() !== null
-                    ? $this->rateRepository->findApplicableRateForSnapshot($user, $care->getNannySnapshotKey(), $care->getDate())
-                    : null);
-
-            if ($rate === null) {
-                throw new \DomainException(sprintf(
-                    'Aucun tarif applicable pour %s a la date du %s.',
-                    $nanny?->getFullName() ?? $care->getNannyDisplayName(),
-                    $care->getDate()->format('d/m/Y')
-                ));
-            }
-
-            $amountHours += $care->getHoursCount() * $rate->getHourlyRate();
-            $amountMeals += $care->getMealsCount() * $rate->getMealRate();
-        }
-
-        $payment
-            ->setTotalsHours($hours)
-            ->setTotalMeals($meals)
-            ->setAmountHours($amountHours)
-            ->setAmountMeals($amountMeals)
-            ->setTotalAmount($amountHours + $amountMeals)
-            ->setNannyDisplayName($nanny?->getFullName() ?? $payment->getNannyDisplayName())
-            ->setNannySnapshotKey($nanny?->getPublicId() ?? $payment->getNannySnapshotKey());
-
-        return $payment;
+        return $this->ledger->refreshMonth($user, $nanny, $month, $nannySnapshotKey);
     }
 
     /** @param array<string, Nanny|null> $months */

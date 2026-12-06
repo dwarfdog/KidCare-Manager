@@ -1,0 +1,104 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Magasins du secteur{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set input_class = 'field mt-1' %}
+{% set kind_labels = {food: 'Alimentation', chemist: 'Droguerie', variety: 'Bazar', clothes: 'Vêtements', home: 'Maison'} %}
+{{ include('components/_page_header.html.twig', {title: 'Magasins du secteur', back: {url: path('app_courses_stores'), label: 'Mes magasins'}, subtitle: 'Recherche dans OpenStreetMap, la carte libre. Ce qui est envoyé : le nom de la commune saisie, puis ses coordonnées et le rayon. Ajoutez les magasins où vous allez : ils deviennent des magasins d\'habitude, et leurs prix publics peuvent ensuite être cherchés. Le service est gratuit et parfois lent : une recherche peut prendre une demi-minute.'}) }}
+<div class="space-y-5" data-controller="busy">
+    <p class="hidden rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-busy-target="message" role="status"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Recherche en cours dans OpenStreetMap… Elle peut prendre une demi-minute : ne fermez pas la page.</p>
+    <form method="get" data-action="submit->busy#show" class="grid grid-cols-1 gap-3 card p-5 text-sm sm:grid-cols-6">
+        <input type="hidden" name="_token" value="{{ csrf_token('courses_nearby') }}">
+        {% if preselect %}<input type="hidden" name="magasin" value="{{ preselect }}">{% endif %}
+        <div class="sm:col-span-3">
+            <label class="field-label" for="nearby-place">Commune (France, Allemagne, pays voisins)</label>
+            <input id="nearby-place" name="place" value="{{ query }}" required minlength="2" placeholder="Par exemple : Strasbourg, ou Kehl" class="{{ input_class }}">
+        </div>
+        <div>
+            <label class="field-label" for="nearby-radius">Rayon (km)</label>
+            <input id="nearby-radius" type="number" min="1" max="50" name="radius" value="{{ radius }}" class="{{ input_class }}">
+        </div>
+        <div class="flex items-end sm:col-span-2">
+            <button class="btn btn-primary w-full"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Chercher</button>
+        </div>
+        <fieldset class="sm:col-span-6">
+            <legend class="text-xs text-slate-500">Types de magasins</legend>
+            <div class="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+                {% for key, kind in kindChoices %}
+                    <label class="flex items-center gap-2"><input type="checkbox" name="kinds[]" value="{{ key }}" {{ key in kinds ? 'checked' }}> {{ kind.label }}</label>
+                {% endfor %}
+            </div>
+        </fieldset>
+    </form>
+
+    {% if savedPlaces|length %}
+        <div class="card p-4 text-sm">
+            <p class="text-xs text-slate-500">Communes déjà cherchées (un clic relance la recherche) :</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+                {% for place in savedPlaces %}
+                    <span class="inline-flex items-center overflow-hidden rounded-full border border-slate-300 text-xs font-medium">
+                        <a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds, magasin: preselect ?: null, _token: csrf_token('courses_nearby')}) }}" data-action="click->busy#show" class="px-3 py-1 hover:bg-slate-50">{{ place.label }}</a>
+                        <form method="post" action="{{ path('app_courses_stores_nearby_forget') }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('courses_nearby') }}">
+                            <input type="hidden" name="lat" value="{{ place.lat }}"><input type="hidden" name="lon" value="{{ place.lon }}">
+                            <button class="border-l border-slate-300 px-2 py-1 text-slate-500 hover:bg-rose-50 hover:text-rose-700" aria-label="Oublier {{ place.label }}"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                        </form>
+                    </span>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+
+    {% if places|length > 1 %}
+        <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            <p class="font-medium">Plusieurs lieux portent ce nom. Lequel ?</p>
+            <ul class="mt-2 space-y-1">
+                {% for place in places %}
+                    <li><a href="{{ path('app_courses_stores_nearby', {lat: place.lat, lon: place.lon, label: place.label, radius: radius, kinds: kinds, magasin: preselect ?: null, _token: csrf_token('courses_nearby')}) }}" data-action="click->busy#show" class="underline">{{ place.label }}</a></li>
+                {% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    {% if shops is not null %}
+        <div class="card">
+            <div class="border-b border-slate-200 px-5 py-4">
+                <h2 class="text-base font-semibold">{{ shops|length }} magasin{{ shops|length > 1 ? 's' : '' }} à {{ radius }} km au plus de {{ current.label|split(',')|first }}</h2>
+                <p class="text-xs text-slate-500">Du plus proche au plus éloigné (distance à vol d'oiseau depuis le centre de la commune).</p>
+            </div>
+            <div class="divide-y divide-slate-100 text-sm">
+                {% set back = app.request.requestUri %}
+                {% for shop in shops %}
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                        <div>
+                            <span class="font-medium">{{ shop.name }}</span>
+                            <span class="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">{{ kind_labels[shop.kind] ?? shop.kind }}</span>
+                            <span class="ml-2 text-xs text-slate-500">{{ shop.distanceKm|number_format(1, ',', ' ') }} km{{ shop.address ? ' · ' ~ shop.address : '' }}</span>
+                        </div>
+                        {% if shop.store %}
+                            <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800"><i class="fa-solid fa-check" aria-hidden="true"></i> Dans vos magasins : {{ storeManager.name(shop.store) }}</span>
+                        {% else %}
+                            <form method="post" action="{{ path('app_courses_stores_nearby_add') }}" data-action="submit->busy#show" class="flex flex-wrap items-center gap-2">
+                                <input type="hidden" name="_token" value="{{ csrf_token('courses_nearby') }}">
+                                <input type="hidden" name="back" value="{{ back }}">
+                                {% for field in ['osmRef', 'name', 'brand', 'lat', 'lon', 'address', 'country'] %}<input type="hidden" name="{{ field }}" value="{{ shop[field] }}">{% endfor %}
+                                {% if unlinked|length %}
+                                    <select name="store" aria-label="Relier à un de vos magasins" class="field px-2 py-1 text-xs">
+                                        <option value="">Nouveau magasin</option>
+                                        {% for id, name in unlinked %}<option value="{{ id }}" {{ id == preselect ? 'selected' }}>C'est mon magasin « {{ name }} »</option>{% endfor %}
+                                    </select>
+                                {% endif %}
+                                <button class="btn btn-secondary btn-sm"><i class="fa-solid fa-plus" aria-hidden="true"></i> Ajouter</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <p class="px-5 py-8 text-center text-slate-500">Aucun magasin de ce type n'est connu d'OpenStreetMap dans ce rayon.</p>
+                {% endfor %}
+            </div>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

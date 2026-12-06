@@ -1,0 +1,24 @@
+/* Styles propres a l'espace Courses, clair puis sombre (html[data-theme="dark"]). */
+
+/* Initiales d'une enseigne sans logo: le cadre reste clair en sombre, le texte doit rester lisible dessus. */
+html[data-theme="dark"] .course-logo,
+html[data-theme="dark"] .course-logo-initials { color: #334155; }
+html[data-theme="dark"] .course-logo > span { color: #334155; }
+
+/* Relecture d'un ticket: une ligne tient sur deux rangees quand la zone des lignes est assez large (requete de conteneur),
+   sur deux colonnes sinon. --rl-n: largeur en colonnes etroites (2 colonnes), --rl-w: en colonnes larges (12). */
+.review-lines { container-type: inline-size; }
+.review-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem 0.75rem; }
+.review-line > .rl { grid-column: span var(--rl-n, 2); min-width: 0; }
+@container (min-width: 44rem) {
+    .review-line { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .review-line > .rl { grid-column: span var(--rl-w, 2); }
+}
+
+/* Ancres des reglages: barre collante qui garde le fond de la page. */
+.course-anchors { background: rgba(244, 245, 249, .95); backdrop-filter: blur(6px); }
+html[data-theme="dark"] .course-anchors { background: rgba(11, 18, 32, .95); }
+/* « Articles à compléter »: la case de saisie prend un fond sous md, aucun au-dessus. */
+.course-fill-cell { background: #f8fafc; }
+@media (min-width: 768px) { .course-fill-cell { background: transparent !important; } }
+html[data-theme="dark"] .course-fill-cell { background: rgba(255, 255, 255, .04); }

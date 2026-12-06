@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: title, subtitle: hint|default(null), back: {url: cancel|default(path('app_bank_index')), label: 'Retour'}} %}{% endembed %}
+<div class="max-w-2xl rounded-lg border border-slate-200 bg-white p-6">
+    {{ form_start(form) }}
+        {{ form_widget(form) }}
+        <div class="mt-2 flex flex-wrap gap-3">
+            <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Enregistrer</button>
+            <a href="{{ cancel|default(path('app_bank_index')) }}" class="btn btn-secondary">Annuler</a>
+        </div>
+    {{ form_end(form) }}
+</div>
+{% endblock %}

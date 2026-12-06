@@ -1,0 +1,12 @@
+/* Styles propres a l'espace commun (accueil, compte, notifications, archives, administration, visiteur, coquille),
+   clair puis sombre (html[data-theme="dark"]). */
+
+@media screen {
+    html[data-theme="dark"] .hover\:border-amber-400:hover { border-color: rgba(245, 158, 11, .6); }
+    html[data-theme="dark"] .hover\:border-rose-300:hover { border-color: rgba(244, 63, 94, .55); }
+    html[data-theme="dark"] .hover\:text-slate-800:hover,
+    html[data-theme="dark"] .hover\:text-slate-700:hover,
+    html[data-theme="dark"] .focus-visible\:text-slate-700:focus-visible { color: #f1f5f9; }
+    html[data-theme="dark"] .text-brand-400 { color: #928cf8; }
+    html[data-theme="dark"] .dashboard-controls { background-color: rgba(115, 108, 240, .12); border-color: rgba(115, 108, 240, .45); }
+}

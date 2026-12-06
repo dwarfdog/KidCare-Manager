@@ -1,37 +1,65 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Conditions{% endblock %}
+{% block title %}Conditions d'utilisation{% endblock %}
 
+{# Texte decrivant ce que fait le code. #}
 {% block body %}
-<div class="mx-auto max-w-4xl rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-    <h1 class="text-2xl font-semibold text-slate-950">Conditions d'utilisation</h1>
-    <p class="mt-2 text-sm text-slate-500">Dernière mise à jour : {{ 'now'|date('d/m/Y') }}</p>
-
-    <div class="mt-6 space-y-6 text-sm leading-7 text-slate-700">
-        <section>
-            <h2 class="font-semibold text-slate-950">Objet</h2>
-            <p>KidCare Manager fournit des outils de suivi de gardes, de tarifs privés, de templates hebdomadaires et de paiements mensuels.</p>
+{% embed 'home/_legal_layout.html.twig' with {title: 'Conditions d\'utilisation', updated: '4 décembre 2026', sections: {
+    'objet': 'Objet',
+    'compte': 'Votre compte',
+    'calculs': 'Montants et calculs',
+    'banque': 'Synchronisation bancaire',
+    'claude': 'Lecture par Claude',
+    'nounou': 'Nounou partagée',
+    'paiements': 'Mois payés',
+    'disponibilite': 'Disponibilité',
+    'evolution': 'Évolution',
+}} %}
+    {% block content %}
+        <section id="objet" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Objet</h2>
+            <p>{{ app_name }} réunit trois espaces pour tenir la vie pratique d'un foyer : la <span class="font-medium text-slate-900">Nounou</span> (gardes, tarifs, paiements mensuels), la <span class="font-medium text-slate-900">Banque</span> (comptes, opérations, budgets, prévisions) et les <span class="font-medium text-slate-900">Courses</span> (listes, tickets de caisse, prix). En créant un compte, vous acceptez les présentes conditions et la <a href="{{ path('app_privacy_policy') }}" class="font-medium text-brand-700 underline hover:text-brand-800">politique de confidentialité</a>.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Responsabilité utilisateur</h2>
-            <p>L'utilisateur reste responsable de l'exactitude des horaires, tarifs, repas et statuts de paiement saisis dans l'application.</p>
+        <section id="compte" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Votre compte</h2>
+            <p>Vous vous connectez avec votre identifiant et votre mot de passe, que vous gardez pour vous. La seconde étape de connexion (code à six chiffres d'une application d'authentification) est facultative et recommandée. Si la validation de l'adresse e-mail est activée sur l'installation, elle devient obligatoire après le délai indiqué.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Données partagées</h2>
-            <p>Une nounou existante peut être recherchée ou rattachée par code. Les données communes ne doivent pas être modifiées de manière trompeuse ; seul le créateur initial peut modifier l'identité commune.</p>
+        <section id="calculs" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Montants et calculs</h2>
+            <p>Les montants affichés (rémunération de la nounou, soldes, prévisions, budgets, prix comparés) sont calculés à partir de ce que vous saisissez ou importez. Vous restez responsable de l'exactitude des horaires, tarifs, repas, opérations et statuts de paiement. Ces calculs sont une aide : ils ne remplacent ni une déclaration officielle, ni un conseil comptable, juridique ou financier.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Paiements</h2>
-            <p>Un mois marqué payé est verrouillé. Toute remise en impayé relance les calculs avec les tarifs historiques applicables aux dates des gardes.</p>
+        <section id="banque" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Synchronisation bancaire</h2>
+            <p>La synchronisation passe par Enable Banking, avec les clés de votre propre application chez ce prestataire. Cette fonction suit la documentation du prestataire et n'a pas pu être essayée avec de vraies banques : chaque relevé passe par un aperçu, que vous vérifiez avant de l'intégrer.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Évolution</h2>
-            <p>Les règles applicatives peuvent évoluer, notamment pour activer la validation email ou adapter les contrôles de rattachement.</p>
+        <section id="claude" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Lecture par Claude</h2>
+            <p>La lecture des tickets, la recherche de produits, le rangement du catalogue et les prix du jour peuvent faire appel à Claude, le modèle d'Anthropic. Ces appels ont un coût : ils ne partent que si votre compte dispose d'un budget mensuel actif, et s'arrêtent quand il est atteint. Une lecture automatique peut se tromper : relisez chaque ticket avant de le confirmer. Les rapprochements d'articles proposés par Claude attendent votre accord ; le rangement du catalogue, lui, s'applique directement (sans jamais remplacer un choix que vous avez fait) et reste noté dans un journal.</p>
         </section>
-    </div>
-</div>
+
+        <section id="nounou" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Nounou partagée</h2>
+            <p>Une nounou déjà présente peut être retrouvée ou rattachée par son code. Son identité commune ne doit pas être modifiée de manière trompeuse : seul le compte qui l'a créée peut la modifier.</p>
+        </section>
+
+        <section id="paiements" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Mois payés</h2>
+            <p>Un mois marqué payé est verrouillé. Le remettre en impayé relance les calculs avec les tarifs qui s'appliquaient aux dates des gardes.</p>
+        </section>
+
+        <section id="disponibilite" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Disponibilité</h2>
+            <p>{{ app_name }} est fournie telle quelle, sur le serveur de la personne qui l'administre, sans garantie de disponibilité permanente. Les sauvegardes relèvent de cette personne ; gardez vos propres exports pour les données importantes.</p>
+        </section>
+
+        <section id="evolution" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Évolution</h2>
+            <p>Ces conditions peuvent évoluer avec l'application. La date de dernière mise à jour figure en haut de la page.</p>
+        </section>
+    {% endblock %}
+{% endembed %}
 {% endblock %}

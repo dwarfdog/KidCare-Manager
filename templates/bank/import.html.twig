@@ -1,0 +1,58 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Import{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Importer un fichier de la banque', subtitle: 'Téléchargez l\'export des opérations sur le site de votre banque (format CSV), puis déposez-le ici. Le séparateur, les dates et les colonnes sont reconnus automatiquement ; vous vérifiez l\'aperçu avant que quoi que ce soit ne soit enregistré.'} %}{% endembed %}
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <form method="post" enctype="multipart/form-data" class="space-y-4">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_import') }}">
+            <label class="block text-sm font-medium text-slate-700">Compte concerné
+                <select name="account" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                    {% for name, account in accounts %}<option value="{{ account.publicId }}" {{ app.request.query.get('account') == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="block text-sm font-medium text-slate-700">Fichier (CSV, 5 Mo maximum)
+                <input type="file" name="file" accept=".csv,.txt,text/csv,text/plain" required class="file-field mt-1">
+            </label>
+            <button class="btn btn-primary"><i class="fa-solid fa-eye" aria-hidden="true"></i> Lire le fichier et voir l'aperçu</button>
+        </form>
+        <ul class="mt-5 space-y-1.5 border-t border-slate-100 pt-4 text-sm text-slate-600">
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Une ligne déjà importée n'est jamais reprise : vous pouvez importer des fichiers qui se chevauchent.</li>
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Une ligne qui correspond à une opération déjà saisie (ou à une récurrence, une échéance de prêt) la <strong>rapproche</strong> au lieu de créer un doublon.</li>
+            <li><i class="fa-solid fa-check text-emerald-600"></i> Ce qui vient de la banque est marqué vérifié.</li>
+        </ul>
+    </section>
+
+    <aside class="rounded-lg border border-slate-200 bg-white">
+        <h2 class="border-b border-slate-200 px-5 py-4 text-base font-semibold">Derniers imports</h2>
+        <div class="divide-y divide-slate-100">
+            {% for batch in batches %}
+                <div class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                    <div class="min-w-0">
+                        <p class="truncate font-medium text-slate-900">{{ batch.originalFilename }}</p>
+                        <p class="text-xs text-slate-500">{{ batch.createdAt|date('d/m/Y H:i') }} · {{ batch.account ? accountManager.displayName(batch.account) : '' }} · {{ batch.importedCount }} créée(s), {{ batch.skippedCount }} écartée(s){% if batch.undone %} · annulé{% endif %}</p>
+                    </div>
+                    {% if not batch.undone and batch.importedCount > 0 %}
+                        {{ ui.confirm_button(
+                            path('app_bank_import_undo', {publicId: batch.publicId}),
+                            csrf_token('bank_import_undo_' ~ batch.publicId),
+                            'Annuler',
+                            'Annuler cet import ?',
+                            'Les opérations qu\'il a créées et que vous n\'avez pas modifiées seront archivées. Les opérations rapprochées restent en place.',
+                            'Annuler l\'import',
+                            'btn btn-secondary btn-sm'
+                        ) }}
+                    {% endif %}
+                </div>
+            {% else %}
+                <p class="px-5 py-6 text-sm text-slate-500">Aucun import pour l'instant. Une fois la synchronisation bancaire réglée (Banque > Réglages > Synchronisation bancaire), ses relevés apparaîtront aussi ici.</p>
+            {% endfor %}
+        </div>
+    </aside>
+</div>
+{% endblock %}

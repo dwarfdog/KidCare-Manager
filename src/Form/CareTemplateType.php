@@ -17,9 +17,9 @@ class CareTemplateType extends AbstractType
     {
         $builder
             ->add('name', TextType::class, [
-                'label' => 'Nom du template',
-                'attr' => ['placeholder' => 'Ex: semaine type ecole'],
-                'constraints' => [new NotBlank(['message' => 'Veuillez nommer le template'])],
+                'label' => 'Nom de la semaine type',
+                'attr' => ['placeholder' => 'Par exemple : semaine type école'],
+                'constraints' => [new NotBlank(['message' => 'Veuillez nommer la semaine type'])],
             ])
             ->add('nanny', EntityType::class, [
                 'class' => Nanny::class,

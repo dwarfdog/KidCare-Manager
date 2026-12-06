@@ -1,0 +1,17 @@
+{# Bouton « N'aura pas lieu » d'une reservation de charge anticipee (listes d'operations). Variables: transaction, back. #}
+{% import 'bank/_ui.html.twig' as ui %}
+{% if transaction.anticipatedReservation %}
+    {% set skip_period = anticipated_period(transaction.anticipatedPeriod) %}
+    {{ ui.confirm_button(
+        path('app_bank_anticipated_skip', {publicId: transaction.anticipatedCharge.publicId}),
+        csrf_token('bank_anticipated_period_' ~ transaction.anticipatedCharge.publicId ~ '_' ~ transaction.anticipatedPeriod),
+        'N\'aura pas lieu',
+        '« ' ~ anticipated_label(transaction.anticipatedCharge) ~ ' » n\'aura pas lieu ?',
+        'Période' ~ (skip_period ? ' du ' ~ skip_period.start|date('d/m/Y') ~ ' au ' ~ skip_period.end|date('d/m/Y') : '') ~ ' : sa réservation est retirée du reste à vivre et des prévisions. Vous pourrez revenir en arrière depuis la page Charges anticipées tant que la période n\'est pas terminée.',
+        'N\'aura pas lieu',
+        'inline-flex min-h-[32px] max-md:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-slate-50',
+        'ban',
+        {period: transaction.anticipatedPeriod, _back: back|default(app.request.requestUri)},
+        'N\'aura pas lieu : ' ~ anticipated_label(transaction.anticipatedCharge) ~ (skip_period ? ', période du ' ~ skip_period.start|date('d/m/Y') ~ ' au ' ~ skip_period.end|date('d/m/Y') : '')
+    ) }}
+{% endif %}

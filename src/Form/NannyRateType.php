@@ -14,27 +14,25 @@ use Symfony\Component\Validator\Constraints\PositiveOrZero;
 
 class NannyRateType extends AbstractType
 {
-    public function __construct(private readonly ApplicationSettings $settings)
-    {
-    }
+    public function __construct(private readonly ApplicationSettings $settings) {}
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
         $builder
             ->add('hourlyRate', MoneyType::class, [
-                'label' => 'Taux horaire',
+                'label' => 'Prix de l\'heure',
                 'currency' => $this->settings->currency(),
                 'constraints' => [
-                    new NotBlank(['message' => 'Veuillez entrer un taux horaire']),
-                    new PositiveOrZero(['message' => 'Le taux horaire doit etre positif ou nul']),
+                    new NotBlank(['message' => 'Veuillez entrer le prix de l\'heure']),
+                    new PositiveOrZero(['message' => 'Le prix de l\'heure doit être positif ou nul']),
                 ],
             ])
             ->add('mealRate', MoneyType::class, [
-                'label' => 'Prix repas',
+                'label' => 'Prix du repas',
                 'currency' => $this->settings->currency(),
                 'constraints' => [
-                    new NotBlank(['message' => 'Veuillez entrer un prix de repas']),
-                    new PositiveOrZero(['message' => 'Le prix repas doit etre positif ou nul']),
+                    new NotBlank(['message' => 'Veuillez entrer le prix du repas']),
+                    new PositiveOrZero(['message' => 'Le prix du repas doit être positif ou nul']),
                 ],
             ])
             ->add('effectiveFrom', DateType::class, [

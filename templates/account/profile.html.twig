@@ -1,31 +1,35 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Compte{% endblock %}
+{% block title %}Compte et sécurité{% endblock %}
 
 {% block body %}
-<div class="space-y-6">
-    <div>
-        <h1 class="text-2xl font-semibold">Compte</h1>
-        <p class="text-sm text-slate-500">{{ app.user.userIdentifier }}</p>
-    </div>
+{{ include('components/_page_header.html.twig', {title: 'Compte et sécurité', subtitle: 'Connecté en tant que ' ~ app.user.userIdentifier ~ '.'}) }}
 
-    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section class="rounded-lg border border-slate-200 bg-white p-5">
+<div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[13rem_minmax(0,52rem)]">
+    <nav class="hidden lg:sticky lg:top-20 lg:block" aria-label="Sections du compte">
+        <ul class="space-y-0.5 text-sm">
+            {% for anchor, label in {'profil': 'Profil', 'region': 'Région', 'mot-de-passe': 'Mot de passe', 'seconde-etape': 'Seconde étape de connexion', 'suppression': 'Supprimer le compte'} %}
+                <li><a href="#{{ anchor }}" class="flex min-h-[36px] items-center rounded-md px-3 text-slate-600 hover:bg-white hover:text-slate-900">{{ label }}</a></li>
+            {% endfor %}
+        </ul>
+    </nav>
+    <div class="space-y-5">
+        <section id="profil" class="scroll-mt-20 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
             <div class="flex items-start justify-between gap-4">
                 <div>
-                    <h2 class="text-base font-semibold">Profil</h2>
+                    <h2 class="text-base font-semibold text-slate-900">Profil</h2>
                     <p class="mt-1 text-sm text-slate-500">
                         {% if emailRequired %}
-                            Email {{ app.user.emailVerified ? 'valide' : 'a valider' }}
+                            Adresse e-mail {{ app.user.emailVerified ? 'validée' : 'à valider' }}.
                         {% else %}
-                            Validation email inactive
+                            La validation de l'adresse e-mail n'est pas activée sur cette installation.
                         {% endif %}
                     </p>
                 </div>
                 {% if app.user.emailVerified %}
-                    <span class="rounded-full bg-teal-100 px-2.5 py-1 text-xs font-medium text-teal-800">Valide</span>
+                    <span class="badge bg-emerald-50 text-emerald-700 ring-emerald-600/20"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>E-mail validé</span>
                 {% elseif emailRequired %}
-                    <span class="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">A valider</span>
+                    <span class="badge bg-amber-50 text-amber-800 ring-amber-600/20">E-mail à valider</span>
                 {% endif %}
             </div>
 
@@ -33,52 +37,127 @@
                 {{ form_errors(profileForm) }}
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
-                        {{ form_label(profileForm.username, null, {'label_attr': {'class': 'text-sm font-medium text-slate-700'}}) }}
-                        {{ form_widget(profileForm.username, {'attr': {'class': 'mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'username'}}) }}
+                        {{ form_label(profileForm.username, null, {'label_attr': {'class': 'field-label'}}) }}
+                        {{ form_widget(profileForm.username, {'attr': {'class': 'field mt-1.5', 'autocomplete': 'username'}}) }}
                         {{ form_errors(profileForm.username) }}
                     </div>
                     <div>
-                        {{ form_label(profileForm.email, null, {'label_attr': {'class': 'text-sm font-medium text-slate-700'}}) }}
-                        {{ form_widget(profileForm.email, {'attr': {'class': 'mt-2 w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'email'}}) }}
+                        {{ form_label(profileForm.email, 'Adresse e-mail', {'label_attr': {'class': 'field-label'}}) }}
+                        {{ form_widget(profileForm.email, {'attr': {'class': 'field mt-1.5', 'autocomplete': 'email'}}) }}
                         {{ form_errors(profileForm.email) }}
                     </div>
                 </div>
                 <div class="flex justify-end">
-                    <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700">Enregistrer</button>
+                    <button class="btn btn-primary">Enregistrer le profil</button>
                 </div>
             {{ form_end(profileForm) }}
         </section>
 
-        <aside class="space-y-5">
-            <section class="rounded-lg border border-slate-200 bg-white p-5">
-                <h2 class="text-base font-semibold">Mot de passe</h2>
+        <section id="region" class="scroll-mt-20 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
+            <h2 class="text-base font-semibold text-slate-900">Région</h2>
+            <p class="mt-1 text-sm text-slate-500">Sert à afficher les jours fériés et les vacances scolaires dans le planning des gardes.</p>
+            {% set calendar = school_calendar_status(app.user.schoolZone) %}
+            <form method="post" action="{{ path('app_account_region') }}" class="mt-4 space-y-4">
+                <input type="hidden" name="_token" value="{{ csrf_token('account_region') }}">
+                <div class="space-y-4">
+                    <label class="block"><span class="field-label">Zone scolaire</span>
+                        <select name="school_zone" class="field mt-1.5">
+                            <option value="">Non réglée (pas de vacances affichées)</option>
+                            {% for zone, academies in {A: 'Besançon, Bordeaux, Clermont-Ferrand, Dijon, Grenoble, Limoges, Lyon, Poitiers', B: 'Aix-Marseille, Amiens, Lille, Nancy-Metz, Nantes, Nice, Normandie, Orléans-Tours, Reims, Rennes, Strasbourg', C: 'Créteil, Montpellier, Paris, Toulouse, Versailles'} %}
+                                <option value="{{ zone }}" {{ app.user.schoolZone == zone ? 'selected' : '' }}>Zone {{ zone }} ({{ academies }})</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label class="flex items-start gap-2.5 text-sm text-slate-700"><input type="checkbox" name="alsace_moselle" value="1" {{ app.user.alsaceMoselle ? 'checked' : '' }} class="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-700"><span><span class="font-medium">Alsace-Moselle.</span> Le Vendredi saint et le 26 décembre sont fériés.</span></label>
+                </div>
+                <p class="text-xs text-slate-500">
+                    {% if app.user.schoolZone and calendar.fetched %}Calendrier scolaire officiel copié le {{ calendar.fetched|date('d/m/Y') }}, connu jusqu'au {{ calendar.until|date('d/m/Y') }}. Il se met à jour tout seul, une fois par mois.
+                    {% elseif app.user.schoolZone %}Le calendrier scolaire n'a pas encore été téléchargé.
+                    {% else %}Les jours fériés sont calculés sur place. Les vacances viennent du calendrier public de l'Éducation nationale : seule la zone est transmise.{% endif %}
+                </p>
+                <div class="flex flex-wrap justify-end gap-2">
+                    {% if app.user.schoolZone %}<button name="refresh" value="1" class="btn btn-secondary"><i class="fa-solid fa-rotate" aria-hidden="true"></i>Mettre à jour le calendrier</button>{% endif %}
+                    <button class="btn btn-primary">Enregistrer la région</button>
+                </div>
+            </form>
+        </section>
+
+        <section id="mot-de-passe" class="scroll-mt-20 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
+                <h2 class="text-base font-semibold text-slate-900">Mot de passe</h2>
                 {{ form_start(passwordForm, {'attr': {'class': 'mt-5 space-y-4'}}) }}
                     {{ form_errors(passwordForm) }}
-                    {{ form_row(passwordForm.currentPassword, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'current-password'}}) }}
-                    {{ form_row(passwordForm.newPassword.first, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'new-password'}}) }}
-                    {{ form_row(passwordForm.newPassword.second, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'new-password'}}) }}
-                    <button class="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Mettre a jour</button>
+                    {{ form_row(passwordForm.currentPassword, {'attr': {'class': 'field', 'autocomplete': 'current-password'}}) }}
+                    {{ form_row(passwordForm.newPassword.first, {'attr': {'class': 'field', 'autocomplete': 'new-password'}}) }}
+                    {{ form_row(passwordForm.newPassword.second, {'attr': {'class': 'field', 'autocomplete': 'new-password'}}) }}
+                    <div class="flex justify-end"><button class="btn btn-primary">Changer le mot de passe</button></div>
                 {{ form_end(passwordForm) }}
             </section>
 
-            <section class="rounded-lg border border-red-200 bg-white p-5">
-                <h2 class="text-base font-semibold text-red-800">Suppression</h2>
+            <section id="seconde-etape" class="scroll-mt-20 rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
+                <h2 class="text-base font-semibold text-slate-900">Seconde étape de connexion</h2>
+                {% if app.user.totpSecret is null %}
+                    <p class="mt-2 text-sm text-slate-500">Non activée. Une fois activée, l'application demande, après votre mot de passe, un code à six chiffres donné par votre téléphone : votre mot de passe seul ne suffit plus à entrer.</p>
+                    <form method="post" action="{{ path('app_account_second_step_start') }}" class="mt-4">
+                        <input type="hidden" name="_token" value="{{ csrf_token('second_step_start') }}">
+                        <button class="btn btn-primary">Activer la seconde étape</button>
+                    </form>
+                {% else %}
+                    {% set codes_left = app.user.backupCodeHashes|length %}
+                    <p class="mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Activée. Le code est demandé à chaque connexion par mot de passe, pas quand « Se souvenir de moi » vous ramène.</p>
+                    <p class="mt-2 text-sm {{ codes_left <= 2 ? 'font-medium text-amber-800' : 'text-slate-500' }}">Codes de secours encore utilisables : {{ codes_left }} sur 10.</p>
+                    <details class="mt-4 rounded-md border border-slate-200 p-3 sm:p-4">
+                        <summary class="flex min-h-[32px] cursor-pointer items-center text-sm font-medium text-slate-700">Créer de nouveaux codes de secours</summary>
+                        <form method="post" action="{{ path('app_account_second_step_regenerate') }}" class="mt-3 space-y-3">
+                            <input type="hidden" name="_token" value="{{ csrf_token('second_step_regenerate') }}">
+                            <p class="text-xs text-slate-500">Les anciens codes ne vaudront plus rien.</p>
+                            <label class="block"><span class="field-label">Mot de passe actuel</span>
+                                <input type="password" name="password" required autocomplete="current-password" class="field mt-1.5">
+                            </label>
+                            <label class="block"><span class="field-label">Code à six chiffres, ou code de secours</span>
+                                <input type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="16" class="field mt-1.5">
+                            </label>
+                            <button class="btn btn-secondary">Créer dix nouveaux codes</button>
+                        </form>
+                    </details>
+                    <details class="mt-3 rounded-md border border-slate-200 p-3 sm:p-4">
+                        <summary class="flex min-h-[32px] cursor-pointer items-center text-sm font-medium text-slate-700">Retirer la seconde étape</summary>
+                        <form method="post" action="{{ path('app_account_second_step_disable') }}" class="mt-3 space-y-3">
+                            <input type="hidden" name="_token" value="{{ csrf_token('second_step_disable') }}">
+                            <p class="text-xs text-slate-500">Votre mot de passe suffira de nouveau pour entrer.</p>
+                            <label class="block"><span class="field-label">Mot de passe actuel</span>
+                                <input type="password" name="password" required autocomplete="current-password" class="field mt-1.5">
+                            </label>
+                            <label class="block"><span class="field-label">Code à six chiffres, ou code de secours</span>
+                                <input type="text" name="code" required autocomplete="one-time-code" inputmode="numeric" maxlength="16" class="field mt-1.5">
+                            </label>
+                            <button class="btn btn-danger-outline">Retirer la seconde étape</button>
+                        </form>
+                    </details>
+                {% endif %}
+            </section>
+
+            <section id="suppression" class="scroll-mt-20 rounded-lg border border-rose-200 bg-white p-5 sm:p-6">
+                <h2 class="text-base font-semibold text-rose-800">Supprimer le compte</h2>
+                <details class="mt-2">
+                <summary class="flex min-h-[32px] cursor-pointer items-center text-sm font-medium text-slate-700">Afficher la suppression du compte</summary>
+                <p class="mt-2 text-sm text-slate-600">Les données privées de ce compte seront supprimées. Votre mot de passe actuel est demandé.</p>
                 {{ form_start(deleteForm, {
                     'attr': {
                         'class': 'mt-5 space-y-4',
                         'data-controller': 'confirm',
                         'data-action': 'submit->confirm#submit',
                         'data-confirm-title-value': 'Supprimer le compte ?',
-                        'data-confirm-text-value': 'Les donnees privees de ce compte seront supprimees.',
+                        'data-confirm-text-value': 'Les données privées de ce compte seront supprimées.',
+                        'data-pwa-purge': '',
                         'data-confirm-confirm-text-value': 'Supprimer'
                     }
                 }) }}
                     {{ form_errors(deleteForm) }}
-                    {{ form_row(deleteForm.currentPassword, {'attr': {'class': 'w-full rounded-md border border-slate-300 px-3 py-2 text-sm', 'autocomplete': 'current-password'}}) }}
-                    <button class="w-full rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Supprimer le compte</button>
+                    {{ form_row(deleteForm.currentPassword, {'attr': {'class': 'field', 'autocomplete': 'current-password'}}) }}
+                    <button class="btn btn-danger">Supprimer le compte</button>
                 {{ form_end(deleteForm) }}
+                </details>
             </section>
-        </aside>
     </div>
 </div>
 {% endblock %}

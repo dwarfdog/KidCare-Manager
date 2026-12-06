@@ -1,0 +1,71 @@
+{# Briques d'affichage communes au module Bank. #}
+
+{# Montant en euros; signed=true ajoute un "+" devant les montants positifs. #}
+{% macro eur(amount, signed = false) -%}
+    {{- signed and amount > 0 ? '+' : '' }}{{ amount|number_format(2, ',', ' ') }} €
+{%- endmacro %}
+
+{# Classe de couleur d'un montant signe. #}
+{% macro tone(amount) -%}
+    {{- amount < 0 ? 'text-rose-700' : (amount > 0 ? 'text-emerald-700' : 'text-slate-700') -}}
+{%- endmacro %}
+
+{# Tuile de chiffre cle. #}
+{% macro stat(label, value, hint = null, valueClass = '', help = null) %}
+    <div class="rounded-lg border border-slate-200 bg-white p-4">
+        <p class="flex items-center gap-1 text-sm font-medium text-slate-500">{{ label }}
+            {% if help %}{{ include('components/_help.html.twig', {text: help}) }}{% endif %}
+        </p>
+        <p class="mt-2 text-2xl font-semibold tabular-nums {{ valueClass }}">{{ value }}</p>
+        {% if hint %}<p class="mt-1 text-xs text-slate-500">{{ hint }}</p>{% endif %}
+    </div>
+{% endmacro %}
+
+{# Options de categories groupees par type, pour un <select> ecrit a la main. #}
+{% macro category_options(groups, selected = null, selectedList = []) %}
+    {% for group, categories in groups %}
+        <optgroup label="{{ group }}">
+            {% for category in categories %}
+                <option value="{{ category.publicId }}" {{ selected == category.publicId or category.publicId in selectedList ? 'selected' }}>{{ category.name }}</option>
+            {% endfor %}
+        </optgroup>
+    {% endfor %}
+{% endmacro %}
+
+{# Bouton d'action avec confirmation SweetAlert2. #}
+{% macro confirm_button(action, token, label, title, text, confirmText, buttonClass, icon = null, fields = {}, ariaLabel = null) %}
+    <form method="post" action="{{ action }}" class="inline-flex"
+          data-controller="confirm"
+          data-action="submit->confirm#submit"
+          data-confirm-title-value="{{ title }}"
+          data-confirm-text-value="{{ text }}"
+          data-confirm-confirm-text-value="{{ confirmText }}">
+        <input type="hidden" name="_token" value="{{ token }}">
+        {% for name, value in fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <button type="submit" class="{{ buttonClass }}" aria-label="{{ ariaLabel ?: (label ?: title) }}"{% if not label %} data-tippy-content="{{ confirmText }}"{% endif %}>{% if icon %}<i class="fa-solid fa-{{ icon }}" aria-hidden="true"></i> {% endif %}{{ label }}</button>
+    </form>
+{% endmacro %}
+
+{# Liste a cocher repliable, pour choisir plusieurs comptes ou categories sans Ctrl + clic.
+   options: liste de {value, label}; selected: liste des valeurs cochees; hint: texte quand rien n'est coche. #}
+{% macro checklist(name, label, hint, options, selected = []) %}
+    <div class="relative text-xs font-medium text-slate-600" x-data="{ open: false, count: {{ selected|length }} }" @click.away="open = false" @keydown.escape="open = false">
+        <span>{{ label }}</span>
+        <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="mt-1 flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-left text-sm font-normal text-slate-900">
+            <span data-hint="{{ hint }}" x-text="count === 0 ? $el.dataset.hint : count + (count > 1 ? ' sélectionnés' : ' sélectionné')">{{ hint }}</span>
+            <i class="fa-solid fa-chevron-down text-xs text-slate-400" aria-hidden="true"></i>
+        </button>
+        <div x-show="open" x-cloak class="absolute left-0 z-20 mt-1 max-h-64 w-full min-w-[14rem] overflow-auto rounded-md border border-slate-200 bg-white p-2 shadow-lg" @change="count = $el.querySelectorAll('input:checked').length">
+            {% for option in options %}
+                <label class="flex items-center gap-2 rounded px-2 py-1 text-sm font-normal text-slate-800 hover:bg-slate-50">
+                    <input type="checkbox" name="{{ name }}[]" value="{{ option.value }}" {{ option.value in selected ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> {{ option.label }}
+                </label>
+            {% endfor %}
+        </div>
+    </div>
+{% endmacro %}
+
+{# En-tete de colonne triable (liste des operations). #}
+{% macro sortlink(label, key, criteria, query) %}
+    <a href="{{ path('app_bank_transactions', query|merge({list_sort: key, list_direction: criteria.sort == key and criteria.direction == 'desc' ? 'asc' : 'desc', list_page: null})) }}" class="inline-flex items-center gap-1 hover:text-slate-900">{{ label }}{% if criteria.sort == key %} <i class="fa-solid fa-arrow-{{ criteria.direction == 'asc' ? 'up' : 'down' }} text-xs" aria-hidden="true"></i>{% endif %}</a>
+{% endmacro %}

@@ -51,6 +51,28 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
 
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $lastLoginAt = null;
+
+    #[ORM\Column(type: Types::JSON, options: ['default' => '{}'])]
+    private array $dashboardPreferences = [];
+
+    /** Zone scolaire (A, B, C); null tant que la region n'est pas reglee. */
+    #[ORM\Column(length: 8, nullable: true)]
+    private ?string $schoolZone = null;
+
+    /** Alsace-Moselle: le Vendredi saint et le 26 decembre sont feries. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $alsaceMoselle = false;
+
+    /** Secret de l'application d'authentification (seconde etape de connexion), chiffre; null: pas activee. */
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $totpSecret = null;
+
+    /** Codes de secours de la seconde etape, haches, en JSON; chacun ne sert qu'une fois. */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $backupCodes = null;
+
     /** @var Collection<int, NannyAssignment> */
     #[ORM\OneToMany(targetEntity: NannyAssignment::class, mappedBy: 'user', orphanRemoval: true)]
     private Collection $nannyAssignments;
@@ -198,9 +220,7 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         return $this;
     }
 
-    public function eraseCredentials(): void
-    {
-    }
+    public function eraseCredentials(): void {}
 
     public function getCreatedAt(): \DateTimeInterface
     {
@@ -210,6 +230,32 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function setCreatedAt(\DateTimeInterface $createdAt): static
     {
         $this->createdAt = $createdAt;
+
+        return $this;
+    }
+
+    public function getLastLoginAt(): ?\DateTimeInterface
+    {
+        return $this->lastLoginAt;
+    }
+
+    public function setLastLoginAt(?\DateTimeInterface $lastLoginAt): static
+    {
+        $this->lastLoginAt = $lastLoginAt;
+
+        return $this;
+    }
+
+    /** @return array<string, mixed> */
+    public function getDashboardPreferences(): array
+    {
+        return $this->dashboardPreferences;
+    }
+
+    /** @param array<string, mixed> $dashboardPreferences */
+    public function setDashboardPreferences(array $dashboardPreferences): static
+    {
+        $this->dashboardPreferences = $dashboardPreferences;
 
         return $this;
     }
@@ -236,8 +282,8 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     {
         return new ArrayCollection(
             $this->nannyAssignments
-                ->filter(static fn (NannyAssignment $assignment): bool => $assignment->getDetachedAt() === null)
-                ->map(static fn (NannyAssignment $assignment): Nanny => $assignment->getNanny())
+                ->filter(static fn(NannyAssignment $assignment): bool => $assignment->getDetachedAt() === null)
+                ->map(static fn(NannyAssignment $assignment): Nanny => $assignment->getNanny())
                 ->toArray()
         );
     }
@@ -281,5 +327,58 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     public function getNannyRates(): Collection
     {
         return $this->nannyRates;
+    }
+
+    public function getSchoolZone(): ?string
+    {
+        return $this->schoolZone;
+    }
+
+    public function setSchoolZone(?string $schoolZone): static
+    {
+        $schoolZone = $schoolZone !== null ? strtoupper(trim($schoolZone)) : null;
+        $this->schoolZone = in_array($schoolZone, ['A', 'B', 'C'], true) ? $schoolZone : null;
+
+        return $this;
+    }
+
+    public function isAlsaceMoselle(): bool
+    {
+        return $this->alsaceMoselle;
+    }
+
+    public function setAlsaceMoselle(bool $alsaceMoselle): static
+    {
+        $this->alsaceMoselle = $alsaceMoselle;
+
+        return $this;
+    }
+
+    public function getTotpSecret(): ?string
+    {
+        return $this->totpSecret;
+    }
+
+    public function setTotpSecret(?string $totpSecret): static
+    {
+        $this->totpSecret = $totpSecret;
+
+        return $this;
+    }
+
+    /** @return list<string> empreintes des codes de secours encore utilisables */
+    public function getBackupCodeHashes(): array
+    {
+        $codes = $this->backupCodes !== null ? json_decode($this->backupCodes, true) : null;
+
+        return is_array($codes) ? array_values(array_filter($codes, 'is_string')) : [];
+    }
+
+    /** @param list<string> $hashes */
+    public function setBackupCodeHashes(array $hashes): static
+    {
+        $this->backupCodes = $hashes === [] ? null : json_encode(array_values($hashes), \JSON_THROW_ON_ERROR);
+
+        return $this;
     }
 }

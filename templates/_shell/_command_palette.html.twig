@@ -1,0 +1,44 @@
+{# Recherche rapide (Ctrl+K). Les pages et actions sont connues ici; les elements du compte arrivent a la premiere ouverture. #}
+{% set palette_entries = [] %}
+{% for action in quick_actions %}
+    {% set palette_entries = palette_entries|merge([{label: action.label, hint: action.hint, group: 'Créer', icon: action.icon, url: action.url, suggested: true, weight: 1, keywords: 'nouveau nouvelle ajouter créer saisir'}]) %}
+{% endfor %}
+{% for space in nav.spaces %}
+    {% set palette_entries = palette_entries|merge([{label: space.label, group: 'Espaces', icon: space.icon, url: space.url, weight: 2}]) %}
+    {% for group in space.groups %}
+        {% for item in group.items %}
+            {% if item.url %}
+                {% set palette_entries = palette_entries|merge([{label: item.label, hint: space.label ~ (group.label ? ' › ' ~ group.label : ''), group: 'Pages ' ~ space.label, icon: item.icon, url: item.url, suggested: space.active, keywords: group.label|default(''), weight: 1}]) %}
+            {% endif %}
+        {% endfor %}
+    {% endfor %}
+{% endfor %}
+{% set palette_entries = palette_entries|merge([
+    {label: 'Notifications', group: 'Mon compte', icon: 'bell', url: path('app_notification_index')},
+    {label: 'Compte et sécurité', group: 'Mon compte', icon: 'user-gear', url: path('app_account_profile'), keywords: 'mot de passe double authentification seconde étape thème'},
+    {label: 'Archives', group: 'Mon compte', icon: 'box-archive', url: path('app_archives'), keywords: 'archivé supprimé restaurer'},
+]) %}
+{% if is_granted('ROLE_ADMIN') %}
+    {% set palette_entries = palette_entries|merge([{label: 'Administration', group: 'Mon compte', icon: 'shield-halved', url: path('app_admin')}]) %}
+{% endif %}
+<dialog id="app-palette" class="app-palette m-0 mx-auto mt-[10vh] w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white p-0 text-slate-900 shadow-pop print:hidden"
+        aria-label="Recherche rapide"
+        data-controller="command-palette"
+        data-command-palette-pages-value="{{ palette_entries|json_encode }}"
+        data-command-palette-index-url-value="{{ path('app_quick_search_index') }}"
+        data-action="click->command-palette#backdrop">
+    <div class="flex items-center gap-3 border-b border-slate-100 px-4">
+        <i class="fa-solid fa-magnifying-glass text-slate-400" aria-hidden="true"></i>
+        <input type="text" data-command-palette-target="input" data-action="input->command-palette#filter keydown->command-palette#navigate"
+               role="combobox" aria-expanded="true" aria-controls="app-palette-results" aria-autocomplete="list" aria-label="Rechercher"
+               autocomplete="off" spellcheck="false"
+               placeholder="Page, action, compte, nounou, magasin, produit…"
+               class="app-palette-input h-14 flex-1 border-0 border-transparent bg-transparent px-0 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0">
+        <kbd class="hidden rounded border border-slate-200 px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-500 sm:inline">Échap</kbd>
+    </div>
+    <ul id="app-palette-results" role="listbox" aria-label="Résultats" data-command-palette-target="list" class="max-h-[60vh] overflow-y-auto p-2"></ul>
+    <p class="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
+        <span data-command-palette-target="status" data-command-palette-status role="status" aria-live="polite"></span>
+        <span class="hidden sm:inline">↑ ↓ choisir · Entrée ouvrir</span>
+    </p>
+</dialog>

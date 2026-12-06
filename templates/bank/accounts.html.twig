@@ -1,0 +1,67 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Comptes{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set total = rows|reduce((carry, row) => carry + row.balance, 0) %}
+<div class="space-y-5">
+    {% embed 'components/_page_header.html.twig' with {title: 'Comptes', rows: rows, total: total} %}
+        {% block subtitle %}{% import 'bank/_ui.html.twig' as ui %}<p class="mt-1 text-sm text-slate-500">{{ rows|length }} compte{{ rows|length > 1 ? 's' : '' }} · total courants + épargne : {{ ui.eur(total) }}</p>{% endblock %}
+        {% block actions %}
+            <a href="{{ path('app_bank_account_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouveau compte</a>
+            <a href="{{ path('app_bank_transfer_new') }}" class="btn btn-secondary"><i class="fa-solid fa-right-left" aria-hidden="true"></i> Virement interne</a>
+        {% endblock %}
+    {% endembed %}
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="divide-y divide-slate-100">
+            {% for row in rows %}
+                <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+                    <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="flex min-w-0 items-center gap-3 hover:text-brand-700">
+                        {{ include('bank/_account_type_badge.html.twig', {type: row.account.type, label: row.type_label}) }}
+                        <span class="min-w-0">
+                            <span class="block truncate font-medium">{{ row.name }}</span>
+                            <span class="block text-xs text-slate-500">{{ row.type_label }}</span>
+                        </span>
+                    </a>
+                    <div class="flex items-center gap-4">
+                        <span class="text-lg font-semibold tabular-nums {{ row.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.balance) }}</span>
+                        <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="btn btn-secondary">Opérations</a>
+                        <a href="{{ path('app_bank_account_edit', {publicId: row.account.publicId}) }}" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.name }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                        {{ ui.confirm_button(
+                            path('app_bank_account_archive', {publicId: row.account.publicId}),
+                            csrf_token('bank_account_archive_' ~ row.account.publicId),
+                            '',
+                            'Archiver « ' ~ row.name ~ ' » ?',
+                            'Le compte et ses opérations restent consultables dans les Archives, sans retour possible. Ses récurrences sont désactivées.',
+                            'Archiver',
+                            'inline-flex h-9 w-9 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50',
+                            'box-archive'
+                        ) }}
+                    </div>
+                </div>
+            {% else %}
+                <p class="px-5 py-10 text-center text-sm text-slate-500">Aucun compte. Commencez par créer votre compte courant.</p>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/60 px-5 py-4">
+        <div>
+            <h2 class="font-semibold text-amber-900"><i class="fa-solid fa-hand-holding-dollar"></i> Prêts</h2>
+            <p class="text-sm text-amber-900">
+                {{ loans.totals.count }} en cours · capital restant dû {{ ui.eur(loans.totals.remaining) }} · {{ ui.eur(loans.totals.monthly) }} par mois
+                {% if loans.incomplete|length > 0 %} · {{ loans.incomplete|length }} incomplet{{ loans.incomplete|length > 1 ? 's' : '' }}{% endif %}
+                {% if loans.finished|length > 0 %} · {{ loans.finished|length }} terminé{{ loans.finished|length > 1 ? 's' : '' }}{% endif %}
+            </p>
+            {{ include('bank/_loan_monthly_note.html.twig', {totals: loans.totals, class: 'text-xs text-amber-900'}) }}
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ path('app_bank_loans') }}" class="rounded-md bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800">Voir les prêts</a>
+            <a href="{{ path('app_bank_account_new', {type: 'loan'}) }}" class="rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"><i class="fa-solid fa-plus"></i> Prêt</a>
+        </div>
+    </section>
+</div>
+{% endblock %}

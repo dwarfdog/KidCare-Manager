@@ -1,0 +1,24 @@
+{# Le ticket sous les yeux. Inclus par review.html.twig quand viewer.pages > 0. Piloté par course_receipt_viewer_controller.js. #}
+<aside class="sticky top-0 z-30 mb-3 rounded-lg border border-slate-200 bg-white p-2 shadow-sm xl:top-[4.5rem] xl:mb-0" aria-label="Image du ticket" data-course-receipt-viewer-target="panel">
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2">
+        <h2 class="text-sm font-semibold">Le ticket</h2>
+        <div class="flex items-center gap-1">
+            {% if viewer.pages > 1 %}
+                <button type="button" data-action="course-receipt-viewer#previous" aria-label="Page précédente" class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 hover:bg-slate-50"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+                <span class="px-1 text-xs tabular-nums" data-course-receipt-viewer-target="pageLabel">1 / {{ viewer.pages }}</span>
+                <button type="button" data-action="course-receipt-viewer#next" aria-label="Page suivante" class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 hover:bg-slate-50"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+            {% endif %}
+            <button type="button" data-action="course-receipt-viewer#zoomOut" aria-label="Réduire l'image" data-tippy-content="Réduire" class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 hover:bg-slate-50"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
+            <button type="button" data-action="course-receipt-viewer#zoomIn" aria-label="Agrandir l'image" data-tippy-content="Agrandir" class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 hover:bg-slate-50"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
+            <button type="button" data-action="course-receipt-viewer#toggle" aria-expanded="true" aria-label="Masquer ou montrer le ticket" data-tippy-content="Masquer ou montrer le ticket" data-course-receipt-viewer-target="toggle" class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-slate-300 hover:bg-slate-50 xl:hidden"><i class="fa-solid fa-eye-slash" aria-hidden="true"></i></button>
+        </div>
+    </div>
+    <div tabindex="0" role="region" aria-label="Image du ticket (zone défilante)" class="relative h-[28vh] overflow-auto rounded-md border border-slate-200 bg-slate-100 xl:h-[calc(100vh-19rem)]" data-course-receipt-viewer-target="scroller" data-action="click->course-receipt-viewer#pick">
+        <div class="relative" style="width: 100%" data-course-receipt-viewer-target="wrapper">
+            <img alt="Photo du ticket" class="block h-auto w-full select-none" draggable="false" data-course-receipt-viewer-target="image" data-action="load->course-receipt-viewer#loaded error->course-receipt-viewer#failed">
+            <div class="pointer-events-none absolute hidden rounded-sm border-2 border-amber-500 bg-amber-300/30" data-course-receipt-viewer-target="mark"></div>
+        </div>
+        <p class="hidden p-3 text-sm text-slate-600" data-course-receipt-viewer-target="error">L'image du ticket n'a pas pu être chargée. La relecture reste possible sans elle.</p>
+    </div>
+    <p class="hidden pt-2 text-xs text-slate-500 xl:block">La ligne que vous modifiez est surlignée sur le ticket ; touchez le ticket pour aller à sa ligne.</p>
+</aside>

@@ -1,0 +1,37 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Code de connexion{% endblock %}
+
+{% block body %}
+{% embed 'components/_auth_card.html.twig' with {title: 'Seconde étape', icon: 'shield-halved', subtitle: 'Votre mot de passe est juste. Saisissez maintenant le code à six chiffres de votre application d\'authentification, ou un de vos codes de secours.'} %}
+    {% block content %}
+        <form method="post" action="{{ checkPathUrl ? checkPathUrl : path(checkPathRoute) }}" class="mt-6 space-y-5">
+            {% if authenticationError %}
+                <div class="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800" role="alert">
+                    {% if authenticationError == 'code_invalid' %}Ce code n'est pas le bon. Saisissez le code affiché en ce moment par l'application, ou un code de secours pas encore utilisé.
+                    {% elseif authenticationError == 'code_reused' %}Ce code vient déjà de servir : attendez le suivant (trente secondes au plus).
+                    {% else %}{{ authenticationError|trans(authenticationErrorData, 'security') }}{% endif %}
+                </div>
+            {% endif %}
+
+            <div>
+                <label for="second-step-code" class="field-label">Code</label>
+                <input type="text" id="second-step-code" name="{{ authCodeParameterName }}" required autofocus autocomplete="one-time-code" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="16" aria-describedby="second-step-help" class="field mt-1.5 text-center text-lg tracking-widest">
+                <p id="second-step-help" class="field-help">Six chiffres, ou un code de secours de la forme ABCDE-FGHJK (il ne sert qu'une fois).</p>
+            </div>
+
+            {% if isCsrfProtectionEnabled %}
+                <input type="hidden" name="{{ csrfParameterName }}" value="{{ csrf_token(csrfTokenId) }}">
+            {% endif %}
+
+            <button type="submit" class="btn btn-primary btn-lg w-full">Valider le code</button>
+        </form>
+    {% endblock %}
+    {% block footer %}
+        <p class="mt-5 text-center text-sm">
+            <a href="{{ logoutPath }}" class="font-semibold text-brand-700 hover:text-brand-800">Annuler et revenir à la connexion</a>
+        </p>
+        <p class="mt-3 text-center text-xs text-slate-500">Téléphone perdu et plus de codes de secours ? L'administrateur de l'application peut retirer la seconde étape de votre compte.</p>
+    {% endblock %}
+{% endembed %}
+{% endblock %}

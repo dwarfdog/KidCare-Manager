@@ -47,8 +47,17 @@ class MonthlyPayment
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2, options: ['default' => '0.00'])]
     private string $amountMeals = '0.00';
 
+    /** Somme des reliquats recus des mois precedents (positive ou negative). */
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2, options: ['default' => '0.00'])]
+    private string $adjustmentAmount = '0.00';
+
+    /** Du du mois: heures, repas et reliquats recus. */
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2, options: ['default' => '0.00'])]
     private string $totalAmount = '0.00';
+
+    /** Somme des versements enregistres pour ce mois. */
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 2, options: ['default' => '0.00'])]
+    private string $paidAmount = '0.00';
 
     #[ORM\Column(length: 7)]
     private ?string $month = null;
@@ -268,5 +277,43 @@ class MonthlyPayment
         $this->updatedAt = new \DateTime();
 
         return $this;
+    }
+
+    public function getAdjustmentAmount(): float
+    {
+        return (float) $this->adjustmentAmount;
+    }
+
+    public function setAdjustmentAmount(float|string $adjustmentAmount): static
+    {
+        $this->adjustmentAmount = number_format((float) $adjustmentAmount, 2, '.', '');
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getPaidAmount(): float
+    {
+        return (float) $this->paidAmount;
+    }
+
+    public function setPaidAmount(float|string $paidAmount): static
+    {
+        $this->paidAmount = number_format((float) $paidAmount, 2, '.', '');
+        $this->touch();
+
+        return $this;
+    }
+
+    /** Montant des gardes du mois, hors reliquats. */
+    public function getCareAmount(): float
+    {
+        return round($this->getAmountHours() + $this->getAmountMeals(), 2);
+    }
+
+    /** Reste a verser (negatif: trop verse). */
+    public function getRemainingAmount(): float
+    {
+        return round($this->getTotalAmount() - $this->getPaidAmount(), 2);
     }
 }

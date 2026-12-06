@@ -1,0 +1,120 @@
+# Analyse plus stricte (niveau 5) des fichiers du module Bank listes dans « paths », en plus de l'analyse
+# generale (phpstan.neon, niveau 2).
+# Lancer avec: php vendor/bin/phpstan analyse -c phpstan-bank.neon
+includes:
+    - vendor/phpstan/phpstan-symfony/extension.neon
+    - vendor/phpstan/phpstan-symfony/rules.neon
+
+parameters:
+    level: 5
+    paths:
+        - src/Command/BankGenerateCommand.php
+        - src/Command/DatabaseBackupCommand.php
+        - src/Controller/Bank
+        - src/Entity/BankAccount.php
+        - src/Entity/BankAlertSetting.php
+        - src/Entity/BankAsset.php
+        - src/Entity/BankAssetValuation.php
+        - src/Entity/BankAttachment.php
+        - src/Entity/BankAuditLog.php
+        - src/Entity/BankBalanceCheck.php
+        - src/Entity/BankBudget.php
+        - src/Entity/BankCategory.php
+        - src/Entity/BankCategoryRule.php
+        - src/Entity/BankGoal.php
+        - src/Entity/BankHouseholdMember.php
+        - src/Entity/BankImportBatch.php
+        - src/Entity/BankImportProfile.php
+        - src/Entity/BankLoanStatement.php
+        - src/Entity/BankRecurringRule.php
+        - src/Entity/BankSimulation.php
+        - src/Entity/BankSyncConnection.php
+        - src/Entity/BankSyncCredential.php
+        - src/Entity/BankTransaction.php
+        - src/Entity/BankTransactionSplit.php
+        - src/Form/BankAccountType.php
+        - src/Form/BankAttachmentType.php
+        - src/Form/BankBudgetType.php
+        - src/Form/BankCategoryType.php
+        - src/Form/BankGoalType.php
+        - src/Form/BankRecurringRuleType.php
+        - src/Form/BankTransactionType.php
+        - src/Form/BankTransferType.php
+        - src/Model
+        - src/Repository/BankAccountRepository.php
+        - src/Repository/BankAlertSettingRepository.php
+        - src/Repository/BankAssetRepository.php
+        - src/Repository/BankAssetValuationRepository.php
+        - src/Repository/BankAttachmentRepository.php
+        - src/Repository/BankAuditLogRepository.php
+        - src/Repository/BankBalanceCheckRepository.php
+        - src/Repository/BankBudgetRepository.php
+        - src/Repository/BankCategoryRepository.php
+        - src/Repository/BankCategoryRuleRepository.php
+        - src/Repository/BankGoalRepository.php
+        - src/Repository/BankHouseholdMemberRepository.php
+        - src/Repository/BankImportBatchRepository.php
+        - src/Repository/BankImportProfileRepository.php
+        - src/Repository/BankLoanStatementRepository.php
+        - src/Repository/BankRecurringRuleRepository.php
+        - src/Repository/BankReportingRepository.php
+        - src/Repository/BankSimulationRepository.php
+        - src/Repository/BankSyncConnectionRepository.php
+        - src/Repository/BankSyncCredentialRepository.php
+        - src/Repository/BankTransactionRepository.php
+        - src/Repository/BankTransactionSplitRepository.php
+        - src/Service/BankAccountManager.php
+        - src/Service/BankAlertService.php
+        - src/Service/BankAnalyticsService.php
+        - src/Service/BankAttachmentManager.php
+        - src/Service/BankAuditLogger.php
+        - src/Service/BankBalanceCheckService.php
+        - src/Service/BankBudgetCalculator.php
+        - src/Service/BankBudgetSuggester.php
+        - src/Service/BankCategoryRuleMatcher.php
+        - src/Service/BankCategorySeeder.php
+        - src/Service/BankChoiceProvider.php
+        - src/Service/BankCsvAnalyzer.php
+        - src/Service/BankDashboardSynchronizer.php
+        - src/Service/BankDebtCapacityService.php
+        - src/Service/BankEncryptionService.php
+        - src/Service/BankEntryAssistant.php
+        - src/Service/BankExportService.php
+        - src/Service/BankFixedChargesService.php
+        - src/Service/BankForecastService.php
+        - src/Service/BankGoalCalculator.php
+        - src/Service/BankHouseholdService.php
+        - src/Service/BankHypothesisService.php
+        - src/Service/BankImportUndoService.php
+        - src/Service/BankIncomingService.php
+        - src/Service/BankIncomingStore.php
+        - src/Service/BankLoanAmortization.php
+        - src/Service/BankLoanCalculator.php
+        - src/Service/BankLoanManager.php
+        - src/Service/BankLoanScheduleGenerator.php
+        - src/Service/BankLoanStatementBook.php
+        - src/Service/BankNaturalSorter.php
+        - src/Service/BankNetWorthService.php
+        - src/Service/BankRecurringRuleManager.php
+        - src/Service/BankRecurringSchedule.php
+        - src/Service/BankRecurringTransactionGenerator.php
+        - src/Service/BankRequestResolver.php
+        - src/Service/BankSavingsConverter.php
+        - src/Service/BankSavingsService.php
+        - src/Service/BankSpendingBaseline.php
+        - src/Service/BankStatisticsService.php
+        - src/Service/BankSyncService.php
+        - src/Service/BankTransactionFinder.php
+        - src/Service/BankTransactionListRequest.php
+        - src/Service/BankTransactionManager.php
+        - src/Service/BankTransactionSplitManager.php
+        - src/Service/BankTransferManager.php
+        - src/Service/EnableBankingClient.php
+    symfony:
+        containerXmlPath: var/cache/dev/App_KernelDevDebugContainer.xml
+    ignoreErrors:
+        # Les proprietes des entites sont renseignees par Doctrine, pas par le code.
+        - identifier: property.unusedType
+          path: src/Entity
+        - identifier: property.onlyWritten
+          path: src/Entity

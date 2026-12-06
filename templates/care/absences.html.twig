@@ -1,0 +1,70 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+{% block title %}Indisponibilités{% endblock %}
+{% block body %}
+{{ include('care/_tabs.html.twig', {kidcare_nanny: nanny|default(null)}) }}
+{% set today = 'today'|date('Y-m-d') %}
+
+{{ include('components/_page_header.html.twig', {title: 'Indisponibilités', subtitle: nanny.fullName ~ ' · absences, congés et fermetures. Une période peut couvrir des gardes déjà prévues : l\'application propose alors de les annuler.'}) }}
+
+<div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,32rem)_minmax(0,1fr)] xl:items-start">
+    <section class="card p-5" aria-labelledby="absence-form-title">
+        <h2 id="absence-form-title" class="card-title">Ajouter une indisponibilité</h2>
+        {% set suggestions = care_time_suggestions()|json_encode %}
+        {% set field = 'field mt-1' %}
+        <form method="post" class="mt-4 space-y-4" x-data="{ whole: true, from: '{{ today }}', to: '{{ today }}' }">
+            <input type="hidden" name="_token" value="{{ csrf_token('care_absence_create_' ~ nanny.publicId) }}">
+            <label class="field-label">Motif<select name="type" required class="{{ field }}">{% for value, label in types %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label class="field-label">Du<input type="date" name="starts_date" required value="{{ today }}" x-model="from" @change="if (to === '' || to < from) { to = from }" class="{{ field }}"></label>
+                <label class="field-label">Au (inclus)<input type="date" name="ends_date" required value="{{ today }}" x-model="to" :min="from" class="{{ field }}"></label>
+            </div>
+            <div class="space-y-2">
+                <label class="flex min-h-[36px] items-center gap-2 text-sm text-slate-700"><input type="checkbox" name="whole_days" value="1" x-model="whole" class="rounded border-slate-300"> Journées entières</label>
+                <label class="flex min-h-[36px] items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="remunerated" value="1" class="mt-0.5 rounded border-slate-300"><span>Période rémunérée <span class="block text-xs text-slate-600">Les gardes annulées pendant cette période restent comptées dans le paiement.</span></span></label>
+            </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2" x-show="!whole" x-cloak>
+                <label class="field-label">Heure de début, le premier jour
+                    <input type="text" name="starts_time" value="08:00" :disabled="whole" data-controller="time-input" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}" class="{{ field }} tabular-nums">
+                </label>
+                <label class="field-label">Heure de fin, le dernier jour
+                    <input type="text" name="ends_time" value="18:00" :disabled="whole" data-controller="time-input" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}" class="{{ field }} tabular-nums">
+                </label>
+            </div>
+            <label class="field-label">Commentaire (facultatif)<textarea name="notes" rows="2" class="{{ field }}"></textarea></label>
+            <div class="flex justify-end"><button class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i>Ajouter l'indisponibilité</button></div>
+        </form>
+    </section>
+
+    <section class="card" id="periodes" aria-labelledby="absence-list-title">
+        <div class="card-header"><h2 id="absence-list-title" class="card-title">Périodes enregistrées</h2></div>
+        <div class="divide-y divide-slate-100">
+            {% for row in rows %}
+                <article class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div class="min-w-0">
+                        <p class="font-medium text-slate-900">{{ row.absence.typeLabel }}</p>
+                        <p class="text-sm text-slate-600">Du {{ row.absence.startsAt|date('d/m/Y H:i') }} au {{ row.absence.endsAt|date('d/m/Y H:i') }} · {{ row.absence.remunerated ? 'rémunérée' : 'non rémunérée' }}</p>
+                        {% if row.absence.notes %}<p class="mt-1 text-sm text-slate-800">{{ row.absence.notes }}</p>{% endif %}
+                        {% if row.conflicts > 0 %}
+                            <div class="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-800">
+                                <span class="font-medium"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ row.conflicts }} garde{{ row.conflicts > 1 ? 's' : '' }} non annulée{{ row.conflicts > 1 ? 's' : '' }} pendant cette période</span>
+                                <form method="post" action="{{ path('app_care_absence_cancel_cares', {nannyId: nanny.publicId, absenceId: row.absence.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Annuler {{ row.conflicts > 1 ? 'ces ' ~ row.conflicts ~ ' gardes' : 'cette garde' }} ?" data-confirm-text-value="Motif : {{ row.absence.typeLabel }}. {{ row.absence.remunerated ? 'La période est rémunérée : les gardes annulées restent comptées dans le paiement.' : 'La période n\'est pas rémunérée : les gardes annulées ne sont plus comptées dans le paiement.' }}" data-confirm-confirm-text-value="Annuler {{ row.conflicts > 1 ? 'les gardes' : 'la garde' }}">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('care_absence_cancel_' ~ row.absence.publicId) }}">
+                                    <button class="btn btn-danger-outline btn-sm">Annuler {{ row.conflicts > 1 ? 'ces gardes' : 'cette garde' }}</button>
+                                </form>
+                                <a href="{{ path('app_care_index', {publicId: nanny.publicId, currentDate: row.absence.startsAt|date('Y-m-d')}) }}" class="font-medium text-rose-900 underline">Voir dans le planning</a>
+                            </div>
+                        {% endif %}
+                    </div>
+                    <form method="post" action="{{ path('app_care_absence_archive', {nannyId: nanny.publicId, absenceId: row.absence.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Archiver cette période ?" data-confirm-text-value="Elle reste consultable dans les archives et ne pourra pas être rétablie." data-confirm-confirm-text-value="Archiver">
+                        <input type="hidden" name="_token" value="{{ csrf_token('care_absence_archive_' ~ row.absence.publicId) }}">
+                        <button class="btn btn-ghost btn-sm text-rose-700 hover:bg-rose-50" aria-label="Archiver la période : {{ row.absence.typeLabel }} du {{ row.absence.startsAt|date('d/m/Y') }}"><i class="fa-solid fa-box-archive" aria-hidden="true"></i>Archiver</button>
+                    </form>
+                </article>
+            {% else %}
+                {{ include('components/_empty_state.html.twig', {compact: true, icon: 'calendar-xmark', title: 'Aucune indisponibilité', text: 'Ajoutez une absence, un congé ou une fermeture : elle apparaît en violet sur le planning.'}) }}
+            {% endfor %}
+        </div>
+    </section>
+</div>
+{% endblock %}

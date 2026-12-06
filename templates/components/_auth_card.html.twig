@@ -1,0 +1,21 @@
+{#
+    Carte des pages d'entree (connexion, inscription, seconde etape, validation e-mail).
+    Parametres: title, subtitle (facultatif), icon (facultatif), tone ('brand' par defaut, 'amber').
+    Blocs: content (formulaire), footer (liens sous la carte).
+#}
+{% set tone = tone|default('brand') %}
+<div class="mx-auto flex min-h-[calc(100vh-14rem)] w-full max-w-md flex-col justify-center py-6 sm:py-10">
+    <div class="card p-6 shadow-card sm:p-8 {{ tone == 'amber' ? 'border-amber-200' : '' }}">
+        <div class="{{ icon|default(null) ? 'flex items-start gap-3' : '' }}">
+            {% if icon|default(null) %}
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md {{ tone == 'amber' ? 'bg-amber-100 text-amber-800' : 'bg-brand-50 text-brand-700' }}" aria-hidden="true"><i class="fa-solid fa-{{ icon }}"></i></span>
+            {% endif %}
+            <div>
+                <h1 class="text-xl font-semibold text-slate-900">{{ title }}</h1>
+                {% if subtitle|default(null) %}<p class="mt-1.5 text-sm leading-6 text-slate-600">{{ subtitle }}</p>{% endif %}
+            </div>
+        </div>
+        {% block content %}{% endblock %}
+    </div>
+    {% block footer %}{% endblock %}
+</div>

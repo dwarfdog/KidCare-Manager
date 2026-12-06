@@ -1,0 +1,32 @@
+/* Styles propres a l'espace Nounou, clair puis sombre (html[data-theme="dark"]). */
+
+/* ---------------------------------------------------------------- Planning (FullCalendar) */
+
+/* Libelle d'un jour ferie ou de vacances: sombre sur la teinte, sans italique, hors du numero du jour. */
+.fc .fc-bg-event .fc-event-title { color: #334155; font-size: .75rem; font-weight: 600; font-style: normal; line-height: 1.2; padding: .3rem .4rem; max-width: calc(100% - 2.25rem); }
+.fc .fc-daygrid-day-top { position: relative; z-index: 1; }
+.fc .fc-daygrid-day-number { font-weight: 600; color: #334155; padding: .3rem .45rem; }
+.fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number { color: #64748b; font-weight: 500; }
+.fc .fc-col-header-cell-cushion { padding: .4rem .25rem; color: #1e293b; }
+.fc .fc-timegrid-slot-label-cushion, .fc .fc-timegrid-axis-cushion { color: #475569; font-size: .8125rem; }
+.fc .fc-event { border-radius: 6px; }
+.fc .fc-daygrid-event { padding: 1px 4px; margin-bottom: 2px; }
+.fc .fc-day-today { background-color: rgba(99, 102, 241, .08) !important; }
+
+/* Ecran tactile: la croix de suppression des gardes est trop petite; « Supprimer cette garde » est dans la fenetre. */
+@media (pointer: coarse) { .care-event-delete { display: none; } }
+
+/* Telephone: un jour a la fois, la liste du mois est la vue d'ensemble. */
+@media (max-width: 767px) {
+    .fc .fc-timegrid-slot { height: 2.4rem; }
+    .fc .fc-col-header-cell-cushion { font-size: .9375rem; }
+}
+
+/* ---------------------------------------------------------------- Theme sombre */
+html[data-theme="dark"] .fc .fc-bg-event .fc-event-title { color: #e2e8f0; }
+html[data-theme="dark"] .fc .fc-daygrid-day-number,
+html[data-theme="dark"] .fc .fc-col-header-cell-cushion { color: #e2e8f0; }
+html[data-theme="dark"] .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number { color: #94a3b8; }
+html[data-theme="dark"] .fc .fc-timegrid-slot-label-cushion,
+html[data-theme="dark"] .fc .fc-timegrid-axis-cushion { color: #94a3b8; }
+html[data-theme="dark"] .fc .fc-day-today { background-color: rgba(129, 140, 248, .14) !important; }

@@ -1,0 +1,194 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Opérations{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% set views = {real: 'Réalisées', planned: 'Prévues', all: 'Toutes'} %}
+{% set exportParams = {from: criteria.from ? criteria.from|date('Y-m-d') : 'now'|date('Y-m-01'), to: criteria.to ? criteria.to|date('Y-m-d') : 'now'|date('Y-m-t')}|merge(criteria.account ? {account: criteria.account.publicId} : {}) %}
+{% set has_filters = criteria.account or criteria.category or criteria.uncategorized or criteria.type or criteria.verified is not null or criteria.memberToken or range == 'custom' %}
+
+<div class="space-y-4" x-data="{ entry: false, filters: {{ has_filters ? 'true' : 'false' }} }" @keydown.escape.window="entry = false"
+     data-controller="bank-batch">
+    {% embed 'components/_page_header.html.twig' with {title: 'Opérations', subtitle: page.total ~ ' opération' ~ (page.total > 1 ? 's' : '') ~ (criteria.from and criteria.to ? ' du ' ~ criteria.from|date('d/m/Y') ~ ' au ' ~ criteria.to|date('d/m/Y') : '') ~ ' · ' ~ (view == 'planned' ? 'de la plus proche à la plus lointaine' : 'de la plus récente à la plus ancienne')} %}
+        {% block actions %}
+            <a href="{{ path('app_bank_transaction_new', {back: 'transactions'}) }}" @click.prevent="entry = true; $nextTick(() => $refs.panel.querySelector('input[type=text]')?.focus())" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Opération</a>
+            <a href="{{ path('app_bank_transfer_new') }}" class="btn btn-secondary"><i class="fa-solid fa-right-left" aria-hidden="true"></i> Virement</a>
+            <div class="relative" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" class="btn btn-secondary"><i class="fa-solid fa-download" aria-hidden="true"></i> Exporter</button>
+                <div x-show="open" x-cloak class="absolute right-0 z-30 mt-1 w-72 rounded-md border border-slate-200 bg-white p-2 text-sm shadow-lg">
+                    <p class="px-2 pb-1 text-xs text-slate-500">Du {{ exportParams.from|date('d/m/Y') }} au {{ exportParams.to|date('d/m/Y') }}, {{ criteria.account ? accountManager.displayName(criteria.account) : 'tous comptes' }}. Réalisées et prévues, avec solde et pièces jointes.</p>
+                    {% for format, label in {csv: 'CSV', xlsx: 'Excel', pdf: 'PDF'} %}
+                        <a href="{{ path('app_bank_export', {format: format}|merge(exportParams)) }}" class="block rounded px-2 py-2 hover:bg-slate-50">{{ label }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+        {% endblock %}
+    {% endembed %}
+
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200">
+        <div class="flex flex-wrap gap-1 text-sm">
+            {% for key, label in views %}
+                <a href="{{ path('app_bank_transactions', query|merge({list_status: key, list_direction: null, range: null})) }}" class="inline-flex min-h-[40px] items-center px-3 py-2 font-medium {{ view == key ? 'border-b-2 border-brand-600 text-brand-700' : 'text-slate-600 hover:text-slate-950' }}">{{ label }}</a>
+            {% endfor %}
+        </div>
+        <div class="flex flex-wrap items-center gap-1 pb-1 text-sm" role="group" aria-label="Période">
+            {% for key, label in ranges %}
+                <a href="{{ path('app_bank_transactions', query|merge({range: key, list_from: null, list_to: null})) }}" aria-current="{{ range == key ? 'true' : 'false' }}" class="rounded-md px-2.5 py-1.5 font-medium {{ range == key ? 'bg-brand-700 text-white' : 'text-slate-600 hover:bg-slate-100' }}">{{ label }}</a>
+            {% endfor %}
+            {% if range == 'custom' %}<span class="rounded-md bg-brand-700 px-2.5 py-1.5 font-medium text-white">Dates choisies</span>{% endif %}
+        </div>
+    </div>
+
+    <form method="get" class="rounded-lg border border-slate-200 bg-white p-3" x-ref="filterForm">
+        <input type="hidden" name="list_status" value="{{ view }}">
+        {% if range != 'custom' %}<input type="hidden" name="range" value="{{ range }}" :disabled="filters && ($refs.from.value !== '' || $refs.to.value !== '')">{% endif %}
+        <div class="flex flex-wrap items-center gap-2">
+            <label class="relative min-w-[16rem] flex-1">
+                <span class="sr-only">Rechercher un libellé ou un montant</span>
+                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
+                <input type="search" name="list_q" value="{{ criteria.search }}" placeholder="Rechercher un libellé ou un montant (ex. péage, 12,50)" class="field pl-[2rem]" @input.debounce.600ms="$refs.filterForm.requestSubmit()">
+            </label>
+            <button type="button" @click="filters = !filters" :aria-expanded="filters.toString()" class="btn btn-secondary"><i class="fa-solid fa-filter text-xs" aria-hidden="true"></i> Filtres</button>
+            {% if has_filters or criteria.search %}<a href="{{ path('app_bank_transactions', {list_status: view}) }}" class="text-sm font-medium text-slate-600 underline hover:text-slate-950">Tout effacer</a>{% endif %}
+        </div>
+        {# Filtres actifs: une pastille par critere, retirable d'un clic. #}
+        {% if has_filters or criteria.search %}
+            <ul class="mt-2 flex flex-wrap items-center gap-1.5 text-xs" aria-label="Filtres actifs">
+                {% set chips = [] %}
+                {% if criteria.search %}{% set chips = chips|merge([{label: 'Recherche : ' ~ criteria.search, drop: 'list_q'}]) %}{% endif %}
+                {% if range == 'custom' %}{% set chips = chips|merge([{label: 'Dates choisies', drop: 'list_from'}]) %}{% endif %}
+                {% if criteria.account %}{% set chips = chips|merge([{label: 'Compte : ' ~ accountManager.displayName(criteria.account), drop: 'list_account'}]) %}{% endif %}
+                {% if criteria.category %}{% set chips = chips|merge([{label: 'Catégorie : ' ~ criteria.category.name, drop: 'list_category'}]) %}{% endif %}
+                {% if criteria.uncategorized %}{% set chips = chips|merge([{label: 'Sans catégorie', drop: 'list_category'}]) %}{% endif %}
+                {% if criteria.type %}{% set chips = chips|merge([{label: 'Type : ' ~ (transactionTypes[criteria.type]|default(criteria.type)), drop: 'list_type'}]) %}{% endif %}
+                {% if criteria.memberToken %}{% set chips = chips|merge([{label: 'Pour qui : ' ~ (memberTokens|filter((token) => token == criteria.memberToken)|keys|first|default(criteria.memberToken)), drop: 'list_member'}]) %}{% endif %}
+                {% if criteria.verified is not null %}{% set chips = chips|merge([{label: criteria.verified ? 'Vérifiées' : 'Non vérifiées', drop: 'list_verified'}]) %}{% endif %}
+                {% for chip in chips %}
+                    {% set dropped = query|merge({(chip.drop): null, list_page: null}) %}
+                    {% if chip.drop == 'list_from' %}{% set dropped = dropped|merge({list_to: null, range: 'all'}) %}{% endif %}
+                    <li><a href="{{ path('app_bank_transactions', dropped) }}" class="inline-flex min-h-[28px] items-center gap-1.5 rounded-full bg-brand-50 px-2.5 py-1 font-medium text-brand-800 ring-1 ring-inset ring-brand-200 hover:bg-brand-100" aria-label="Retirer le filtre : {{ chip.label }}">{{ chip.label }} <i class="fa-solid fa-xmark text-xs" aria-hidden="true"></i></a></li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+        <div x-show="filters" x-cloak class="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 md:grid-cols-4 xl:grid-cols-7">
+            <label class="text-xs font-medium text-slate-600">Du<input type="date" x-ref="from" name="list_from" value="{{ range == 'custom' and criteria.from ? criteria.from|date('Y-m-d') : '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="text-xs font-medium text-slate-600">Au<input type="date" x-ref="to" name="list_to" value="{{ range == 'custom' and criteria.to ? criteria.to|date('Y-m-d') : '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="text-xs font-medium text-slate-600">Compte
+                <select name="list_account" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="">Tous</option>{% for name, account in accounts %}<option value="{{ account.publicId }}" {{ criteria.account and criteria.account.publicId == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}</select>
+            </label>
+            <label class="text-xs font-medium text-slate-600">Catégorie
+                <select name="list_category" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="">Toutes</option><option value="none" {{ criteria.uncategorized ? 'selected' }}>Sans catégorie</option>{{ ui.category_options(categoryGroups, criteria.category ? criteria.category.publicId : null) }}</select>
+            </label>
+            <label class="text-xs font-medium text-slate-600">Type
+                <select name="list_type" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="">Tous</option>{% for value, label in transactionTypes %}<option value="{{ value }}" {{ criteria.type == value ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label class="text-xs font-medium text-slate-600">Pour qui
+                <select name="list_member" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="">Tout le monde</option>{% for label, token in memberTokens %}<option value="{{ token }}" {{ criteria.memberToken == token ? 'selected' }}>{{ label }}</option>{% endfor %}</select>
+            </label>
+            <label class="text-xs font-medium text-slate-600">Vérification
+                <select name="list_verified" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" {{ view == 'planned' ? 'disabled' }}>
+                    <option value="">Toutes</option>
+                    <option value="verified" {{ criteria.verified is same as(true) ? 'selected' }}>Vérifiées</option>
+                    <option value="unverified" {{ criteria.verified is same as(false) ? 'selected' }}>Non vérifiées</option>
+                </select>
+            </label>
+            <div class="col-span-2 flex items-end md:col-span-4 xl:col-span-7"><button class="btn btn-secondary">Appliquer les filtres</button></div>
+        </div>
+    </form>
+
+    <div class="sticky top-14 z-10 grid grid-cols-3 gap-3 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm shadow-sm" role="group" aria-label="Totaux de la sélection">
+        <div><p class="text-xs text-slate-500">Entrées {{ include('components/_help.html.twig', {text: 'Toutes les pages de la sélection, virements internes exclus.'}) }}</p><p class="font-semibold tabular-nums text-emerald-700">{{ ui.eur(totals.income, true) }}</p></div>
+        <div><p class="text-xs text-slate-500">Sorties</p><p class="font-semibold tabular-nums text-rose-700">{{ ui.eur(-totals.expense) }}</p></div>
+        <div><p class="text-xs text-slate-500">Entrées moins sorties</p><p class="font-semibold tabular-nums {{ ui.tone(totals.net) }}">{{ ui.eur(totals.net, true) }}</p></div>
+    </div>
+
+    {# Formulaire des actions par lot: les cases des lignes s'y rattachent par l'attribut form. #}
+    <form id="bank-batch-form" method="post" action="{{ path('app_bank_transaction_batch') }}" data-bank-batch-target="form">
+        <input type="hidden" name="_token" value="{{ csrf_token('bank_transaction_batch') }}">
+        <input type="hidden" name="batch_action" value="" data-bank-batch-target="action">
+        {% for name, value in query|merge({list_page: page.page}) %}<input type="hidden" name="return[{{ name }}]" value="{{ value }}">{% endfor %}
+        <div data-bank-batch-target="bar" class="sticky top-[7rem] z-10 hidden flex-wrap items-center gap-3 rounded-lg border border-brand-300 bg-brand-50 px-4 py-2.5 text-sm shadow-sm">
+            <span class="font-semibold text-brand-900"><span data-bank-batch-target="count">0 opération</span> · <span data-bank-batch-target="total" class="tabular-nums"></span></span>
+            <button type="button" data-action="bank-batch#verify" class="btn btn-primary btn-sm"><i class="fa-solid fa-lock text-xs" aria-hidden="true"></i> Vérifier</button>
+            <span class="flex items-center gap-1">
+                <select name="category" aria-label="Catégorie à appliquer" class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"><option value="">Catégorie…</option><option value="none">Sans catégorie</option>{{ ui.category_options(categoryGroups) }}</select>
+                <button type="button" data-action="bank-batch#apply" data-batch-action="categorize" class="btn btn-secondary btn-sm">Ranger</button>
+            </span>
+            <span class="flex items-center gap-1">
+                <select name="member" aria-label="Personne à qui attribuer" class="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"><option value="">Pour qui…</option>{% for label, token in memberTokens %}<option value="{{ token }}">{{ label }}</option>{% endfor %}</select>
+                <button type="button" data-action="bank-batch#apply" data-batch-action="assign" class="btn btn-secondary btn-sm">Attribuer</button>
+            </span>
+        </div>
+    </form>
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-sm">
+                <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                    <tr>
+                        <th scope="col" class="w-10 py-3 pl-4 pr-1"><input type="checkbox" data-bank-batch-target="all" data-action="bank-batch#toggleAll" aria-label="Tout cocher sur cette page" class="h-4 w-4 rounded border-slate-300"></th>
+                        <th scope="col" class="px-3 py-3" aria-sort="{{ criteria.sort == 'date' ? (criteria.direction == 'asc' ? 'ascending' : 'descending') : 'none' }}">{{ ui.sortlink('Date', 'date', criteria, query) }}</th><th scope="col" class="px-3 py-3">Libellé</th><th scope="col" class="px-3 py-3">Compte</th><th scope="col" class="px-3 py-3" aria-sort="{{ criteria.sort == 'category' ? (criteria.direction == 'asc' ? 'ascending' : 'descending') : 'none' }}">{{ ui.sortlink('Catégorie', 'category', criteria, query) }}</th><th scope="col" class="px-3 py-3 text-right" aria-sort="{{ criteria.sort == 'amount' ? (criteria.direction == 'asc' ? 'ascending' : 'descending') : 'none' }}">{{ ui.sortlink('Montant', 'amount', criteria, query) }}</th><th scope="col" class="px-4 py-3 text-center">État</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for transaction in page.items %}
+                        <tr class="hover:bg-slate-50" data-bank-batch-target="row" data-verified="{{ transaction.verified ? '1' : '0' }}">
+                            <td class="py-2 pl-4 pr-1"><input type="checkbox" form="bank-batch-form" name="ids[]" value="{{ transaction.publicId }}" data-bank-batch-target="checkbox" data-action="bank-batch#refresh" data-amount="{{ transaction.amount }}" data-verifiable="{{ transaction.real ? '1' : '0' }}" aria-label="Cocher {{ transactionManager.label(transaction) }}" class="h-4 w-4 rounded border-slate-300"></td>
+                            <td class="whitespace-nowrap px-3 py-2 text-slate-500">{{ transaction.date|date('d/m/Y') }}</td>
+                            <td class="max-w-xs px-3 py-2">
+                                <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                                <span class="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-slate-500">
+                                    {{ include('bank/_transaction_origin.html.twig', {transaction: transaction}) }}
+                                    {% if transaction.member %}<span class="inline-flex items-center gap-1"><span class="h-2 w-2 rounded-full" style="background: {{ transaction.member.color }}"></span>{{ transaction.member.name }}</span>{% endif %}
+                                    {% if transaction.exceptional %}<span class="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600" data-tippy-content="Écartée des moyennes et des comparaisons">Exceptionnelle</span>{% endif %}
+                                    {% if transaction.type == 'income' and transaction.nature and transaction.nature != 'income' %}<span class="rounded bg-sky-50 px-1.5 py-0.5 font-medium text-sky-800">{{ constant('App\\Entity\\BankTransaction::NATURES')[transaction.nature] }}</span>{% endif %}
+                                </span>
+                            </td>
+                            <td class="whitespace-nowrap px-3 py-2 text-slate-600"><a href="{{ path('app_bank_account_show', {publicId: transaction.account.publicId}) }}" class="hover:text-brand-700">{{ accountManager.displayName(transaction.account) }}</a></td>
+                            <td class="whitespace-nowrap px-3 py-2 text-slate-600">{% if transaction.category %}<span class="inline-flex items-center gap-1.5">{{ include('bank/_category_icon.html.twig', {icon: transaction.category.icon, color: transaction.category.color, size: 'h-4 w-4'}) }} {{ transaction.category.name }}</span>{% else %}<span class="text-slate-500">Sans catégorie</span>{% endif %}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</td>
+                            <td class="whitespace-nowrap px-4 py-2 text-center">
+                                {# Une seule pastille: "prevue", ou l'etat de verification d'une operation realisee. #}
+                                {% if transaction.real %}
+                                    {{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction, return_context: 'transactions', return_params: query|merge({list_page: page.page})}) }}
+                                {% else %}
+                                    {{ include('bank/_transaction_status_badge.html.twig', {status: transaction.status}) }}
+                                    {% if transaction.anticipatedReservation %}<div class="mt-1">{{ include('bank/_anticipated_skip_button.html.twig', {transaction: transaction, back: path('app_bank_transactions', query|merge({list_page: page.page}))}) }}</div>{% endif %}
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">
+                            Aucune opération pour cette sélection.
+                            {% if range == 'month' and not criteria.search %}<a href="{{ path('app_bank_transactions', query|merge({range: 'all'})) }}" class="font-medium text-brand-700 underline">Voir tout l'historique</a>{% endif %}
+                        </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if page.pages > 1 %}
+            <nav class="flex items-center justify-between gap-3 border-t border-slate-200 px-5 py-3 text-sm" aria-label="Pagination des opérations">
+                {% if page.page > 1 %}<a href="{{ path('app_bank_transactions', query|merge({list_page: page.page - 1})) }}" class="inline-flex min-h-[44px] items-center font-medium text-brand-700">← Plus récentes</a>{% else %}<span></span>{% endif %}
+                <span class="text-slate-500">Page {{ page.page }} / {{ page.pages }}</span>
+                {% if page.page < page.pages %}<a href="{{ path('app_bank_transactions', query|merge({list_page: page.page + 1})) }}" class="inline-flex min-h-[44px] items-center font-medium text-brand-700">Plus anciennes →</a>{% else %}<span></span>{% endif %}
+            </nav>
+        {% endif %}
+    </section>
+
+    {# Panneau de saisie: on ajoute une operation sans quitter la liste. #}
+    <div x-show="entry" x-cloak class="fixed inset-0 z-40 !mt-0 overflow-hidden" role="dialog" aria-modal="true" aria-label="Nouvelle opération">
+        <div class="absolute inset-0 bg-slate-900/40" @click="entry = false"></div>
+        <aside x-ref="panel" x-show="entry" x-transition:enter="transition duration-150" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
+               class="absolute inset-y-0 right-0 flex w-full max-w-lg flex-col overflow-y-auto border-l border-slate-200 bg-white p-5 shadow-xl">
+            <div class="mb-4 flex items-center justify-between gap-3">
+                <h2 class="text-lg font-semibold">Nouvelle opération</h2>
+                <button type="button" @click="entry = false" aria-label="Fermer" class="btn-icon"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </div>
+            {{ include('bank/_entry_form.html.twig', {form: entryForm, mode: 'new', action: path('app_bank_transaction_new', {back: 'transactions'}), suggestions: suggestions, accountPreset: false}) }}
+        </aside>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,198 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Trésorerie à venir{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% set rows = projection.months %}
+{% set labels = rows|map(row => row.month|format_date('none', 'MMM yy', locale='fr')) %}
+{% set keep = {months: months}|merge(customized ? {spending: spending, income: income} : {}) %}
+{% set active_hypotheses = hypotheses|filter(h => h.enabled)|length %}
+{% set typical = rows|filter(row => not row.partial)|first %}
+{% set loan_changes = (projection.starts|map(item => item|merge({kind: 'start'})))|merge(projection.releases|map(item => item|merge({kind: 'end'})))|sort((left, right) => left.date <=> right.date) %}
+
+<div class="space-y-5">
+    {% embed 'components/_page_header.html.twig' with {title: 'Trésorerie à venir', subtitle: 'Solde de vos comptes courants mois par mois. Deux lectures : vos engagements connus seuls, puis un scénario qui y ajoute vos dépenses courantes habituelles et vos hypothèses.'} %}
+        {% block actions %}
+            <div class="flex gap-1 rounded-md border border-slate-300 bg-white p-1 text-sm" role="group" aria-label="Durée de la projection">
+                {% for option in [6, 12, 18, 24] %}
+                    <a href="{{ path('app_bank_forecast', keep|merge({months: option})) }}" aria-current="{{ months == option ? 'true' : 'false' }}" class="inline-flex min-h-[36px] items-center rounded px-3 font-medium {{ months == option ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ option }} mois</a>
+                {% endfor %}
+            </div>
+        {% endblock %}
+    {% endembed %}
+
+    {% if typical %}
+        {% set variation = typical.income - typical.expense + typical.extra %}
+        <section class="rounded-lg border border-slate-200 bg-white p-5" aria-labelledby="forecast-why">
+            <h2 id="forecast-why" class="text-base font-semibold">Ce qui fait bouger le scénario</h2>
+            <p class="mt-1 text-sm text-slate-600">Exemple de <span class="font-medium">{{ typical.month|format_date('none', 'MMMM yyyy', locale='fr') }}</span>, premier mois complet de la projection.</p>
+            <dl class="mt-3 max-w-xl divide-y divide-slate-100 text-sm">
+                <div class="flex items-baseline justify-between gap-4 py-1.5">
+                    <dt class="text-slate-700">Entrées prévues<span class="block text-xs text-slate-500">récurrences et opérations prévues</span></dt>
+                    <dd class="whitespace-nowrap tabular-nums text-emerald-700">{{ ui.eur(typical.income, true) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-4 py-1.5">
+                    <dt class="text-slate-700">Sorties prévues<span class="block text-xs text-slate-500">récurrences, mensualités, charges anticipées, nounou et opérations prévues</span></dt>
+                    <dd class="whitespace-nowrap tabular-nums text-rose-700">{{ ui.eur(-typical.expense, true) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-4 py-1.5">
+                    <dt class="text-slate-700">Dépenses courantes habituelles<span class="block text-xs text-slate-500">{% if typical.nanny_cut > 0 %}{{ ui.eur(typical.scenario_spending) }} moins {{ ui.eur(typical.nanny_cut) }} de nounou déjà dans les sorties prévues{% else %}courses, essence, loisirs… (voir plus bas){% endif %}</span></dt>
+                    <dd class="whitespace-nowrap tabular-nums text-rose-700">{{ ui.eur(-(typical.scenario_spending - typical.nanny_cut), true) }}</dd>
+                </div>
+                <div class="flex items-baseline justify-between gap-4 py-1.5">
+                    <dt class="text-slate-700">Entrées non récurrentes</dt>
+                    <dd class="whitespace-nowrap tabular-nums text-emerald-700">{{ ui.eur(typical.scenario_income, true) }}</dd>
+                </div>
+                {% if typical.hypotheses != 0 %}
+                    <div class="flex items-baseline justify-between gap-4 py-1.5">
+                        <dt class="text-slate-700">Hypothèses du mois</dt>
+                        <dd class="whitespace-nowrap tabular-nums {{ ui.tone(typical.hypotheses) }}">{{ ui.eur(typical.hypotheses, true) }}</dd>
+                    </div>
+                {% endif %}
+                <div class="flex items-baseline justify-between gap-4 py-1.5 font-semibold">
+                    <dt class="text-slate-900">Variation du solde sur le mois, scénario</dt>
+                    <dd class="whitespace-nowrap tabular-nums {{ ui.tone(variation) }}">{{ ui.eur(variation, true) }}</dd>
+                </div>
+            </dl>
+            <p class="mt-2 text-sm text-slate-600">{% if variation < 0 %}Le scénario baisse de {{ ui.eur(-variation) }} ce mois-là.{% else %}Le scénario monte de {{ ui.eur(variation) }} ce mois-là.{% endif %}</p>
+            {% if loan_changes|length > 0 %}
+                <h3 class="mt-4 text-sm font-semibold text-slate-800">Prêts qui commencent ou se terminent sur la période</h3>
+                <ul class="mt-1 space-y-1 text-sm text-slate-700">
+                    {% for change in loan_changes %}
+                        <li><span class="font-medium capitalize">{{ change.date|format_date('none', 'MMMM yyyy', locale='fr') }}</span> : {% if change.kind == 'start' %}début de {{ change.name }}, soit <span class="tabular-nums">{{ ui.eur(change.monthly) }}</span> de plus chaque mois.{% else %}fin de {{ change.name }}, soit <span class="tabular-nums">{{ ui.eur(change.monthly) }}</span> de moins chaque mois ensuite.{% endif %}</li>
+                    {% endfor %}
+                </ul>
+                {% if projection.releases|length > 0 %}
+                    <p class="mt-2 text-xs text-slate-600"><a href="{{ path('app_bank_loan_capacity') }}" class="font-semibold text-brand-700 underline">Simuler le report d'une mensualité libérée</a> sur un autre prêt ou vers l'épargne.</p>
+                {% endif %}
+            {% endif %}
+        </section>
+    {% endif %}
+
+    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {{ ui.stat('Solde aujourd\'hui', ui.eur(projection.start), 'comptes courants', projection.start < 0 ? 'text-rose-700' : '') }}
+        {{ ui.stat('Dans ' ~ months ~ ' mois, scénario', ui.eur(projection.scenario_end), 'avec dépenses courantes' ~ (active_hypotheses > 0 ? ' et ' ~ active_hypotheses ~ ' hypothèse' ~ (active_hypotheses > 1 ? 's' : '') : ''), projection.scenario_end < 0 ? 'text-rose-700' : '') }}
+        {{ ui.stat('Dans ' ~ months ~ ' mois, engagements seuls', ui.eur(projection.end), 'opérations prévues, récurrences, mensualités. Sans courses, essence ni loisirs : trop optimiste pris seul.', projection.end < 0 ? 'text-rose-700' : '') }}
+        <div class="rounded-lg border p-4 {{ projection.scenario_first_negative ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-white' }}">
+            <p class="text-sm font-medium text-slate-600">Point bas du scénario</p>
+            {% if projection.scenario_low %}
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ projection.scenario_low.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(projection.scenario_low.balance) }}</p>
+                <p class="mt-1 text-xs text-slate-600">en {{ projection.scenario_low.month|format_date('none', 'MMMM yyyy', locale='fr') }}{% if projection.scenario_first_negative %} · <a href="#mois-{{ projection.scenario_first_negative|date('Y-m') }}" class="font-semibold text-rose-700 underline">le tableau montre un point bas sous zéro dès {{ projection.scenario_first_negative|format_date('none', 'MMMM yyyy', locale='fr') }}</a>{% endif %}</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="text-lg font-semibold">Solde en fin de mois</h2>
+        <div class="mt-3 h-72" data-controller="bank-graph" data-bank-graph-config-value="{{ {type: 'line', labels: labels, datasets: [{label: 'Scénario (avec dépenses courantes et hypothèses)', data: rows|map(row => row.scenario_balance), color: '#334155'}, {label: 'Engagements connus seuls (pointillé)', data: rows|map(row => row.end_balance), color: '#257de0', dashed: true}]}|json_encode|e('html_attr') }}">
+            <canvas data-bank-graph-target="canvas" role="img" aria-label="Solde des comptes courants en fin de mois sur {{ months }} mois : {{ projection.scenario_end|number_format(0, ',', ' ') }} € dans le scénario, {{ projection.end|number_format(0, ',', ' ') }} € avec les engagements seuls"></canvas>
+        </div>
+        <p class="mt-2 text-xs text-slate-600">En pointillé, vos engagements connus seuls : cette courbe ignore les courses, l'essence et les loisirs, elle est trop optimiste prise seule.</p>
+    </section>
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">Dépenses courantes du scénario</h2>
+            <p class="mt-1 text-sm text-slate-500">
+                {% if average.months > 0 %}Moyenne de vos {{ average.months }} dernier{{ average.months > 1 ? 's' : '' }} mois terminé{{ average.months > 1 ? 's' : '' }} ({{ average.from|format_date('none', 'MMMM', locale='fr') }} à {{ average.to|format_date('none', 'MMMM yyyy', locale='fr') }}) : tout ce qui n'est ni une récurrence ni une mensualité de prêt, hors opérations exceptionnelles.
+                {% else %}Pas encore de mois terminé pour calculer une moyenne : saisissez vos propres montants.{% endif %}
+            </p>
+            {% if average.anticipated > 0 %}
+                <p class="mt-2 text-xs text-slate-600">Moyenne corrigée : {{ ui.eur(average.anticipated) }} par mois retirés, déjà prévus comme charge{{ average.anticipated_labels|length > 1 ? 's' }} anticipée{{ average.anticipated_labels|length > 1 ? 's' }} créée{{ average.anticipated_labels|length > 1 ? 's' }} après ces mois ({{ average.anticipated_labels|join(', ') }}).</p>
+            {% endif %}
+            {% if average.uncategorized_labels|length > 0 %}
+                <p class="mt-2 text-xs text-slate-600">{{ average.uncategorized_labels|map(label => '« ' ~ label ~ ' »')|join(', ') }} : {{ average.uncategorized_labels|length > 1 ? 'charges anticipées sans catégorie, leurs' : 'charge anticipée sans catégorie, ses' }} dépenses passées restent dans la moyenne.</p>
+            {% endif %}
+            {% if nanny_share > 0 %}
+                <p class="mt-2 text-xs text-slate-600">Dont {{ ui.eur(nanny_share) }} par mois de nounou : un mois qui a déjà un versement de nounou attendu dans ses sorties prévues reçoit d'autant moins de dépenses courantes, au plus ce montant.</p>
+            {% elseif average.nanny > 0 %}
+                <p class="mt-2 text-xs text-slate-600">Montant saisi : la part nounou de la moyenne ({{ ui.eur(average.nanny) }} par mois) n'est pas retirée des mois qui ont un versement de nounou attendu.</p>
+            {% endif %}
+            {% if average.months > 0 and average.funding > 0 %}
+                <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Sur ces mois, {{ ui.eur(average.funding) }} par mois d'entrées venaient d'emprunts reçus ou de retraits d'épargne. Si cela ne doit pas se reproduire, baisse le montant des entrées ci-dessous. Un gros achat financé par un prêt fausse les deux moyennes : marque l'achat et le prêt reçu comme « exceptionnels » sur leur fiche pour les en écarter.</p>
+            {% endif %}
+            <form method="get" class="mt-3 grid grid-cols-2 gap-3">
+                <input type="hidden" name="months" value="{{ months }}">
+                <label class="text-xs font-medium text-slate-600">Dépenses courantes par mois (€)
+                    <input type="text" inputmode="decimal" name="spending" value="{{ spending|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
+                </label>
+                <label class="text-xs font-medium text-slate-600">Entrées non récurrentes par mois (€)
+                    <input type="text" inputmode="decimal" name="income" value="{{ income|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
+                </label>
+                <div class="col-span-2 flex flex-wrap items-center gap-3">
+                    <button class="btn btn-secondary">Recalculer</button>
+                    {% if customized %}<a href="{{ path('app_bank_forecast', {months: months}) }}" class="text-sm font-medium text-brand-700 underline">Revenir à la moyenne ({{ ui.eur(average.expense) }} et {{ ui.eur(average.income) }})</a>{% endif %}
+                </div>
+            </form>
+        </section>
+
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">Hypothèses « et si »</h2>
+            <p class="mt-1 text-sm text-slate-500">Un achat envisagé, une prime, une charge nouvelle : ajoutez-les au scénario sans rien enregistrer dans vos opérations.</p>
+            <ul class="mt-3 divide-y divide-slate-100 text-sm">
+                {% for hypothesis in hypotheses %}
+                    <li class="flex flex-wrap items-center justify-between gap-2 py-2 {{ hypothesis.enabled ? '' : 'opacity-50' }}">
+                        <span class="min-w-0">
+                            <span class="font-medium text-slate-900">{{ hypothesis.label }}</span>
+                            <span class="block text-xs text-slate-500">{{ hypothesis.monthly ? 'chaque mois à partir du ' : 'le ' }}{{ hypothesis.date ? hypothesis.date|date('d/m/Y') : '?' }}{% if hypothesis.monthly and hypothesis.until %} jusqu'au {{ hypothesis.until|date('d/m/Y') }}{% endif %}{{ hypothesis.enabled ? '' : ' · désactivée' }}</span>
+                        </span>
+                        <span class="flex items-center gap-2">
+                            <span class="font-semibold tabular-nums {{ ui.tone(hypothesis.amount) }}">{{ ui.eur(hypothesis.amount, true) }}</span>
+                            {% for action, icon in {toggle: hypothesis.enabled ? 'toggle-on' : 'toggle-off', delete: 'trash-can'} %}
+                                <form method="post" action="{{ path('app_bank_hypothesis_action', {publicId: hypothesis.entity.publicId, action: action}) }}">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('bank_hypothesis_' ~ hypothesis.entity.publicId) }}">
+                                    {% for name, value in keep %}<input type="hidden" name="keep_{{ name }}" value="{{ value }}">{% endfor %}
+                                    <button class="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100" aria-label="{{ action == 'delete' ? 'Supprimer' : (hypothesis.enabled ? 'Désactiver' : 'Activer') }} l'hypothèse {{ hypothesis.label }}"><i class="fa-solid fa-{{ icon }}" aria-hidden="true"></i></button>
+                                </form>
+                            {% endfor %}
+                        </span>
+                    </li>
+                {% else %}
+                    <li class="py-2 text-slate-500">Aucune hypothèse.</li>
+                {% endfor %}
+            </ul>
+            <form method="post" action="{{ path('app_bank_hypothesis_add') }}" class="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-4" x-data="{ monthly: false }">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_hypothesis') }}">
+                {% for name, value in keep %}<input type="hidden" name="keep_{{ name }}" value="{{ value }}">{% endfor %}
+                <label class="col-span-2 text-xs font-medium text-slate-600">Nom<input type="text" name="label" required maxlength="120" placeholder="Nouvelle chaudière" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="text-xs font-medium text-slate-600">Sens
+                    <select name="direction" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="expense">Dépense</option><option value="income">Entrée</option></select>
+                </label>
+                <label class="text-xs font-medium text-slate-600">Montant (€)<input type="text" inputmode="decimal" name="amount" required class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="text-xs font-medium text-slate-600">Date<input type="date" name="date" required min="{{ today|date_modify('+1 day')|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="flex items-end gap-2 pb-1.5 text-sm text-slate-700"><input type="checkbox" name="monthly" value="1" x-model="monthly" class="h-4 w-4 rounded border-slate-300"> Chaque mois</label>
+                <label class="text-xs font-medium text-slate-600" x-show="monthly" x-cloak>Jusqu'au (facultatif)<input type="date" name="until" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <div class="col-span-2 flex items-end sm:col-span-1"><button class="btn btn-primary btn-sm">Ajouter</button></div>
+            </form>
+        </section>
+    </div>
+
+    <section class="rounded-lg border border-slate-200 bg-white">
+        <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+                <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                    <tr><th scope="col" class="px-5 py-2">Mois</th><th scope="col" class="px-3 py-2 text-right">Entrées prévues</th><th scope="col" class="px-3 py-2 text-right">Sorties prévues</th><th scope="col" class="px-3 py-2 text-right">Dont prêts</th><th scope="col" class="px-3 py-2 text-right">Fin de mois, engagements</th><th scope="col" class="px-3 py-2 text-right">Ajout du scénario</th><th scope="col" class="px-3 py-2 text-right">Point bas du mois, scénario</th><th scope="col" class="px-5 py-2 text-right">Fin de mois, scénario</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in rows %}
+                        <tr id="mois-{{ row.month|date('Y-m') }}" class="scroll-mt-32 {{ row.scenario_low < 0 ? 'bg-rose-50/60' : '' }}">
+                            <td class="whitespace-nowrap px-5 py-2 font-medium capitalize"><a href="{{ path('app_bank_calendar', {month: row.month|date('Y-m')}) }}" class="hover:text-brand-700">{{ row.month|format_date('none', 'MMMM yyyy', locale='fr') }}</a>{% if row.partial %} <span class="text-xs font-normal normal-case text-slate-600">(reste du mois)</span>{% endif %}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-emerald-700">{{ ui.eur(row.income) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-rose-700">{{ ui.eur(row.expense) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.loans|abs) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.end_balance < 0 ? 'text-rose-700' : 'text-slate-700' }}">{{ ui.eur(row.end_balance) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ ui.tone(row.extra) }}">{{ ui.eur(row.extra, true) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.scenario_low < 0 ? 'font-semibold text-rose-700' : 'text-slate-700' }}">{{ ui.eur(row.scenario_low) }}</td>
+                            <td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums {{ row.scenario_balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.scenario_balance) }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">« Ajout du scénario » : entrées non récurrentes moins dépenses courantes du mois, plus les hypothèses actives{% if nanny_share > 0 %} ; un mois avec un versement de nounou attendu reçoit jusqu'à {{ ui.eur(nanny_share) }} de dépenses courantes en moins{% endif %}. « Point bas du mois, scénario » : le solde le plus bas atteint dans le mois. Une ligne rosée signale un point bas sous zéro dans le scénario.</p>
+    </section>
+</div>
+{% endblock %}
