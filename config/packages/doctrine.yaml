@@ -11,6 +11,7 @@ doctrine:
     orm:
         auto_generate_proxy_classes: true
         enable_lazy_ghost_objects: true
+        enable_native_lazy_objects: false
         report_fields_where_declared: true
         validate_xml_mapping: true
         naming_strategy: doctrine.orm.naming_strategy.underscore_number_aware
@@ -28,6 +29,13 @@ when@test:
         dbal:
             # "TEST_TOKEN" is typically set by ParaTest
             dbname_suffix: '_test%env(default::TEST_TOKEN)%'
+            # Pas de pile d'appels gardee pour chaque requete SQL pendant les tests: elle retient en
+            # memoire les objets de chaque test, et la suite complete frole la limite de 512 Mo.
+            profiling_collect_backtrace: false
+            # Ni journal ni mesure des requetes SQL pendant les tests: chaque requete (avec ses valeurs) reste
+            # en memoire jusqu'a la fin de la suite.
+            logging: false
+            profiling: false
 
 when@prod:
     doctrine:

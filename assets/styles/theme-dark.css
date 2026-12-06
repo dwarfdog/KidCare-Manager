@@ -1,0 +1,219 @@
+/*
+ * Theme sombre de l'application.
+ *
+ * Il s'applique lorsque <html> porte data-theme="dark" (voir templates/base.html.twig et
+ * assets/controllers/theme_controller.js), et seulement a l'ecran: l'impression et les PDF restent clairs.
+ * Plutot que de doubler chaque classe d'une variante "dark:", ce fichier reteinte les classes de couleur
+ * utilisees par les pages. Une nouvelle classe de couleur dans un gabarit doit y recevoir sa regle
+ * (les aplats vifs sous un texte blanc, boutons et pastilles, restent tels quels).
+ */
+@media screen {
+    html[data-theme="dark"] { color-scheme: dark; }
+    html[data-theme="dark"] body.bg-slate-50,
+    html[data-theme="dark"] body.bg-canvas { background-color: #0b1220; color: #e2e8f0; }
+    html[data-theme="dark"] .bg-canvas { background-color: #0b1220; }
+    html[data-theme="dark"] :where(.bg-white.border.rounded-lg), html[data-theme="dark"] :where(.bg-white.border.rounded-xl) { box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+    /* Coquille: barre laterale, barre du haut, barre du bas, fenetres. */
+    html[data-theme="dark"] .app-sidebar, html[data-theme="dark"] .app-chips, html[data-theme="dark"] .app-visitor-header { background-color: #0f1728; border-color: #1f2b45; }
+    html[data-theme="dark"] .app-topbar { background-color: rgba(11, 18, 32, .85); border-color: #1f2b45; }
+    html[data-theme="dark"] .app-bottom-bar { background-color: rgba(15, 23, 40, .96); border-color: #1f2b45; }
+    html[data-theme="dark"] .app-nav-space.is-active { background-color: #1f2b45; color: #f1f5f9; }
+    html[data-theme="dark"] .app-nav-space:not(.is-active):hover, html[data-theme="dark"] .app-nav-item:not(.is-active):hover { background-color: #18233a; color: #f1f5f9; }
+    html[data-theme="dark"] .app-nav-item.is-active { background-color: rgba(115, 108, 240, .16); color: #d5d3fe; }
+    html[data-theme="dark"] .app-chip:not(.is-active) { background-color: #1f2b45; color: #cbd5e1; border-color: #34435f; }
+    html[data-theme="dark"] .app-chip.is-active { background-color: #5e55e3; }
+    html[data-theme="dark"] .app-search { background-color: #131c2e; border-color: #263450; color: #8e9db3; }
+    html[data-theme="dark"] .app-search kbd, html[data-theme="dark"] .app-palette kbd { background-color: #0f1728; border-color: #34435f; color: #8e9db3; }
+    html[data-theme="dark"] .app-popover, html[data-theme="dark"] .app-sheet, html[data-theme="dark"] .app-palette { background-color: #131c2e; border-color: #263450; color: #e2e8f0; }
+    html[data-theme="dark"] .app-sheet > div:first-child { background-color: #131c2e; border-color: #1f2b45; }
+    html[data-theme="dark"] .palette-option { color: #cbd5e1; }
+    html[data-theme="dark"] .palette-option.is-active { background-color: rgba(115, 108, 240, .18); color: #f1f5f9; }
+    html[data-theme="dark"] .palette-option.is-active i { color: #b6b2fc; }
+    html[data-theme="dark"] .ring-white { --tw-ring-color: #0b1220; }
+    html[data-theme="dark"] .bg-white\/90, html[data-theme="dark"] .bg-white\/95 { background-color: rgba(15, 23, 40, .9); }
+    html[data-theme="dark"] .btn-secondary { background-color: #131c2e; border-color: #34435f; color: #cbd5e1; }
+    html[data-theme="dark"] .btn-secondary:hover { background-color: #18233a; color: #f1f5f9; }
+    html[data-theme="dark"] .btn-ghost { color: #cbd5e1; }
+    html[data-theme="dark"] .btn-ghost:hover, html[data-theme="dark"] .btn-icon:hover { background-color: #1f2b45; color: #f1f5f9; }
+    html[data-theme="dark"] .btn-icon { color: #a9b6c9; }
+    html[data-theme="dark"] .btn-danger-outline { background-color: #131c2e; border-color: rgba(244, 63, 94, .5); color: #fda4af; }
+    html[data-theme="dark"] .btn-danger-outline:hover { background-color: rgba(244, 63, 94, .12); }
+    html[data-theme="dark"] .card { background-color: #131c2e; border-color: #263450; }
+    html[data-theme="dark"] .card-header { border-color: #1f2b45; }
+    html[data-theme="dark"] .card-title { color: #f1f5f9; }
+    html[data-theme="dark"] .field-label { color: #cbd5e1; }
+    html[data-theme="dark"] .field-help { color: #8e9db3; }
+    html[data-theme="dark"] .file-field { color: #a9b6c9; }
+    html[data-theme="dark"] .file-field::file-selector-button { background-color: #1f2b45; color: #e2e8f0; }
+    html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not(.border-transparent),
+    html[data-theme="dark"] select,
+    html[data-theme="dark"] textarea { background-color: #0f1728; color: #e2e8f0; border-color: #34435f; }
+    html[data-theme="dark"] input::placeholder,
+    html[data-theme="dark"] textarea::placeholder { color: #6f7f98; }
+    html[data-theme="dark"] input[type="checkbox"],
+    html[data-theme="dark"] input[type="radio"] { accent-color: #928cf8; }
+    html[data-theme="dark"] optgroup { background-color: #0f1728; color: #8e9db3; }
+    /* Boutons sombres sur fond clair: inverses, pour rester l'element le plus contraste. */
+    html[data-theme="dark"] .bg-slate-900.text-white,
+    html[data-theme="dark"] .bg-slate-800.text-white { color: #0f172a; }
+    html[data-theme="dark"] .bg-slate-900\/40 { background-color: rgba(2, 6, 23, .65); }
+    html[data-theme="dark"] .shadow-lg, html[data-theme="dark"] .shadow-xl { box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
+    html[data-theme="dark"] .bank-transaction-row.is-focused { background-color: rgba(115,108,240,.18); }
+    html[data-theme="dark"] .swal2-popup { background: #131c2e; color: #e2e8f0; }
+    html[data-theme="dark"] .swal2-title, html[data-theme="dark"] .swal2-html-container { color: #e2e8f0; }
+    html[data-theme="dark"] .swal2-styled.swal2-deny { background-color: #131c2e !important; color: #e2e8f0 !important; border-color: #34435f !important; }
+    html[data-theme="dark"] .text-slate-500 { color:#8e9db3; }
+    html[data-theme="dark"] .border-slate-300 { border-color:#34435f; }
+    html[data-theme="dark"] .border-slate-200 { border-color:#263450; }
+    html[data-theme="dark"] .bg-white { background-color:#131c2e; }
+    html[data-theme="dark"] .text-slate-700 { color:#cbd5e1; }
+    html[data-theme="dark"] .text-slate-600 { color:#a9b6c9; }
+    html[data-theme="dark"] .text-rose-700 { color:#fda4af; }
+    html[data-theme="dark"] .hover\:bg-slate-50:hover { background-color:#18233a; }
+    html[data-theme="dark"] .divide-slate-100 > :not([hidden]) ~ :not([hidden]) { border-color:#1f2b45; }
+    html[data-theme="dark"] .bg-slate-100 { background-color:#1f2b45; }
+    html[data-theme="dark"] .text-brand-700 { color:#b6b2fc; }
+    html[data-theme="dark"] .bg-slate-50 { background-color:#18233a; }
+    html[data-theme="dark"] .text-emerald-700 { color:#6ee7b7; }
+    html[data-theme="dark"] .hover\:bg-slate-100:hover { background-color:#1f2b45; }
+    html[data-theme="dark"] .text-slate-400 { color:#8090a9; }
+    html[data-theme="dark"] .text-slate-900 { color:#f1f5f9; }
+    html[data-theme="dark"] .bg-amber-50 { background-color:rgba(245,158,11,.13); }
+    html[data-theme="dark"] .hover\:text-brand-900:hover { color:#ffffff; }
+    html[data-theme="dark"] .border-slate-100 { border-color:#1f2b45; }
+    html[data-theme="dark"] .text-slate-950 { color:#f8fafc; }
+    html[data-theme="dark"] .hover\:text-brand-700:hover { color:#ffffff; }
+    html[data-theme="dark"] .bg-slate-900 { background-color:#e2e8f0; }
+    html[data-theme="dark"] .text-amber-900 { color:#fcd34d; }
+    html[data-theme="dark"] .text-amber-800 { color:#fcd34d; }
+    html[data-theme="dark"] .bg-emerald-50 { background-color:rgba(16,185,129,.13); }
+    html[data-theme="dark"] .text-brand-900 { color:#b6b2fc; }
+    html[data-theme="dark"] .border-amber-200 { border-color:rgba(245,158,11,.45); }
+    html[data-theme="dark"] .text-cyan-700 { color:#67e8f9; }
+    html[data-theme="dark"] .text-emerald-600 { color:#6ee7b7; }
+    html[data-theme="dark"] .border-brand-200 { border-color:rgba(115,108,240,.45); }
+    html[data-theme="dark"] .bg-brand-50 { background-color:rgba(115,108,240,.13); }
+    html[data-theme="dark"] .bg-rose-50 { background-color:rgba(244,63,94,.13); }
+    html[data-theme="dark"] .text-rose-600 { color:#fda4af; }
+    html[data-theme="dark"] .hover\:bg-rose-50:hover { background-color:rgba(244,63,94,.13); }
+    html[data-theme="dark"] .text-brand-800 { color:#b6b2fc; }
+    html[data-theme="dark"] .text-amber-700 { color:#fcd34d; }
+    html[data-theme="dark"] .ring-emerald-600\/20 { --tw-ring-color:rgba(16,185,129,.4); }
+    html[data-theme="dark"] .ring-slate-500\/20 { --tw-ring-color:rgba(148,163,184,.3); }
+    html[data-theme="dark"] .ring-amber-600\/20 { --tw-ring-color:rgba(245,158,11,.4); }
+    html[data-theme="dark"] .divide-slate-200 > :not([hidden]) ~ :not([hidden]) { border-color:#263450; }
+    html[data-theme="dark"] .text-emerald-900 { color:#6ee7b7; }
+    html[data-theme="dark"] .hover\:text-slate-950:hover { color:#f8fafc; }
+    html[data-theme="dark"] .border-rose-200 { border-color:rgba(244,63,94,.45); }
+    html[data-theme="dark"] .bg-brand-50\/60 { background-color:rgba(115,108,240,.13); }
+    html[data-theme="dark"] .bg-brand-50\/40 { background-color:rgba(115,108,240,.10); }
+    html[data-theme="dark"] .bg-sky-50 { background-color:rgba(14,165,233,.13); }
+    html[data-theme="dark"] .text-rose-900 { color:#fda4af; }
+    html[data-theme="dark"] .hover\:bg-slate-700:hover { background-color:#cbd5e1; }
+    html[data-theme="dark"] .border-rose-300 { border-color:rgba(244,63,94,.45); }
+    html[data-theme="dark"] .border-emerald-200 { border-color:rgba(16,185,129,.45); }
+    html[data-theme="dark"] .bg-cyan-50 { background-color:rgba(6,182,212,.13); }
+    html[data-theme="dark"] .text-sky-800 { color:#7dd3fc; }
+    html[data-theme="dark"] .border-amber-300 { border-color:rgba(245,158,11,.45); }
+    html[data-theme="dark"] .ring-rose-600\/20 { --tw-ring-color:rgba(244,63,94,.4); }
+    html[data-theme="dark"] .ring-cyan-600\/20 { --tw-ring-color:rgba(6,182,212,.4); }
+    html[data-theme="dark"] .hover\:text-slate-900:hover { color:#f1f5f9; }
+    html[data-theme="dark"] .hover\:text-rose-800:hover { color:#ffffff; }
+    html[data-theme="dark"] .border-brand-600 { border-color:#928cf8; }
+    html[data-theme="dark"] .bg-slate-800 { background-color:#cbd5e1; }
+    html[data-theme="dark"] .bg-amber-100 { background-color:rgba(245,158,11,.22); }
+    html[data-theme="dark"] .text-brand-600 { color:#b6b2fc; }
+    html[data-theme="dark"] .text-slate-300 { color:#55688c; }
+    html[data-theme="dark"] .text-sky-900 { color:#7dd3fc; }
+    html[data-theme="dark"] .text-cyan-900 { color:#67e8f9; }
+    html[data-theme="dark"] .text-emerald-800 { color:#6ee7b7; }
+    html[data-theme="dark"] .hover\:bg-brand-50:hover { background-color:rgba(115,108,240,.13); }
+    html[data-theme="dark"] .hover\:bg-amber-100:hover { background-color:rgba(245,158,11,.22); }
+    html[data-theme="dark"] .border-brand-400 { border-color:rgba(115,108,240,.45); }
+    html[data-theme="dark"] .border-brand-300 { border-color:rgba(115,108,240,.45); }
+    html[data-theme="dark"] .border-sky-200 { border-color:rgba(14,165,233,.45); }
+    html[data-theme="dark"] .bg-slate-700 { background-color:#cbd5e1; }
+    html[data-theme="dark"] .bg-rose-200 { background-color:rgba(244,63,94,.32); }
+    html[data-theme="dark"] .bg-amber-50\/60 { background-color:rgba(245,158,11,.13); }
+    html[data-theme="dark"] .text-brand-500 { color:#928cf8; }
+    html[data-theme="dark"] .text-slate-800 { color:#e2e8f0; }
+    html[data-theme="dark"] .text-rose-800 { color:#fda4af; }
+    html[data-theme="dark"] .text-cyan-950 { color:#67e8f9; }
+    html[data-theme="dark"] .text-amber-600 { color:#fcd34d; }
+    html[data-theme="dark"] .ring-brand-600\/20 { --tw-ring-color:rgba(115,108,240,.4); }
+    html[data-theme="dark"] .hover\:text-brand-800:hover { color:#ffffff; }
+    html[data-theme="dark"] .hover\:text-rose-900:hover { color:#ffffff; }
+    html[data-theme="dark"] .hover\:bg-emerald-100:hover { background-color:rgba(16,185,129,.22); }
+    html[data-theme="dark"] .hover\:bg-amber-50:hover { background-color:rgba(245,158,11,.13); }
+    html[data-theme="dark"] .file\:bg-slate-100::file-selector-button { background-color:#1f2b45; }
+    html[data-theme="dark"] .divide-cyan-50 > :not([hidden]) ~ :not([hidden]) { border-color:rgba(6,182,212,.3); }
+    html[data-theme="dark"] .border-slate-400 { border-color:#4b5d7e; }
+    html[data-theme="dark"] .border-cyan-200 { border-color:rgba(6,182,212,.45); }
+    html[data-theme="dark"] .border-cyan-100 { border-color:rgba(6,182,212,.45); }
+    html[data-theme="dark"] .bg-brand-200 { background-color:rgba(115,108,240,.32); }
+    html[data-theme="dark"] .bg-slate-500 { background-color:#7486a8; }
+    html[data-theme="dark"] .bg-slate-50\/60 { background-color:#18233a; }
+    html[data-theme="dark"] .bg-slate-50\/50 { background-color:#18233a; }
+    html[data-theme="dark"] .bg-slate-400 { background-color:#55688c; }
+    html[data-theme="dark"] .bg-slate-300 { background-color:#3a4a6b; }
+    html[data-theme="dark"] .bg-slate-200 { background-color:#2a3855; }
+    html[data-theme="dark"] .bg-rose-50\/60 { background-color:rgba(244,63,94,.13); }
+    html[data-theme="dark"] .bg-rose-50\/40 { background-color:rgba(244,63,94,.13); }
+    html[data-theme="dark"] .bg-emerald-50\/60 { background-color:rgba(16,185,129,.13); }
+    html[data-theme="dark"] .bg-emerald-200 { background-color:rgba(16,185,129,.32); }
+    html[data-theme="dark"] .bg-emerald-100 { background-color:rgba(16,185,129,.22); }
+
+    /* --- Pages hors Bank: classes de couleur supplementaires --- */
+    html[data-theme="dark"] .text-sky-600, html[data-theme="dark"] .text-sky-700 { color:#7dd3fc; }
+    html[data-theme="dark"] .hover\:text-sky-800:hover { color:#ffffff; }
+    html[data-theme="dark"] .text-red-700, html[data-theme="dark"] .text-red-800 { color:#fca5a5; }
+    html[data-theme="dark"] .border-red-200 { border-color:rgba(239,68,68,.45); }
+    html[data-theme="dark"] .bg-red-50, html[data-theme="dark"] .hover\:bg-red-50:hover { background-color:rgba(239,68,68,.13); }
+    html[data-theme="dark"] .text-cyan-800 { color:#67e8f9; }
+    html[data-theme="dark"] .text-violet-700 { color:#c4b5fd; }
+    html[data-theme="dark"] .bg-violet-100 { background-color:rgba(139,92,246,.22); }
+    html[data-theme="dark"] .bg-sky-100 { background-color:rgba(14,165,233,.22); }
+    html[data-theme="dark"] .bg-brand-100 { background-color:rgba(115,108,240,.22); }
+    html[data-theme="dark"] .hover\:bg-brand-100:hover { background-color:rgba(115,108,240,.22); }
+    html[data-theme="dark"] .bg-rose-100 { background-color:rgba(244,63,94,.22); }
+    html[data-theme="dark"] .border-amber-400 { border-color:rgba(245,158,11,.6); }
+    html[data-theme="dark"] .hover\:border-brand-300:hover { border-color:rgba(115,108,240,.7); }
+    html[data-theme="dark"] .hover\:bg-white:hover { background-color:#1f2b45; }
+    html[data-theme="dark"] .ring-slate-200 { --tw-ring-color:#263450; }
+    html[data-theme="dark"] .focus\:ring-sky-100:focus { --tw-ring-color:rgba(14,165,233,.3); }
+    /* Bandeau deja sombre en theme clair (accueil): il garde ses couleurs, avec un lisere pour le detacher du fond. */
+    html[data-theme="dark"] .bg-slate-950 { box-shadow: inset 0 0 0 1px #263450; }
+    html[data-theme="dark"] .bg-slate-950 .text-slate-300 { color:#cbd5e1; }
+    html[data-theme="dark"] .bg-brand-500.text-slate-950 { color:#020617; }
+    /* --- Composants tiers --- */
+    html[data-theme="dark"] .swal2-validation-message { background:#1f2b45; color:#e2e8f0; }
+    html[data-theme="dark"] .swal2-close { color:#8e9db3; }
+    html[data-theme="dark"] .swal2-popup label { color:#cbd5e1; }
+    html[data-theme="dark"] .tippy-box { background-color:#e2e8f0; color:#0f172a; }
+    html[data-theme="dark"] .tippy-box[data-placement^="top"] > .tippy-arrow::before { border-top-color:#e2e8f0; }
+    html[data-theme="dark"] .tippy-box[data-placement^="bottom"] > .tippy-arrow::before { border-bottom-color:#e2e8f0; }
+    html[data-theme="dark"] .tippy-box[data-placement^="left"] > .tippy-arrow::before { border-left-color:#e2e8f0; }
+    html[data-theme="dark"] .tippy-box[data-placement^="right"] > .tippy-arrow::before { border-right-color:#e2e8f0; }
+    html[data-theme="dark"] body::-webkit-scrollbar-track, html[data-theme="dark"] .custom-scroll::-webkit-scrollbar-track { background-color:#0b1220; }
+    html[data-theme="dark"] body::-webkit-scrollbar-thumb, html[data-theme="dark"] .custom-scroll::-webkit-scrollbar-thumb { background-color:#34435f; }
+    /* Calendrier du planning (FullCalendar) */
+    html[data-theme="dark"] .fc {
+        --fc-border-color:#263450; --fc-page-bg-color:#131c2e; --fc-neutral-bg-color:#18233a; --fc-neutral-text-color:#8e9db3;
+        --fc-today-bg-color:rgba(115,108,240,.10); --fc-highlight-color:rgba(146,140,248,.18); --fc-now-indicator-color:#fb7185;
+        --fc-button-text-color:#e2e8f0; --fc-button-bg-color:#1f2b45; --fc-button-border-color:#34435f;
+        --fc-button-hover-bg-color:#2a3855; --fc-button-hover-border-color:#4b5d7e;
+        --fc-button-active-bg-color:#4f44c9; --fc-button-active-border-color:#4f44c9;
+    }
+    html[data-theme="dark"] .fc .fc-button-primary:not(:disabled).fc-button-active, html[data-theme="dark"] .fc .fc-button-primary:not(:disabled):active { color:#ffffff; }
+    html[data-theme="dark"] .fc .fc-col-header-cell-cushion, html[data-theme="dark"] .fc .fc-daygrid-day-number, html[data-theme="dark"] .fc .fc-toolbar-title { color:#e2e8f0; }
+    html[data-theme="dark"] .fc .fc-timegrid-slot-label-cushion, html[data-theme="dark"] .fc .fc-timegrid-axis-cushion { color:#8e9db3; }
+    /* Ecran de preparation des courses et fiche produit. */
+    html[data-theme="dark"] .border-brand-700 { border-color:#928cf8; }
+    html[data-theme="dark"] .hover\:bg-slate-200:hover { background-color:#263450; }
+    html[data-theme="dark"] .active\:bg-slate-100:active { background-color:#1f2b45; }
+    html[data-theme="dark"] .hover\:border-slate-300:hover { border-color:#34435f; }
+    html[data-theme="dark"] .hover\:bg-brand-50:hover { background-color:rgba(115,108,240,.13); }
+    html[data-theme="dark"] .course-logo { background-color:#f8fafc; }
+    /* Pret pas encore commence ou en differe: le liseré gauche garde sa couleur malgre la bordure sombre. */
+    html[data-theme="dark"] .border-l-sky-400 { border-left-color:#38bdf8; }
+}

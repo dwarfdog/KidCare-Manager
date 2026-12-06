@@ -1,0 +1,6 @@
+{# Pastille icone+couleur d'une categorie. Params: icon, color, size (classe tailwind optionnelle).
+   Le glyphe est clair ou fonce selon la luminance de la couleur. #}
+{% set bg = color|default('#64748b') %}
+<span class="inline-flex {{ size|default('h-5 w-5') }} shrink-0 items-center justify-center rounded-full text-xs" style="background-color: {{ bg }}; color: {{ bg|bank_contrast }}" aria-hidden="true">
+    <i class="fa-solid fa-{{ icon|default('tag') }}"></i>
+</span>

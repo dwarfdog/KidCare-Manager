@@ -1,5 +1,12 @@
 twig:
     file_name_pattern: '*.twig'
+    form_themes:
+        - 'form/tailwind_theme.html.twig'
+    globals:
+        # Nom de l'application, partout (titre des onglets, logo, pied de page, PDF, courriels).
+        app_name: 'Maisonnée'
+        # Vrai quand l'inscription par l'ecran est ouverte (REGISTRATION_OPEN=1): les liens « Créer un compte » s'affichent.
+        registration_open: '%app.registration_open%'
 
 when@test:
     twig:

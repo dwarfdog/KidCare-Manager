@@ -1,0 +1,90 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Contrôle du solde{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+<div class="space-y-5">
+    {% embed 'components/_page_header.html.twig' with {title: 'Contrôle du solde'} %}
+        {% block subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">Recopiez le solde affiché par votre banque à une date. S'il est égal au solde calculé ici, tout est juste et les opérations jusqu'à cette date sont vérifiées d'un coup. Sinon, l'écart vous aide à trouver ce qui manque ou ce qui est en trop.</p>{% endblock %}
+    {% endembed %}
+
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div class="space-y-5">
+            <form method="post" class="grid grid-cols-1 gap-4 rounded-lg border border-slate-200 bg-white p-5 sm:grid-cols-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_balance_check') }}">
+                <label class="text-sm font-medium text-slate-700">Compte
+                    <select name="account" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                        {% for name, candidate in accounts %}<option value="{{ candidate.publicId }}" {{ account and account.publicId == candidate.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label class="text-sm font-medium text-slate-700">Date du solde
+                    <input type="date" name="date" required max="{{ 'now'|date('Y-m-d') }}" value="{{ date|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                </label>
+                <label class="text-sm font-medium text-slate-700">Solde affiché par la banque (€)
+                    <input type="text" inputmode="decimal" name="balance" required value="{{ bank is not null ? bank|number_format(2, ',', '') : '' }}" placeholder="1234,56" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                </label>
+                <label class="flex items-start gap-2 text-sm text-slate-700 sm:col-span-3">
+                    <input type="checkbox" name="verify" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300">
+                    <span>Si les soldes sont égaux, vérifier toutes les opérations réalisées du compte jusqu'à cette date. <span class="text-slate-500">Sans égalité, rien n'est vérifié.</span></span>
+                </label>
+                <div class="sm:col-span-3"><button class="btn btn-primary"><i class="fa-solid fa-scale-balanced"></i> Comparer</button></div>
+            </form>
+
+            {% if comparison %}
+                <section class="rounded-lg border border-amber-300 bg-white">
+                    <div class="grid grid-cols-3 gap-3 border-b border-slate-200 p-5 text-sm">
+                        <div><p class="text-xs text-slate-500">Banque au {{ comparison.date|date('d/m/Y') }}</p><p class="text-lg font-semibold tabular-nums">{{ ui.eur(comparison.bank) }}</p></div>
+                        <div><p class="text-xs text-slate-500">Calculé par l'application</p><p class="text-lg font-semibold tabular-nums">{{ ui.eur(comparison.computed) }}</p></div>
+                        <div><p class="text-xs text-slate-500">Écart</p><p class="text-lg font-semibold tabular-nums text-amber-800">{{ ui.eur(comparison.gap, true) }}</p></div>
+                    </div>
+                    <div class="space-y-2 px-5 py-4 text-sm text-slate-700">
+                        <p>
+                            {% if comparison.gap > 0 %}La banque affiche <strong>{{ ui.eur(comparison.gap) }} de plus</strong> : une entrée manque ici, ou une dépense saisie ici n'est pas encore passée à la banque.
+                            {% else %}La banque affiche <strong>{{ ui.eur(-comparison.gap) }} de moins</strong> : une dépense manque ici, ou une entrée saisie ici n'est pas encore arrivée à la banque.{% endif %}
+                        </p>
+                        {% if comparison.suspects %}
+                            <p class="rounded-md bg-amber-50 px-3 py-2 text-amber-900"><i class="fa-solid fa-lightbulb"></i> {{ comparison.suspects|length > 1 ? 'Ces opérations non vérifiées ont' : 'Cette opération non vérifiée a' }} exactement le montant de l'écart :
+                                {% for transaction in comparison.suspects %}<a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="font-semibold underline">{{ transactionManager.label(transaction) }} du {{ transaction.date|date('d/m/Y') }}</a>{{ not loop.last ? ', ' }}{% endfor %}.
+                                Si elle n'est pas encore passée à la banque, c'est l'explication.</p>
+                        {% endif %}
+                    </div>
+                    <h2 class="border-t border-slate-200 bg-slate-50 px-5 py-2 text-xs font-semibold text-slate-500">Opérations non vérifiées jusqu'au {{ comparison.date|date('d/m/Y') }} ({{ comparison.unverified|length }}, total {{ ui.eur(comparison.unverified_total, true) }})</h2>
+                    <div class="max-h-96 divide-y divide-slate-100 overflow-y-auto text-sm">
+                        {% for transaction in comparison.unverified %}
+                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="flex items-center justify-between gap-3 px-5 py-2 hover:bg-slate-50">
+                                <span class="min-w-0 truncate"><span class="text-slate-500">{{ transaction.date|date('d/m/Y') }}</span> · {{ transactionManager.label(transaction) }}</span>
+                                <span class="shrink-0 font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</span>
+                            </a>
+                        {% else %}
+                            <p class="px-5 py-4 text-slate-500">Toutes les opérations jusqu'à cette date sont déjà vérifiées : l'écart vient d'une opération absente de l'application, ou du solde initial du compte.</p>
+                        {% endfor %}
+                    </div>
+                </section>
+            {% elseif account and computed is not null %}
+                <p class="rounded-lg border border-slate-200 bg-white px-5 py-4 text-sm text-slate-600">Solde calculé de « {{ accountManager.displayName(account) }} » au {{ date|date('d/m/Y') }} : <strong class="tabular-nums">{{ ui.eur(computed) }}</strong>.</p>
+            {% endif %}
+        </div>
+
+        <aside class="rounded-lg border border-slate-200 bg-white">
+            <h2 class="border-b border-slate-200 px-5 py-4 text-base font-semibold">Derniers contrôles</h2>
+            <div class="divide-y divide-slate-100 text-sm">
+                {% for check in history %}
+                    <div class="px-5 py-3">
+                        <p class="flex items-center justify-between gap-2">
+                            <span class="font-medium text-slate-900">{{ accountManager.displayName(check.account) }}</span>
+                            {% if check.matched %}<span class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700"><i class="fa-solid fa-check"></i> Égal</span>
+                            {% else %}<span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Écart {{ ui.eur(check.gap, true) }}</span>{% endif %}
+                        </p>
+                        <p class="text-xs text-slate-500">Au {{ check.checkDate|date('d/m/Y') }} : {{ ui.eur(check.bankBalance) }} à la banque{% if check.verifiedCount > 0 %} · {{ check.verifiedCount }} opération(s) vérifiée(s){% endif %}</p>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-6 text-slate-500">Aucun contrôle pour l'instant. Un contrôle par mois, à réception du relevé, suffit à garantir que rien ne manque.</p>
+                {% endfor %}
+            </div>
+        </aside>
+    </div>
+</div>
+{% endblock %}

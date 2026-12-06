@@ -24,7 +24,7 @@ class ChangePasswordType extends AbstractType
                 'type' => PasswordType::class,
                 'first_options' => ['label' => 'Nouveau mot de passe'],
                 'second_options' => ['label' => 'Confirmation'],
-                'invalid_message' => 'Les deux mots de passe doivent etre identiques.',
+                'invalid_message' => 'Les deux mots de passe doivent être identiques.',
                 'mapped' => false,
                 'constraints' => [
                     new NotBlank(['message' => 'Veuillez saisir un nouveau mot de passe']),

@@ -1,0 +1,84 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Archives{% endblock %}
+
+{#
+    Archives du foyer: memoire en lecture seule, rangee par espace (Banque, Nounou, Courses).
+    Les rubriques vides sont regroupees sur une ligne; une recherche filtre les elements de toutes les rubriques.
+#}
+{% macro label(title, item, m) %}
+    {%- if title == 'Comptes bancaires' %}{{ m.accountManager.displayName(item) }}
+    {%- elseif title == 'Opérations bancaires' %}{{ m.transactionManager.label(item) }} · {{ item.amount|number_format(2, ',', ' ') }} € · {{ item.date|date('d/m/Y') }}
+    {%- elseif title == 'Récurrences' %}{{ m.encryption.decrypt(item.encryptedLabel) }}
+    {%- elseif title == 'Charges anticipées' %}{{ m.encryption.decrypt(item.encryptedLabel) }} · {{ item.amount|number_format(2, ',', ' ') }} €{% if item.stoppedAt %} · arrêtée le {{ item.stoppedAt|date('d/m/Y') }}{% endif %}
+    {%- elseif title == 'Pièces jointes bancaires' %}{{ m.attachmentManager.originalName(item) }}
+    {%- elseif title == 'Documents privés' %}{{ m.documentManager.name(item) }}
+    {%- elseif title == 'Tickets de courses' %}Ticket {{ item.purchaseDate ? 'du ' ~ item.purchaseDate|date('d/m/Y') : 'sans date d\'achat' }} · {{ item.totalAmount|number_format(2, ',', ' ') }} €
+    {%- elseif title == 'Magasins' %}{{ m.courseStoreManager.name(item) }}
+    {%- elseif title == 'Produits' %}{{ m.courseProductManager.name(item) }}
+    {%- elseif title == 'Nounous détachées' %}{{ item.nanny.fullName }}
+    {%- elseif title == 'Gardes' and item.date is defined %}Garde du {{ item.date|date('d/m/Y') }}{% if item.nannyDisplayName is defined %} · {{ item.nannyDisplayName }}{% endif %}
+    {%- elseif item.nannyDisplayName is defined %}{{ item.nannyDisplayName }}
+    {%- elseif item.name is defined %}{{ item.name }}
+    {%- elseif item.typeLabel is defined %}{{ item.typeLabel }}
+    {%- else %}Élément sans nom{% endif -%}
+{% endmacro %}
+{% import _self as a %}
+
+{% block body %}
+{% set managers = {accountManager: accountManager, transactionManager: transactionManager, attachmentManager: attachmentManager, documentManager: documentManager, courseStoreManager: courseStoreManager, courseProductManager: courseProductManager, encryption: encryption} %}
+{% set icons = {Banque: 'building-columns', Nounou: 'children', Courses: 'basket-shopping'} %}
+
+<div x-data="{ q: '', fold(text) { return String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); } }">
+    {% embed 'components/_page_header.html.twig' with {title: 'Archives', subtitle: 'Ce que vous avez supprimé, gardé pour mémoire et en lecture seule : rien ne peut être restauré d\'ici. Seule exception : un prêt saisi par erreur se supprime définitivement depuis sa fiche.'} %}
+        {% block actions %}
+            <label class="relative block w-full sm:w-72">
+                <span class="sr-only">Rechercher dans les archives</span>
+                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
+                <input type="search" x-model="q" placeholder="Rechercher dans les archives" class="field pl-[2rem]">
+            </label>
+        {% endblock %}
+    {% endembed %}
+
+    <div class="space-y-8">
+        {% for space, groups in spaces %}
+            {% set filled = groups|filter(items => items|length > 0) %}
+            {% set empty = groups|filter(items => items|length == 0)|keys %}
+            <section aria-labelledby="archives-{{ loop.index }}">
+                <h2 id="archives-{{ loop.index }}" class="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><i class="fa-solid fa-{{ icons[space] }} text-slate-400" aria-hidden="true"></i>{{ space }}</h2>
+                {% if filled is not empty %}
+                    <div class="grid grid-cols-1 items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                        {% for title, items in filled %}
+                            <details class="archive-group card group" x-effect="if (q) $el.open = true">
+                                <summary class="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 [&::-webkit-details-marker]:hidden">
+                                    <span class="font-semibold text-slate-900">{{ title }}</span>
+                                    <span class="flex items-center gap-2">
+                                        <span class="badge bg-slate-100 text-slate-700 ring-slate-200">{{ items|length }}{{ limits[title] is defined and items|length >= limits[title] ? ' plus récents' : '' }}</span>
+                                        <i class="fa-solid fa-chevron-down text-xs text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true"></i>
+                                    </span>
+                                </summary>
+                                <ul class="max-h-96 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100">
+                                    {% for item in items %}
+                                        {% set text = a.label(title, item, managers)|trim %}
+                                        <li class="px-5 py-2.5 text-sm" data-text="{{ text }}" x-show="!q || fold($el.dataset.text).includes(fold(q))">
+                                            <p class="font-medium text-slate-900">{{ text }}</p>
+                                            <p class="mt-0.5 text-xs text-slate-500">
+                                                {%- if item.archivedAt is defined and item.archivedAt %}Archivé le {{ item.archivedAt|date('d/m/Y à H:i') }}
+                                                {%- elseif item.detachedAt is defined and item.detachedAt %}Détachée le {{ item.detachedAt|date('d/m/Y à H:i') }}
+                                                {%- elseif item.updatedAt is defined and item.updatedAt %}Dernière modification le {{ item.updatedAt|date('d/m/Y à H:i') }}{% endif -%}
+                                            </p>
+                                        </li>
+                                    {% endfor %}
+                                </ul>
+                            </details>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+                {% if empty is not empty %}
+                    <p class="mt-3 text-sm text-slate-500">Rien d'archivé dans : {{ empty|join(', ') }}.</p>
+                {% endif %}
+            </section>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

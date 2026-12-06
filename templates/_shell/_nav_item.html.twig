@@ -1,0 +1,27 @@
+{# Une rubrique de la barre laterale: icone, libelle, compteur « a faire » eventuel (nombre visible, texte complet
+   au survol et pour les lecteurs d'ecran). Rubrique indisponible (pas encore de nounou): grisee, avec la raison.
+   nested: rubrique d'une section titree, en retrait de 12 px le long du filet vertical; la page ouverte colore son
+   morceau de filet. Hauteur 28 px. Libelle toujours sur une ligne: le plus long,
+   « Familles et sous-categories », tient avec le retrait (185 px pour 191). #}
+{% set nested = nested|default(false) %}
+{% set pad = nested ? 'pl-[11px] pr-2' : 'px-3' %}
+{% if item.url %}
+    <li>
+        <a href="{{ item.url }}" {{ item.active ? 'aria-current="page"' : '' }} class="app-nav-item relative flex items-center gap-3 rounded-md py-1 {{ pad }} text-sm {{ item.active ? 'is-active bg-brand-50 font-semibold text-brand-800' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900' }}">
+            {% if item.active %}<span class="absolute {{ nested ? 'inset-y-0 -left-px' : 'inset-y-1 left-0' }} w-0.5 rounded-full bg-brand-600" aria-hidden="true"></span>{% endif %}
+            <i class="fa-solid fa-{{ item.icon }} w-4 shrink-0 text-center text-[13px] {{ item.active ? 'text-brand-700' : 'text-slate-400' }}" aria-hidden="true"></i>
+            <span class="app-nav-label min-w-0 flex-1 whitespace-nowrap">{{ item.label }}</span>
+            {% if item.badge|default(null) %}
+                <span class="app-nav-badge inline-flex h-5 min-w-[1.25rem] shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-xs font-semibold tabular-nums text-amber-900" aria-hidden="true" data-tippy-content="{{ item.badge.text }}">{{ item.badge.count }}</span>
+                <span class="sr-only">({{ item.badge.text }})</span>
+            {% endif %}
+        </a>
+    </li>
+{% else %}
+    <li>
+        <span class="flex cursor-not-allowed items-center gap-3 rounded-md py-1 {{ pad }} text-sm text-slate-500" data-tippy-content="{{ item.hint }}">
+            <i class="fa-solid fa-{{ item.icon }} w-4 shrink-0 text-center text-[13px]" aria-hidden="true"></i>
+            <span class="app-nav-label min-w-0 flex-1 whitespace-nowrap">{{ item.label }}</span>
+        </span>
+    </li>
+{% endif %}

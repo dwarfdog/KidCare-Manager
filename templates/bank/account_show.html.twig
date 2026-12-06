@@ -1,0 +1,84 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}{{ accountManager.displayName(account) }}{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+<div class="space-y-5">
+    {% if account.archived %}
+        <div class="rounded-md border border-slate-300 bg-slate-100 px-4 py-3 text-sm text-slate-700"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Ce compte est archivé depuis le {{ account.archivedAt|date('d/m/Y') }} : il est consultable mais ne peut plus être modifié.</div>
+    {% endif %}
+    {% embed 'components/_page_header.html.twig' with {title: accountManager.displayName(account), back: {url: path('app_bank_accounts'), label: 'Comptes'}, account: account} %}
+        {% block subtitle %}
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {{ include('bank/_account_type_badge.html.twig', {type: account.type, label: accountManager.typeLabel(account)}) }}
+                {% if accountManager.displayIban(account) %}
+                    {% set iban = accountManager.displayIban(account) %}
+                    <span class="flex flex-wrap items-center gap-2 text-sm text-slate-500" x-data="{ shown: false }">
+                        <span x-show="!shown" class="tabular-nums">IBAN •••• {{ iban|replace({' ': ''})|slice(-4) }}</span>
+                        <span x-show="shown" x-cloak class="select-all break-all">{{ iban }}</span>
+                        <button type="button" @click="shown = !shown" :aria-pressed="shown.toString()" class="inline-flex min-h-[32px] items-center px-1 text-xs font-medium text-brand-700 underline" x-text="shown ? 'Masquer l\'IBAN' : 'Afficher l\'IBAN'">Afficher l'IBAN</button>
+                    </span>
+                {% endif %}
+            </div>
+        {% endblock %}
+        {% block actions %}
+            {% if not account.archived %}
+                <a href="{{ path('app_bank_transaction_new', {account: account.publicId}) }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Opération</a>
+                <a href="{{ path('app_bank_calendar', {account: account.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Échéances</a>
+                <a href="{{ path('app_bank_account_edit', {publicId: account.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-pen" aria-hidden="true"></i> Modifier</a>
+                <div class="relative" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                    <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" class="btn btn-secondary">Autres actions <i class="fa-solid fa-chevron-down text-xs" aria-hidden="true"></i></button>
+                    <div x-show="open" x-cloak class="absolute right-0 z-30 mt-1 w-56 rounded-md border border-slate-200 bg-white p-1 text-sm shadow-lg">
+                        {% if not account.loan %}
+                            <a href="{{ path('app_bank_balance_check', {account: account.publicId}) }}" class="flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-scale-balanced w-4 text-slate-500" aria-hidden="true"></i> Contrôler le solde</a>
+                            <a href="{{ path('app_bank_import', {account: account.publicId}) }}" class="flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-file-import w-4 text-slate-500" aria-hidden="true"></i> Importer un fichier</a>
+                        {% endif %}
+                        <a href="{{ path('app_bank_analytics', {'accounts[]': account.publicId}) }}" class="flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-chart-line w-4 text-slate-500" aria-hidden="true"></i> Analyser ce compte</a>
+                    </div>
+                </div>
+            {% endif %}
+        {% endblock %}
+    {% endembed %}
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div class="rounded-md bg-slate-50 p-4">
+                <p class="text-sm font-medium text-slate-500">Solde aujourd'hui</p>
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ balance < 0 ? 'text-rose-700' : 'text-slate-950' }}">{{ ui.eur(balance) }}</p>
+                <p class="mt-1 text-xs text-slate-500">Opérations réalisées uniquement</p>
+            </div>
+            <div class="rounded-md bg-slate-50 p-4">
+                <p class="text-sm font-medium text-slate-500">Charges restantes d'ici le salaire</p>
+                {% if plannedFlows is not null %}
+                    <p class="mt-2 text-2xl font-semibold tabular-nums text-slate-950">{{ ui.eur(plannedFlows.out) }}</p>
+                    <p class="mt-1 text-xs text-slate-500">Prélèvements, échéances et virements prévus jusqu'au {{ periodEnd|date('d/m/Y') }} inclus{% if plannedFlows.in > 0 %} · entrées prévues : {{ ui.eur(plannedFlows.in, true) }}{% endif %}</p>
+                {% else %}
+                    <p class="mt-2 text-sm font-medium text-slate-600">Non calculé</p>
+                    <p class="mt-1 text-xs text-slate-500">Aucun repère de salaire</p>
+                {% endif %}
+            </div>
+            <div class="rounded-md bg-brand-50 p-4">
+                <p class="text-sm font-medium text-brand-800">Solde prévu avant le salaire</p>
+                {% if projectedBalance is not null %}
+                    <p class="mt-2 text-2xl font-semibold tabular-nums {{ projectedBalance < 0 ? 'text-rose-700' : 'text-brand-900' }}">{{ ui.eur(projectedBalance) }}</p>
+                    <p class="mt-1 text-xs text-brand-800">le {{ periodEnd|date('d/m/Y') }}, veille du salaire du {{ referenceDate|date('d/m') }}</p>
+                {% else %}
+                    <p class="mt-2 text-sm font-medium text-brand-900">Aucune date de référence</p>
+                    <p class="mt-1 text-xs text-brand-800">Cochez « Repère de salaire » sur une récurrence de revenu.</p>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    {% if focusMessage %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status" data-focus-notice><i class="fa-solid fa-circle-info mr-1" aria-hidden="true"></i>{{ focusMessage }}</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_28rem]">
+        {% include 'bank/_account_real_transactions.html.twig' %}
+        {% include 'bank/_account_planned_transactions.html.twig' %}
+    </div>
+</div>
+{% endblock %}

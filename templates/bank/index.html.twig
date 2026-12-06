@@ -1,0 +1,372 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Banque{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set month = dashboard.month %}
+{% set scale = max(month.income_total, month.expense_total, 1) %}
+<div class="flex flex-col gap-5">
+    {% embed 'components/_page_header.html.twig' with {title: dashboard.month_start|format_date('none', 'MMMM yyyy', locale='fr')|capitalize, subtitle: 'Situation au ' ~ dashboard.today|date('d/m/Y')} %}
+        {% block actions %}
+            <a href="{{ path('app_bank_transaction_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Opération</a>
+            <a href="{{ path('app_bank_transfer_new') }}" class="btn btn-secondary"><i class="fa-solid fa-right-left" aria-hidden="true"></i> Virement</a>
+            <a href="{{ path('app_bank_calendar') }}" class="btn btn-secondary"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Échéances</a>
+            {{ include('bank/_loan_evolution.html.twig', {url: path('app_bank_evolution'), scope: 'budget', title: 'Évolution : revenus, charges et prêts', chart_label: "Graphique de l'évolution des revenus, des charges et des prêts"}) }}
+        {% endblock %}
+    {% endembed %}
+
+    {# Avertissements: ils n'apparaissent que s'il y a quelque chose a signaler. #}
+    {% for warning in lowBalanceWarnings %}
+        <div class="order-first rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900" role="alert">
+            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+            <strong>{{ accountManager.displayName(warning.account) }}</strong> : le solde prévu passe à <strong class="tabular-nums">{{ ui.eur(warning.balance) }}</strong> le {{ warning.date|date('d/m/Y') }}, sous votre seuil de {{ ui.eur(warning.threshold) }}.
+            <a href="{{ path('app_bank_calendar', {account: warning.account.publicId}) }}" class="font-semibold underline">Voir le calendrier</a>
+        </div>
+    {% endfor %}
+    {% if uncategorizedCount > 0 %}
+        <p class="order-first rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600">
+            <i class="fa-solid fa-tags text-slate-400" aria-hidden="true"></i> {{ uncategorizedCount }} opération{{ uncategorizedCount > 1 ? 's' : '' }} réalisée{{ uncategorizedCount > 1 ? 's' : '' }} sans catégorie.
+            <a href="{{ path('app_bank_transactions_categorize') }}" class="font-semibold text-brand-700 underline">Les catégoriser</a>
+        </p>
+    {% endif %}
+
+    {# Chiffres clés #}
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-slate-500">Solde des comptes courants
+                {{ include('components/_help.html.twig', {text: 'Somme des soldes réels de vos comptes courants aujourd\'hui. L\'épargne et les prêts n\'y figurent pas.'}) }}
+            </p>
+            <p class="mt-2 text-2xl font-semibold tabular-nums {{ dashboard.real_balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(dashboard.real_balance) }}</p>
+            <p class="mt-1 text-xs text-slate-500">Fin de mois prévue : <span class="font-semibold tabular-nums {{ dashboard.projected_month_end < 0 ? 'text-rose-700' : 'text-slate-700' }}">{{ ui.eur(dashboard.projected_month_end) }}</span></p>
+        </div>
+        <div class="rounded-lg border-2 border-brand-200 bg-brand-50/60 p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-brand-800">Reste à vivre
+                {{ include('components/_help.html.twig', {text: 'Ce qu\'il vous restera sur vos comptes courants la veille du prochain salaire, une fois déduit tout ce qui est prévu d\'ici là.'}) }}
+            </p>
+            <p class="mt-2 text-2xl font-semibold tabular-nums {{ dashboard.reste_a_vivre < 0 ? 'text-rose-700' : 'text-brand-900' }}">{{ ui.eur(dashboard.reste_a_vivre) }}</p>
+            <p class="mt-1 text-xs text-brand-800">
+                {% if dashboard.next_salary_date %}
+                    Salaire le {{ dashboard.next_salary_date|date('d/m') }}, dans {{ dashboard.days_to_salary }} jour{{ dashboard.days_to_salary > 1 ? 's' : '' }}
+                    {% if dashboard.daily_allowance is not null and dashboard.reste_a_vivre > 0 %} · soit {{ ui.eur(dashboard.daily_allowance) }} par jour{% endif %}
+                    {% if pace.days >= 3 and dashboard.daily_allowance is not null and dashboard.reste_a_vivre > 0 %}
+                        <span class="mt-1 block {{ pace.per_day > dashboard.daily_allowance ? 'font-semibold text-amber-800' : '' }}" data-tippy-content="Dépenses courantes (hors récurrences et mensualités) depuis la paie du {{ pace.start|date('d/m') }} : {{ ui.eur(pace.spent) }} en {{ pace.days }} jours.">
+                            Votre rythme depuis la paie : {{ ui.eur(pace.per_day) }} par jour{{ pace.per_day > dashboard.daily_allowance ? ' — au-dessus de ce qu\'il vous reste par jour' : '' }}
+                        </span>
+                    {% endif %}
+                {% else %}
+                    Aucun salaire planifié : cochez « Repère de salaire » sur une récurrence de revenu.
+                {% endif %}
+            </p>
+        </div>
+        <div class="rounded-lg border border-slate-200 bg-white p-4">
+            <p class="flex items-center gap-1 text-sm font-medium text-slate-500">Capital restant dû (prêts en cours)
+                {{ include('components/_help.html.twig', {text: 'Capital restant dû et mensualités des prêts en cours. Les prêts terminés ou incomplets ne sont pas comptés.'}) }}
+            </p>
+            <p class="mt-2 text-2xl font-semibold tabular-nums text-slate-900">{{ ui.eur(dashboard.loans.totals.remaining) }}</p>
+            <p class="mt-1 text-xs text-slate-500">
+                {{ dashboard.loans.totals.count }} prêt{{ dashboard.loans.totals.count > 1 ? 's' : '' }} · <span class="font-semibold tabular-nums text-slate-700">{{ ui.eur(dashboard.loans.totals.monthly) }}</span> par mois ·
+                <a href="{{ path('app_bank_loans') }}" class="font-medium text-brand-700 hover:text-brand-900">Détail</a>
+            </p>
+            {{ include('bank/_loan_monthly_note.html.twig', {totals: dashboard.loans.totals}) }}
+            {% if debtCapacity is not null %}
+                <p class="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
+                    {% if debtCapacity.debt_ratio is not null %}
+                        Taux d'endettement : <span class="font-semibold tabular-nums {{ debtCapacity.debt_ratio > debtCapacity.limit ? 'text-rose-700' : 'text-slate-900' }}">{{ debtCapacity.debt_ratio|number_format(1, ',', ' ') }}&nbsp;%</span>
+                        <span class="text-slate-500">({{ ui.eur(debtCapacity.loans) }} de mensualités pour {{ ui.eur(debtCapacity.income) }} de revenus récurrents par mois ; repère {{ debtCapacity.limit|number_format(0) }}&nbsp;%)</span>
+                    {% else %}
+                        Taux d'endettement : non calculable, aucune récurrence de revenu active.
+                    {% endif %}
+                </p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 gap-5 2xl:grid-cols-3">
+    <div class="flex flex-col gap-5 2xl:col-span-2">
+    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        {# À vérifier #}
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                <div>
+                    <h2 class="text-lg font-semibold">À vérifier <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">{{ dashboard.to_verify|length }}</span></h2>
+                    <p class="text-xs text-slate-500">Récurrences et échéances de prêt passées en réelles automatiquement.</p>
+                </div>
+                <a href="{{ path('app_bank_alerts') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Paramétrer l'alerte</a>
+            </div>
+            <div class="divide-y divide-slate-100">
+                {% for transaction in dashboard.to_verify|slice(0, 6) %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                        <div class="min-w-0">
+                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                            <p class="text-xs text-slate-500">{{ transaction.date|date('d/m/Y') }} · {{ accountManager.displayName(transaction.account) }}</p>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-3">
+                            <span class="font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</span>
+                            {{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction, return_context: 'dashboard'}) }}
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-6 text-center text-sm text-slate-500"><i class="fa-regular fa-circle-check text-emerald-600"></i> Tout est vérifié.</p>
+                {% endfor %}
+            </div>
+            {% if dashboard.to_verify|length > 6 %}
+                <div class="border-t border-slate-100 px-5 py-2.5 text-right"><a href="{{ path('app_bank_transactions', {list_verified: 'unverified', range: 'all'}) }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Voir les {{ dashboard.to_verify|length }} opérations →</a></div>
+            {% endif %}
+        </section>
+
+        {# Sept prochains jours #}
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                <div>
+                    <h2 class="text-lg font-semibold">Les 7 prochains jours</h2>
+                    <p class="text-xs text-slate-500">Ce qui va être prélevé ou versé.</p>
+                </div>
+                <a href="{{ path('app_bank_calendar') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Calendrier</a>
+            </div>
+            <div class="divide-y divide-slate-100">
+                {% for transaction in dashboard.upcoming|slice(0, 8) %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
+                        <div class="min-w-0">
+                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                            <p class="text-xs text-slate-500">{{ transaction.date|format_date('none', 'EEEE d MMMM', locale='fr')|capitalize }} · {{ accountManager.displayName(transaction.account) }}</p>
+                        </div>
+                        <span class="shrink-0 font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</span>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-6 text-center text-sm text-slate-500">Rien de prévu dans les sept jours.</p>
+                {% endfor %}
+            </div>
+            {% if dashboard.upcoming|length > 8 %}
+                <div class="border-t border-slate-100 px-5 py-2.5 text-right"><a href="{{ path('app_bank_calendar') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">{{ dashboard.upcoming|length - 8 }} de plus →</a></div>
+            {% endif %}
+        </section>
+    </div>
+
+    {# Le mois: réalisé et à venir, côte à côte #}
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 class="text-lg font-semibold">Le mois en cours {{ include('components/_help.html.twig', {text: 'Revenus : entrées de nature « revenu ». Dépenses : remboursements déduits. Les virements internes, les emprunts reçus et les retraits d\'épargne n\'y figurent pas.'}) }}</h2>
+            <p class="text-xs text-slate-500"><span class="mr-3 inline-flex items-center gap-1"><span class="inline-block h-2.5 w-2.5 rounded-sm bg-slate-500"></span> réalisé</span><span class="inline-flex items-center gap-1"><span class="inline-block h-2.5 w-2.5 rounded-sm border border-slate-400 bg-slate-200"></span> prévu d'ici la fin du mois</span></p>
+        </div>
+        {% if month.income_planned + month.expense_planned <= 0 %}
+            <p class="mt-2 text-xs text-slate-500">Plus rien de prévu d'ici la fin du mois : ces montants ne bougeront qu'avec vos prochaines saisies.</p>
+        {% endif %}
+        <div class="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div class="space-y-4">
+                {% for row in [
+                    {label: 'Revenus', real: month.income_real, planned: month.income_planned, total: month.income_total, solid: 'bg-emerald-600', light: 'bg-emerald-200', verb: 'encaissés', sign: '+'},
+                    {label: 'Dépenses', real: month.expense_real, planned: month.expense_planned, total: month.expense_total, solid: 'bg-rose-600', light: 'bg-rose-200', verb: 'dépensés', sign: '-'},
+                ] %}
+                    <div>
+                        <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+                            <span class="font-medium text-slate-700">{{ row.label }}</span>
+                            <span class="tabular-nums text-slate-600"><span class="font-semibold text-slate-900">{{ ui.eur(row.real) }}</span> {{ row.verb }}{% if row.planned > 0 %} · {{ ui.eur(row.planned) }} à venir{% endif %}</span>
+                        </div>
+                        <div class="mt-1.5 flex h-3 gap-0.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label="{{ row.label }} : {{ row.real|number_format(2, ',', ' ') }} € réalisés, {{ row.planned|number_format(2, ',', ' ') }} € prévus">
+                            {% if row.real > 0 %}<div class="{{ row.solid }} h-3 rounded-l-full" style="width: {{ (row.real / scale * 100)|round(2) }}%"></div>{% endif %}
+                            {% if row.planned > 0 %}<div class="{{ row.light }} h-3" style="width: {{ (row.planned / scale * 100)|round(2) }}%"></div>{% endif %}
+                        </div>
+                        <p class="mt-1 text-xs text-slate-500">Total attendu sur le mois : <span class="tabular-nums">{{ ui.eur(row.total) }}</span></p>
+                    </div>
+                {% endfor %}
+            </div>
+            <div class="rounded-md bg-slate-50 p-4">
+                <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Résultat du mois <span class="font-normal normal-case tracking-normal">(revenus moins dépenses)</span></p>
+                <dl class="mt-2 space-y-2 text-sm">
+                    <div class="flex items-baseline justify-between gap-3"><dt class="text-slate-600">À ce jour</dt><dd class="font-semibold tabular-nums {{ ui.tone(month.net_real) }}">{{ ui.eur(month.net_real, true) }}</dd></div>
+                    <div class="flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2"><dt class="text-slate-600">Prévu en fin de mois</dt><dd class="text-lg font-semibold tabular-nums {{ ui.tone(month.net_total) }}">{{ ui.eur(month.net_total, true) }}</dd></div>
+                </dl>
+                <a href="{{ path('app_bank_report') }}" class="mt-3 inline-block text-xs font-medium text-brand-700 hover:text-brand-900">Bilan des mois terminés →</a>
+            </div>
+        </div>
+    </section>
+
+    {# Comptes: en premier sur telephone (usage principal: consulter les soldes). #}
+    <section class="order-first rounded-lg border border-slate-200 bg-white lg:order-none">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold">Mes comptes</h2>
+            <a href="{{ path('app_bank_accounts') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Gérer</a>
+        </div>
+        {% set accountRows = dashboard.current_accounts|merge(dashboard.other_accounts) %}
+        {# Telephone: une carte par compte #}
+        <ul class="divide-y divide-slate-100 md:hidden">
+            {% for row in accountRows %}
+                <li class="px-4 py-3">
+                    <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="flex min-h-[44px] items-center justify-between gap-3">
+                        <span class="flex min-w-0 items-center gap-2 font-medium text-slate-900">
+                            {{ include('bank/_account_type_badge.html.twig', {type: row.type, label: row.type_label}) }}
+                            <span class="truncate">{{ row.name }}</span>
+                        </span>
+                        <span class="shrink-0 text-lg font-semibold tabular-nums {{ row.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.balance) }}</span>
+                    </a>
+                    <dl class="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-slate-500">
+                        <div><dt>Avant le salaire</dt><dd class="tabular-nums text-slate-700 {{ row.projected_reference_balance is not null and row.projected_reference_balance < 0 ? 'font-semibold text-rose-700' : '' }}">{{ row.projected_reference_balance is not null ? ui.eur(row.projected_reference_balance) : '—' }}</dd></div>
+                        <div><dt>En fin de mois</dt><dd class="tabular-nums text-slate-700 {{ row.projected_month_end < 0 ? 'font-semibold text-rose-700' : '' }}">{{ ui.eur(row.projected_month_end) }}</dd></div>
+                        <div class="col-span-2"><dt>Entrées / sorties du mois</dt><dd class="tabular-nums"><span class="text-emerald-700">+{{ row.income_real|number_format(2, ',', ' ') }} €</span> <span class="text-slate-400" aria-hidden="true">/</span> <span class="text-rose-700">−{{ row.expense_real|number_format(2, ',', ' ') }} €</span></dd></div>
+                    </dl>
+                </li>
+            {% else %}
+                <li class="px-5 py-8 text-center text-sm text-slate-500">Aucun compte. <a href="{{ path('app_bank_account_new') }}" class="font-medium text-brand-700">Créer un compte</a></li>
+            {% endfor %}
+        </ul>
+        <div class="hidden overflow-x-auto md:block">
+            <table class="min-w-full text-sm">
+                <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                    <tr>
+                        <th scope="col" class="px-5 py-2">Compte</th>
+                        <th scope="col" class="px-5 py-2 text-right">Solde aujourd'hui</th>
+                        <th scope="col" class="px-5 py-2 text-right" data-tippy-content="Entrées et sorties réalisées depuis le début du mois : hors virements internes, emprunts reçus et retraits d'épargne ; remboursements déduits des sorties">Entrées / sorties du mois</th>
+                        <th scope="col" class="px-5 py-2 text-right" data-tippy-content="Solde attendu la veille du prochain salaire">Solde avant le salaire</th>
+                        <th scope="col" class="px-5 py-2 text-right">Solde en fin de mois</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    {% for row in accountRows %}
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-5 py-3">
+                                <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="flex items-center gap-2 font-medium text-slate-900 hover:text-brand-700">
+                                    {{ include('bank/_account_type_badge.html.twig', {type: row.type, label: row.type_label}) }}
+                                    <span class="truncate">{{ row.name }}</span>
+                                </a>
+                            </td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums {{ row.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.balance) }}</td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right tabular-nums"><span class="text-emerald-700">+{{ row.income_real|number_format(2, ',', ' ') }} €</span> <span class="text-slate-400" aria-hidden="true">/</span> <span class="text-rose-700">−{{ row.expense_real|number_format(2, ',', ' ') }} €</span></td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right tabular-nums {{ row.projected_reference_balance is not null and row.projected_reference_balance < 0 ? 'font-semibold text-rose-700' : '' }}">{{ row.projected_reference_balance is not null ? ui.eur(row.projected_reference_balance) : '—' }}</td>
+                            <td class="whitespace-nowrap px-5 py-3 text-right tabular-nums {{ row.projected_month_end < 0 ? 'font-semibold text-rose-700' : '' }}">{{ ui.eur(row.projected_month_end) }}</td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="5" class="px-5 py-8 text-center text-slate-500">Aucun compte. <a href="{{ path('app_bank_account_new') }}" class="font-medium text-brand-700">Créer un compte</a></td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+        <section class="rounded-lg border border-slate-200 bg-white">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                <h2 class="text-lg font-semibold">Dernières opérations</h2>
+                <a href="{{ path('app_bank_transactions') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Tout voir</a>
+            </div>
+            <div class="divide-y divide-slate-100">
+                {% for transaction in recentTransactions %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm hover:bg-slate-50">
+                        <div class="flex min-w-0 items-center gap-3">
+                            <span class="w-12 shrink-0 text-xs text-slate-500">{{ transaction.date|date('d/m') }}</span>
+                            <div class="min-w-0">
+                                <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                                <p class="truncate text-xs text-slate-500">{{ accountManager.displayName(transaction.account) }}{% if transaction.category %} · {{ transaction.category.name }}{% endif %}</p>
+                            </div>
+                        </div>
+                        <div class="flex shrink-0 items-center gap-3">
+                            <span class="font-semibold tabular-nums {{ ui.tone(transaction.amount) }}">{{ ui.eur(transaction.amount) }}</span>
+                            {{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction, return_context: 'dashboard'}) }}
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-8 text-center text-sm text-slate-500">Aucune opération.</p>
+                {% endfor %}
+            </div>
+        </section>
+
+    </div>
+        <div class="space-y-4">
+            <section class="rounded-lg border border-slate-200 bg-white p-5">
+                <h2 class="text-lg font-semibold">Dépenses par catégorie</h2>
+                <p class="mb-4 text-xs text-slate-500">Dépenses réalisées ce mois, hors virements internes.</p>
+                {% set expenseRows = dashboard.category_expense_rows %}
+                {% if expenseRows|length > 0 %}
+                    {% set expenseTotal = expenseRows|reduce((carry, row) => carry + row.amount, 0) %}
+                    <div class="h-56"
+                         data-controller="bank-chart"
+                         data-bank-chart-caption-value="réalisées ce mois"
+                         data-bank-chart-labels-value="{{ expenseRows|map(row => row.label)|json_encode|e('html_attr') }}"
+                         data-bank-chart-values-value="{{ expenseRows|map(row => row.amount)|json_encode|e('html_attr') }}"
+                         data-bank-chart-colors-value="{{ expenseRows|map(row => row.color)|json_encode|e('html_attr') }}">
+                        <canvas data-bank-chart-target="canvas" role="img" aria-label="Répartition des dépenses réalisées du mois par catégorie"></canvas>
+                    </div>
+                    <ul class="mt-4 space-y-1.5">
+                        {% for row in expenseRows %}
+                            <li class="flex items-center justify-between gap-3 text-sm">
+                                <span class="flex min-w-0 items-center gap-2">
+                                    {{ include('bank/_category_icon.html.twig', {icon: row.icon, color: row.color}) }}
+                                    <span class="truncate">{{ row.label }}</span>
+                                </span>
+                                <span class="whitespace-nowrap tabular-nums text-slate-600">{{ ui.eur(row.amount) }} <span class="text-xs text-slate-500">({{ expenseTotal > 0 ? (row.amount / expenseTotal * 100)|number_format(1, ',', ' ') : '0' }} %)</span></span>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-sm text-slate-500">Aucune dépense réalisée ce mois.</p>
+                {% endif %}
+            </section>
+
+            {% set visible_goals = goalRows|filter(row => row.current > 0 or row.goal.linkedAccount or row.goal.linkedRule) %}
+            {% if budgetRows %}
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                    <h2 class="text-lg font-semibold">Budgets</h2>
+                    <a href="{{ path('app_bank_budgets') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Gérer</a>
+                </div>
+                <div class="divide-y divide-slate-100">
+                    {% for row in budgetRows %}
+                        {% set barClass = row.status == 'over' ? 'bg-rose-600' : (row.status == 'risk' ? 'bg-amber-500' : 'bg-brand-700') %}
+                        <div class="px-5 py-3">
+                            <div class="flex items-center justify-between gap-3 text-sm">
+                                <span class="flex min-w-0 items-center gap-2 font-medium">
+                                    <span class="h-2 w-2 shrink-0 rounded-full" style="background-color: {{ row.budget.category.color }}"></span>
+                                    <span class="truncate">{{ row.budget.category.name }}</span>
+                                    {% if row.status == 'over' %}
+                                        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700 ring-1 ring-inset ring-rose-600/20"><i class="fa-solid fa-triangle-exclamation text-xs"></i> Dépassé</span>
+                                    {% elseif row.status == 'risk' %}
+                                        <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20"><i class="fa-solid fa-eye text-xs"></i> À surveiller</span>
+                                    {% endif %}
+                                </span>
+                                <span class="shrink-0 tabular-nums">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</span>
+                            </div>
+                            <div class="mt-2 h-2 rounded-full bg-slate-100"><div class="h-2 rounded-full {{ barClass }}" style="width: {{ row.rate > 100 ? 100 : row.rate }}%"></div></div>
+                        </div>
+                    {% else %}
+                        <p class="px-5 py-4 text-sm text-slate-500">Aucun budget actif. <a href="{{ path('app_bank_budgets') }}" class="font-medium text-brand-700 hover:text-brand-900">Créer un budget</a></p>
+                    {% endfor %}
+                </div>
+            </section>
+
+            {% endif %}
+            {% if visible_goals %}
+            <section class="rounded-lg border border-slate-200 bg-white">
+                <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+                    <h2 class="text-lg font-semibold">Objectifs</h2>
+                    <a href="{{ path('app_bank_goals') }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Gérer</a>
+                </div>
+                <div class="divide-y divide-slate-100">
+                    {% for row in visible_goals %}
+                        <div class="px-5 py-3 text-sm">
+                            <div class="flex items-center justify-between gap-3">
+                                <span class="flex min-w-0 items-center gap-2 font-medium">
+                                    <span class="truncate">{{ row.goal.name }}</span>
+                                    {% if row.achieved %}<span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 ring-1 ring-inset ring-emerald-600/20"><i class="fa-solid fa-trophy text-xs"></i> Atteint</span>{% endif %}
+                                </span>
+                                <span class="shrink-0 tabular-nums">{{ row.rate|number_format(0) }} %</span>
+                            </div>
+                            <div class="mt-2 h-2 rounded-full bg-slate-100"><div class="h-2 rounded-full {{ row.achieved ? 'bg-emerald-500' : 'bg-brand-700' }}" style="width: {{ row.rate }}%"></div></div>
+                            <p class="mt-1 text-xs tabular-nums text-slate-500">{{ row.current|number_format(2, ',', ' ') }} / {{ row.goal.targetAmount|number_format(2, ',', ' ') }} €</p>
+                        </div>
+                    {% else %}
+                        <p class="px-5 py-4 text-sm text-slate-500">Aucun objectif actif. <a href="{{ path('app_bank_goals') }}" class="font-medium text-brand-700 hover:text-brand-900">Créer un objectif</a></p>
+                    {% endfor %}
+                </div>
+            </section>
+            {% endif %}
+            {% if not budgetRows or not visible_goals %}
+                <p class="px-1 text-xs text-slate-500">
+                    {% if not budgetRows %}<a href="{{ path('app_bank_budgets') }}" class="font-medium text-brand-700 hover:text-brand-900">Créer des budgets</a>{% endif %}
+                    {% if not budgetRows and not visible_goals %} · {% endif %}
+                    {% if not visible_goals %}<a href="{{ path('app_bank_goals') }}" class="font-medium text-brand-700 hover:text-brand-900">{{ goalRows ? 'Alimenter vos objectifs' : 'Créer un objectif' }}</a>{% endif %}
+                </p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

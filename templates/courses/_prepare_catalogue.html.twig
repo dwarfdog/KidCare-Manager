@@ -1,0 +1,82 @@
+{# Le choix des produits de « Mes courses » et du catalogue: familles, recherche, articles. Inclus par prepare.html.twig, dans le composant Alpine courseShop. #}
+        <section x-show="mode === 'prepare'" :class="view === 'prepare' && pane === 'list' ? 'hidden lg:block' : ''" class="min-w-0 rounded-lg border border-slate-200 bg-white" aria-label="Choisir des produits">
+            <div class="border-b border-slate-200 px-4 py-3">
+                <div class="flex items-center gap-2">
+                    <label class="relative block min-w-0 grow">
+                        <span class="sr-only">Chercher un produit</span>
+                        <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500" aria-hidden="true"></i>
+                        <input type="search" x-model.debounce.150ms="q" placeholder="Chercher un produit : lait, pâtes, lessive…" class="field py-2.5 pl-9 pr-3">
+                    </label>
+                    {# Code-barres au telephone : viser un produit l'ajoute a la liste, ouvre sa fiche ou la complete (adresses: « scan », posees par prepare.html.twig). #}
+                    {% include 'courses/_scan_dialog.html.twig' %}
+                </div>
+                <div class="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 text-sm md:flex-wrap md:overflow-visible" x-show="q === ''">
+                    <button type="button" x-show="usualCount > 0" @click="pick('usual')" :class="family === 'usual' ? 'border-brand-600 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-2 font-medium md:py-1.5"><i class="fa-solid fa-star text-xs" aria-hidden="true"></i> Mes habituels</button>
+                    <button type="button" @click="pick('all')" :class="family === 'all' ? 'border-brand-600 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-2 font-medium md:py-1.5">Tout</button>
+                    <template x-for="one in families" :key="one.id">
+                        <button type="button" @click="pick(one.id)" :class="family === one.id ? 'border-brand-600 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-2 font-medium md:py-1.5"><i :class="'fa-solid fa-' + one.icon" class="text-xs" aria-hidden="true"></i> <span x-text="one.name"></span> <span class="text-xs opacity-90" x-text="one.count"></span></button>
+                    </template>
+                    <button type="button" x-show="orphanCount > 0" @click="pick('none')" :class="family === 'none' ? 'border-brand-600 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'" class="shrink-0 rounded-full border px-3 py-2 font-medium md:py-1.5">Sans famille</button>
+                </div>
+                <div class="mt-2 flex flex-wrap gap-1.5 text-sm" x-show="q === '' && currentFamily && currentFamily.subs.length">
+                    <button type="button" @click="sub = null; limit = 48" :class="sub === null ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'" class="rounded-full px-3 py-1.5 font-medium">Toute la famille</button>
+                    <template x-for="one in (currentFamily ? currentFamily.subs : [])" :key="one.id">
+                        <button type="button" @click="sub = one.id; limit = 48" :class="sub === one.id ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'" class="rounded-full px-3 py-1.5 font-medium"><span x-text="one.name"></span> <span class="opacity-90" x-text="one.count"></span></button>
+                    </template>
+                    <button type="button" x-show="unfiled > 0" @click="sub = 'none'; limit = 48" :class="sub === 'none' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'" class="rounded-full px-3 py-1.5 font-medium">À ranger <span class="opacity-90" x-text="unfiled"></span></button>
+                </div>
+                <p class="mt-2 text-sm text-slate-500" x-show="q !== ''" x-text="filtered.length + ' produit' + (filtered.length > 1 ? 's' : '') + ' pour « ' + q + ' »'"></p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 p-4 sm:grid-cols-3" :class="view === 'catalogue' ? 'lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6' : 'lg:grid-cols-4 min-[1800px]:grid-cols-5'">
+                <template x-for="item in visible" :key="item.key">
+                    <article class="flex flex-col rounded-lg border border-slate-200 bg-white transition hover:border-slate-300 hover:shadow-sm" :class="inList(item.key) ? 'ring-2 ring-brand-600' : ''">
+                        <a :href="cardUrl(item.key)" :data-card-url="cardUrl(item.key)" class="block rounded-t-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-600" :aria-label="'Détail de ' + item.name">
+                            <div class="flex h-24 items-center justify-center overflow-hidden rounded-t-lg bg-slate-50">
+                                <template x-if="item.image"><img :src="item.image" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-contain p-1.5"></template>
+                                <template x-if="!item.image"><i class="fa-solid fa-basket-shopping text-2xl text-slate-300" aria-hidden="true"></i></template>
+                            </div>
+                            <p class="px-3 pt-2 text-sm font-semibold leading-snug text-slate-900" x-text="item.name"></p>
+                        </a>
+                        <ul class="mt-1.5 space-y-1 px-3 text-xs">
+                            <template x-for="(price, index) in item.chains.slice(0, 3)" :key="price.k">
+                                <li class="flex items-center gap-1.5" :class="index === 0 && price.c && item.chains.length > 1 ? 'font-semibold text-brand-700' : 'text-slate-600'">
+                                    <template x-if="chainLogo(price.k)"><img :src="chainLogo(price.k)" data-logo :alt="chainName(price.k)" class="course-logo h-5 w-5 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(price.k)"><span class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-xs font-bold text-slate-700" x-text="initials(price.k)" :title="chainName(price.k)"></span></template>
+                                    <span class="truncate" x-text="chainName(price.k)"></span>
+                                    <span class="ml-auto whitespace-nowrap tabular-nums" x-text="price.t"></span>
+                                    <i x-show="price.old" class="fa-regular fa-clock text-xs text-slate-500" :title="'Prix ancien, relevé le ' + price.d" role="img" :aria-label="'Prix ancien, relevé le ' + price.d"></i>
+                                    <i x-show="price.src === 'web'" class="fa-solid fa-globe text-xs text-slate-500" :title="'Prix trouvé sur le web le ' + price.d" role="img" :aria-label="'Prix trouvé sur le web le ' + price.d"></i>
+                                    <i x-show="price.src === 'shelf'" class="fa-solid fa-tag text-xs text-slate-500" :title="'Prix vu en rayon le ' + price.d" role="img" :aria-label="'Prix vu en rayon le ' + price.d"></i>
+                                    <i x-show="price.p" class="fa-solid fa-percent text-xs text-emerald-700" :title="'Payé ' + price.p + ' en promotion le ' + price.d" role="img" :aria-label="'Payé ' + price.p + ' en promotion le ' + price.d"></i><span x-show="price.p" class="sr-only" x-text="price.p ? 'payé ' + price.p + ' en promotion' : ''"></span>
+                                </li>
+                            </template>
+                            <li x-show="item.chains.length > 3" class="text-slate-500" x-text="'et ' + (item.chains.length - 3) + ' autre' + (item.chains.length - 3 > 1 ? 's enseignes' : ' enseigne')"></li>
+                            <li x-show="item.chains.length === 0" class="text-slate-500">Pas de prix dans vos magasins d'habitude</li>
+                            <li x-show="item.missing > 0" class="text-amber-800"><i class="fa-solid fa-triangle-exclamation text-xs" aria-hidden="true"></i> <span x-text="item.missing + ' article' + (item.missing > 1 ? 's' : '') + ' à compléter'"></span></li>
+                        </ul>
+                        <div class="mt-auto p-3 pt-2.5">
+                            <template x-if="!inList(item.key)">
+                                <button type="button" @click="add(item)" :disabled="busy" class="btn w-full min-h-[2.75rem] border border-brand-700 text-brand-700 hover:bg-brand-50 sm:min-h-0"><i class="fa-solid fa-plus text-xs" aria-hidden="true"></i> Ajouter</button>
+                            </template>
+                            <template x-if="inList(item.key)">
+                                <div class="flex items-center justify-between rounded-md bg-brand-700 text-white">
+                                    <button type="button" @click="less(item)" :disabled="busy" class="h-11 w-11 rounded-l-md text-base font-bold hover:bg-brand-800 sm:h-9 sm:w-10" :aria-label="'Retirer un ' + item.name">−</button>
+                                    <span class="text-sm font-semibold tabular-nums" x-text="lineOf(item.key) ? lineOf(item.key).qtyText : ''"></span>
+                                    <button type="button" @click="more(item)" :disabled="busy" class="h-11 w-11 rounded-r-md text-base font-bold hover:bg-brand-800 sm:h-9 sm:w-10" :aria-label="'Ajouter un ' + item.name">+</button>
+                                </div>
+                            </template>
+                        </div>
+                    </article>
+                </template>
+            </div>
+            <div class="px-4 pb-5 text-center" x-show="filtered.length > limit">
+                <button type="button" @click="limit += 48" class="btn btn-secondary" x-text="'Voir la suite (' + (filtered.length - limit) + ')'"></button>
+            </div>
+            <div class="px-4 pb-8 pt-2 text-center text-sm text-slate-500" x-show="filtered.length === 0">
+                <p x-show="q !== ''">Aucun produit du catalogue ne correspond.</p>
+                <p x-show="q === ''">Aucun produit ici pour l'instant.</p>
+                {% if view != 'catalogue' %}
+                    <button type="button" x-show="q !== ''" @click="freeLabel = q; addFree(); q = ''" class="btn mt-3 border border-brand-700 text-brand-700 hover:bg-brand-50">Ajouter « <span x-text="q"></span> » à la liste, hors catalogue</button>
+                {% endif %}
+            </div>
+        </section>

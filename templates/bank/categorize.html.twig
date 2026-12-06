@@ -1,0 +1,55 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Catégoriser{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+<div class="space-y-4">
+    {% embed 'components/_page_header.html.twig' with {title: 'Catégoriser en série', back: {url: (path('app_bank_transactions')), label: 'Opérations'}} %}
+        {% block subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">
+            {% if total > 0 %}{{ total }} opération{{ total > 1 ? 's' : '' }} sans catégorie{% if total > rows|length %}, les {{ rows|length }} plus récentes ci-dessous{% endif %}. La catégorie proposée est celle que vous avez le plus souvent choisie pour le même libellé.
+            {% else %}Toutes vos opérations ont une catégorie.{% endif %}
+        </p>{% endblock %}
+    {% endembed %}
+
+    {% if rows %}
+        <form method="post" class="rounded-lg border border-slate-200 bg-white">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_transactions_categorize') }}">
+            <div class="overflow-x-auto">
+                <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                        <tr><th data-table-sort-target="header" data-sort="date" class="px-5 py-3">Date</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-3">Libellé</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-3">Compte</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-3 text-right">Montant</th><th class="px-5 py-3">Catégorie</th></tr>
+                    </thead>
+                    <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                        {% for row in rows %}
+                            <tr>
+                                <td class="whitespace-nowrap px-5 py-2 text-slate-500">{{ row.transaction.date|date('d/m/Y') }}{% if not row.transaction.real %} <span class="text-xs text-cyan-700">prévue</span>{% endif %}</td>
+                                <td class="max-w-xs px-3 py-2"><a href="{{ path('app_bank_transaction_edit', {publicId: row.transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a></td>
+                                <td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ accountManager.displayName(row.transaction.account) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(row.transaction.amount) }}">{{ ui.eur(row.transaction.amount) }}</td>
+                                <td class="px-5 py-2">
+                                    <select name="categories[{{ row.transaction.publicId }}]" aria-label="Catégorie de {{ row.label }}" class="w-full min-w-[12rem] rounded-md border px-2 py-1.5 text-sm {{ row.suggestion ? 'border-brand-400 bg-brand-50' : 'border-slate-300' }}">
+                                        <option value="">— Laisser sans catégorie —</option>
+                                        {{ ui.category_options(categoryGroups, row.suggestion ? row.suggestion.publicId : null) }}
+                                    </select>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 border-t border-slate-200 px-5 py-3">
+                <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer les catégories</button>
+                <p class="text-xs text-slate-500">Les lignes sur fond vert portent une proposition : vérifiez-les avant d'enregistrer.</p>
+            </div>
+        </form>
+    {% else %}
+        <div class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">
+            <i class="fa-solid fa-circle-check text-2xl text-emerald-600"></i>
+            <p class="mt-2">Rien à catégoriser.</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

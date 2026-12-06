@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: title, back: {url: path('app_bank_goals'), label: 'Épargne et objectifs'}} %}{% endembed %}
+<div class="max-w-2xl rounded-lg border border-slate-200 bg-white p-6">
+    {{ form_start(form) }}
+        {{ include('bank/_goal_form_fields.html.twig', {form: form}) }}
+        <div class="mt-2 flex flex-wrap gap-3">
+            <button class="btn btn-primary">Enregistrer</button>
+            <a href="{{ path('app_bank_goals') }}" class="btn btn-secondary">Annuler</a>
+        </div>
+    {{ form_end(form) }}
+</div>
+{% endblock %}

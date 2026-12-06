@@ -1,0 +1,78 @@
+{# Telephone et tablette (moins de 1024 px).
+   - Pastilles: les rubriques principales de l'espace ouvert, sur une seule ligne qui defile (plus la rubrique
+     courante si elle est rangee dans un groupe).
+   - Barre du bas: les quatre espaces et « Menu », qui ouvre toutes les rubriques de l'espace (sur l'Accueil et les
+     pages hors espace: les raccourcis, premier groupe de chaque espace), avec les compteurs « a faire ».
+   En mode « en magasin » (Courses), pastilles et barre s'effacent pour laisser l'ecran a la liste. #}
+{% if nav.current and nav.current.groups is not empty %}
+    {% set main_items = nav.current.groups[0].items %}
+    <nav class="app-chips border-b border-slate-200 bg-white lg:hidden print:hidden" aria-label="Rubriques {{ nav.current.label }}" data-prefetch>
+        <ul class="flex gap-2 overflow-x-auto px-4 py-2.5 [scrollbar-width:none] sm:px-6 [&::-webkit-scrollbar]:hidden">
+            {% for item in main_items %}
+                <li class="shrink-0"><a href="{{ item.url }}" {{ item.active ? 'aria-current="page"' : '' }} class="app-chip inline-flex h-9 items-center rounded-full px-3.5 text-sm font-medium {{ item.active ? 'is-active bg-brand-700 text-white' : 'bg-slate-100 text-slate-700' }}">{{ item.label }}</a></li>
+            {% endfor %}
+            {% if nav.page and nav.page not in main_items %}
+                <li class="shrink-0"><a href="{{ nav.page.url }}" aria-current="page" class="app-chip is-active inline-flex h-9 items-center rounded-full bg-brand-700 px-3.5 text-sm font-medium text-white">{{ nav.page.label }}</a></li>
+            {% endif %}
+            <li class="shrink-0"><button type="button" onclick="document.getElementById('app-menu-sheet').showModal()" aria-haspopup="dialog" class="app-chip inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-300 px-3.5 text-sm font-medium text-slate-700"><i class="fa-solid fa-ellipsis text-xs" aria-hidden="true"></i> Tout</button></li>
+        </ul>
+    </nav>
+{% endif %}
+
+<div class="lg:hidden print:hidden">
+    <nav class="app-bottom-bar fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur" aria-label="Espaces" data-prefetch>
+        <ul class="grid grid-cols-5">
+            {% for space in nav.spaces %}
+                <li>
+                    <a href="{{ space.url }}" {{ space.active ? 'aria-current="page"' : '' }} class="flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium {{ space.active ? 'text-brand-700' : 'text-slate-500' }}">
+                        <span class="flex h-7 w-12 items-center justify-center rounded-full {{ space.active ? 'bg-brand-100' : '' }}"><i class="fa-solid fa-{{ space.icon }} text-base" aria-hidden="true"></i></span>
+                        {{ space.label }}
+                    </a>
+                </li>
+            {% endfor %}
+            <li>
+                <button type="button" onclick="document.getElementById('app-menu-sheet').showModal()" aria-haspopup="dialog" aria-controls="app-menu-sheet" class="flex h-16 w-full flex-col items-center justify-center gap-1 text-xs font-medium text-slate-500">
+                    <span class="flex h-7 w-12 items-center justify-center rounded-full"><i class="fa-solid fa-bars text-base" aria-hidden="true"></i></span>
+                    Menu
+                </button>
+            </li>
+        </ul>
+    </nav>
+
+    {# Fenetre native: le focus y reste enferme, Echap la ferme, un toucher sur le fond aussi. #}
+    <dialog id="app-menu-sheet" aria-labelledby="app-menu-title" onclick="if (event.target === this) this.close()"
+            class="app-sheet m-0 mt-auto max-h-[85vh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-white p-0 pb-[calc(1rem+env(safe-area-inset-bottom))] text-slate-900 shadow-pop">
+        <div class="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-3">
+            <h2 id="app-menu-title" class="text-base font-semibold text-slate-900">{{ nav.current ? nav.current.label : 'Menu' }}</h2>
+            <button type="button" onclick="this.closest('dialog').close()" class="btn-icon" aria-label="Fermer le menu"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <div class="space-y-5 px-3 py-4" data-prefetch>
+            {% if nav.current and nav.current.groups is not empty %}
+                {% for group in nav.current.groups %}
+                    <section>
+                        {% if group.label %}<h3 class="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ group.label }}</h3>{% endif %}
+                        <ul class="grid grid-cols-1 gap-0.5 sm:grid-cols-2 {{ group.label ? 'app-nav-section ml-3 border-l border-slate-200' : '' }}">
+                            {% for item in group.items %}{{ include('_shell/_sheet_item.html.twig', {item: item, nested: group.label is not null}) }}{% endfor %}
+                        </ul>
+                    </section>
+                {% endfor %}
+            {% else %}
+                {# Accueil et pages hors espace: les raccourcis, premier groupe de chaque espace. #}
+                {% for shortcut in nav.shortcuts %}
+                    <section>
+                        <h3 class="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ shortcut.label }}</h3>
+                        <ul class="app-nav-section ml-3 grid grid-cols-1 gap-0.5 border-l border-slate-200 sm:grid-cols-2">
+                            {% for item in shortcut.items %}{{ include('_shell/_sheet_item.html.twig', {item: item, nested: true}) }}{% endfor %}
+                        </ul>
+                    </section>
+                {% endfor %}
+            {% endif %}
+            <section class="border-t border-slate-100 pt-4">
+                <ul class="grid grid-cols-2 gap-0.5 text-sm">
+                    <li><a href="{{ path('app_privacy_policy') }}" class="flex min-h-[44px] items-center rounded-md px-3 text-slate-600 hover:bg-slate-50">Confidentialité</a></li>
+                    <li><a href="{{ path('app_terms_of_service') }}" class="flex min-h-[44px] items-center rounded-md px-3 text-slate-600 hover:bg-slate-50">Conditions</a></li>
+                </ul>
+            </section>
+        </div>
+    </dialog>
+</div>

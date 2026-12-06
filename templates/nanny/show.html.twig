@@ -1,0 +1,161 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}{{ nanny.fullName }}{% endblock %}
+
+{% block body %}
+{{ include('care/_tabs.html.twig', {kidcare_nanny: nanny}) }}
+{% set field = 'field mt-1' %}
+{% set tool = 'btn btn-secondary min-h-[44px] md:min-h-0' %}
+{% set tool_main = 'btn btn-primary min-h-[44px] md:min-h-0' %}
+
+{% set several = kidcare_nav().nannies|length > 1 %}
+{% embed 'components/_page_header.html.twig' with {title: nanny.fullName, subtitle: [nanny.addressLine1, nanny.postalCode, nanny.city]|filter(v => v)|join(' · ')|default('Adresse non renseignée'), back: {url: path('app_nanny_index', {liste: 1}), label: 'Toutes les nounous'}} %}
+    {% block actions %}
+        <a href="{{ path('app_care_index', {publicId: nanny.publicId}) }}" class="{{ tool_main }}"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i>Planning</a>
+        <a href="{{ path('app_monthly_payment_index', {nanny: nanny.publicId}) }}" class="{{ tool }}"><i class="fa-solid fa-coins" aria-hidden="true"></i>Paiements</a>
+        <a href="{{ path('app_nanny_documents', {publicId: nanny.publicId}) }}" class="{{ tool }}"><i class="fa-solid fa-file-lines" aria-hidden="true"></i>Documents</a>
+        {% if editable %}<a href="{{ path('app_nanny_edit', {publicId: nanny.publicId}) }}" class="{{ tool }}"><i class="fa-solid fa-pen" aria-hidden="true"></i>Coordonnées</a>{% endif %}
+    {% endblock %}
+{% endembed %}
+
+<div class="space-y-5">
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
+        <div class="space-y-5">
+            {# Reglages du rattachement #}
+            <form method="post" action="{{ path('app_nanny_settings', {publicId: nanny.publicId}) }}" class="card" x-data="{ mode: '{{ assignment.weekMode }}', weeks: {{ (assignment.cycle ?: [[]])|json_encode|e('html_attr') }} }">
+                <input type="hidden" name="_token" value="{{ csrf_token('nanny_settings_' ~ nanny.publicId) }}">
+                <div class="card-header"><h2 class="card-title">Réglages</h2></div>
+                <div class="space-y-5 px-5 py-4">
+                    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <label class="field-label">Enfant gardé par défaut
+                            <select name="default_child" class="{{ field }}">
+                                <option value="">Non précisé</option>
+                                {% for child in children %}<option value="{{ child.publicId }}" {{ assignment.defaultChild and assignment.defaultChild.publicId == child.publicId ? 'selected' : '' }}>{{ child.name }}</option>{% endfor %}
+                            </select>
+                            {% if children|length == 0 %}<span class="mt-1 block text-xs font-normal text-slate-600">Cochez « Enfant gardé » sur une personne du <a href="{{ path('app_bank_household') }}" class="font-medium text-brand-700">foyer</a>.</span>{% endif %}
+                        </label>
+                        <label class="field-label">Compte qui paie
+                            <select name="payment_account" class="{{ field }}">
+                                <option value="">Non précisé</option>
+                                {% for account in accounts %}<option value="{{ account.publicId }}" {{ assignment.paymentAccount and assignment.paymentAccount.publicId == account.publicId ? 'selected' : '' }}>{{ accountManager.displayName(account) }}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <label class="field-label">Jour habituel du paiement
+                            <select name="payment_day" class="{{ field }}">
+                                <option value="">Non précisé</option>
+                                {% for day in 1..28 %}<option value="{{ day }}" {{ assignment.paymentDay == day ? 'selected' : '' }}>le {{ day }} du mois suivant</option>{% endfor %}
+                            </select>
+                        </label>
+                    </div>
+                    <p class="text-xs text-slate-600">Avec un compte et un jour, le montant attendu de chaque mois non soldé apparaît dans la trésorerie à venir de la banque, et le compte est proposé pour le report d'un versement.</p>
+
+                    <fieldset class="rounded-md border border-slate-200 p-4">
+                        <legend class="px-1 text-sm font-semibold text-slate-700">Organisation des semaines</legend>
+                        <div class="flex flex-col gap-2 sm:flex-row sm:gap-6">
+                            <label class="flex items-start gap-2 text-sm text-slate-700"><input type="radio" name="week_mode" value="flexible" x-model="mode" class="mt-0.5"><span><span class="font-medium">Semaines flexibles.</span> Vous composez chaque semaine : vignettes glissées, semaines types appliquées à la main.</span></label>
+                            <label class="flex items-start gap-2 text-sm text-slate-700"><input type="radio" name="week_mode" value="cycle" x-model="mode" class="mt-0.5"><span><span class="font-medium">Semaines fixes.</span> Une suite de semaines se répète ; les gardes sont créées à l'avance.</span></label>
+                        </div>
+                        <div class="mt-4 space-y-4" x-show="mode === 'cycle'" x-cloak>
+                            {% if templates|length == 0 %}
+                                <p class="text-sm text-amber-800">Créez d'abord une <a href="{{ path('app_care_template_new') }}" class="font-medium underline">semaine type</a> : une semaine du cycle est faite d'une ou plusieurs semaines types.</p>
+                            {% endif %}
+                            <template x-for="(week, index) in weeks" :key="index">
+                                <div class="rounded-md border border-slate-200 p-3">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <p class="text-sm font-semibold" x-text="'Semaine ' + (index + 1)"></p>
+                                        <button type="button" class="min-h-[36px] px-2 text-sm font-medium text-rose-700 hover:text-rose-900" x-show="weeks.length > 1" @click="weeks.splice(index, 1)">Retirer cette semaine</button>
+                                    </div>
+                                    <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                                        {% for template in templates %}
+                                            <label class="flex min-h-[36px] items-center gap-2 text-sm text-slate-700"><input type="checkbox" :name="'cycle[' + index + '][]'" value="{{ template.publicId }}" :checked="week.includes('{{ template.publicId }}')" @change="$event.target.checked ? week.push('{{ template.publicId }}') : week.splice(week.indexOf('{{ template.publicId }}'), 1)" class="rounded border-slate-300"> {{ template.name }}</label>
+                                        {% endfor %}
+                                    </div>
+                                </div>
+                            </template>
+                            <button type="button" class="btn btn-secondary" @click="weeks.push([])"><i class="fa-solid fa-plus" aria-hidden="true"></i>Ajouter une semaine au cycle</button>
+                            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                <label class="field-label">La semaine 1 commence le lundi
+                                    <input type="date" name="cycle_start" value="{{ assignment.cycleStart ? assignment.cycleStart|date('Y-m-d') : 'monday this week'|date('Y-m-d') }}" class="{{ field }}">
+                                </label>
+                                <label class="field-label">Semaines créées à l'avance
+                                    <select name="cycle_weeks_ahead" class="{{ field }}">
+                                        {% for count in 1..12 %}<option value="{{ count }}" {{ assignment.cycleWeeksAhead == count ? 'selected' : '' }}>{{ count }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                                <label class="flex items-start gap-2 self-end pb-2 text-sm text-slate-700"><input type="checkbox" name="cycle_skip_holidays" value="1" {{ assignment.cycleSkipHolidays ? 'checked' : '' }} class="mt-0.5 rounded border-slate-300"><span>Ne rien créer les jours fériés ni pendant les vacances scolaires</span></label>
+                            </div>
+                            <p class="text-xs text-slate-600">
+                                {% if cycleWeek %}Cette semaine est la semaine {{ cycleWeek }} du cycle{% if assignment.cycleGeneratedUntil %} ; gardes créées jusqu'à la semaine du {{ assignment.cycleGeneratedUntil|date('d/m/Y') }}{% endif %}. {% endif %}
+                                Ne sont jamais créés : un créneau déjà passé, déjà occupé par une garde, ou couvert par une indisponibilité. Une garde retirée à la main ne revient pas.
+                            </p>
+                        </div>
+                    </fieldset>
+                    <div class="flex justify-end"><button class="btn btn-primary">Enregistrer les réglages</button></div>
+                </div>
+            </form>
+
+            {# Totaux par annee #}
+            <section class="card overflow-hidden">
+                <div class="card-header"><h2 class="card-title">Totaux par année</h2></div>
+                <div class="overflow-x-auto">
+                    <table data-controller="table-sort" class="min-w-full text-sm">
+                        <caption class="sr-only">Heures, repas, montant des gardes et sommes versées, par année</caption>
+                        <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-600"><tr><th data-table-sort-target="header" data-sort="number" class="px-5 py-2">Année</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Mois</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Heures</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Repas</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Montant des gardes</th><th data-table-sort-target="header" data-sort="number" class="px-5 py-2 text-right">Versé</th></tr></thead>
+                        <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                            {% for year in years %}
+                                <tr><td class="px-5 py-2 font-medium">{{ year.year }}</td><td class="px-3 py-2 text-right tabular-nums">{{ year.months }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</td><td class="px-3 py-2 text-right tabular-nums">{{ year.meals }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.amount|number_format(2, ',', ' ') }} {{ currency }}</td><td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums">{{ year.paid|number_format(2, ',', ' ') }} {{ currency }}</td></tr>
+                            {% else %}
+                                <tr><td colspan="6" class="px-5 py-6 text-center text-slate-500">Aucune garde réalisée pour l'instant.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="border-t border-slate-200 px-5 py-2 text-xs text-slate-600">Le bilan détaillé et la comparaison avec l'année précédente sont dans <a href="{{ path('app_kidcare_report', {nanny: nanny.publicId}) }}" class="font-medium text-brand-700">Rapports et exports</a>.</p>
+            </section>
+        </div>
+
+        <div class="space-y-5">
+            <section class="card">
+                <div class="card-header"><h2 class="card-title">Tarifs</h2><a href="{{ path('app_nanny_rate_new', {publicId: nanny.publicId}) }}" class="btn btn-secondary btn-sm min-h-[44px] md:min-h-0"><i class="fa-solid fa-plus" aria-hidden="true"></i>Nouveau tarif</a></div>
+                <div class="divide-y divide-slate-100 text-sm">
+                    {% for rate in rates %}
+                        <div class="flex items-center justify-between gap-3 px-5 py-3">
+                            <div><p class="font-medium tabular-nums">{{ rate.hourlyRate|number_format(2, ',', ' ') }} {{ currency }} l'heure · {{ rate.mealRate|number_format(2, ',', ' ') }} {{ currency }} le repas</p><p class="text-xs text-slate-600">depuis le {{ rate.effectiveFrom|date('d/m/Y') }}{{ loop.first ? ' · en vigueur' : '' }}</p></div>
+                            <div class="flex items-center gap-1">
+                                <a href="{{ path('app_nanny_rate_edit', {'publicId': nanny.publicId, 'ratePublicId': rate.publicId}) }}" class="btn-icon h-11 w-11 md:h-9 md:w-9" aria-label="Modifier le tarif en vigueur depuis le {{ rate.effectiveFrom|date('d/m/Y') }}" data-tippy-content="Modifier ce tarif"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
+                                <form method="post" action="{{ path('app_nanny_rate_delete', {'publicId': nanny.publicId, 'ratePublicId': rate.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Supprimer ce tarif ?" data-confirm-text-value="La suppression est refusée si un mois soldé est concerné." data-confirm-confirm-text-value="Supprimer">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('delete_rate_' ~ rate.publicId) }}">
+                                    <button class="btn-icon h-11 w-11 text-rose-700 hover:bg-rose-50 hover:text-rose-800 md:h-9 md:w-9" aria-label="Supprimer le tarif en vigueur depuis le {{ rate.effectiveFrom|date('d/m/Y') }}" data-tippy-content="Supprimer ce tarif"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                                </form>
+                            </div>
+                        </div>
+                    {% else %}
+                        <p class="px-5 py-4 text-amber-800"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i>Aucun tarif : aucune garde ne peut être enregistrée.</p>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <details class="card">
+                <summary class="cursor-pointer px-5 py-3 max-md:py-[0.75rem] text-sm font-semibold text-slate-900">Partage avec un autre compte</summary>
+                <div class="border-t border-slate-200 px-5 py-4 text-sm" x-data="{ copied: false, copy() { navigator.clipboard.writeText($refs.code.textContent.trim()).then(() => { this.copied = true; setTimeout(() => { this.copied = false; }, 2000); }); } }">
+                    <p class="text-slate-600">Ce code permet à un autre compte de l'application (un co-parent, par exemple) de rattacher la même nounou. Vos gardes, vos tarifs et vos paiements restent privés.</p>
+                    <div class="mt-2 flex items-center gap-2">
+                        <code x-ref="code" class="block min-w-0 flex-1 break-all rounded bg-slate-100 px-2 py-1.5 text-xs">{{ nanny.inviteCode }}</code>
+                        <button type="button" class="btn btn-secondary btn-sm" @click="copy()"><i class="fa-regular fa-copy" aria-hidden="true"></i><span x-text="copied ? 'Copié' : 'Copier'">Copier</span></button>
+                    </div>
+                </div>
+            </details>
+
+            <section class="card border-rose-200 p-5">
+                <h2 class="text-sm font-semibold text-rose-800">Détacher</h2>
+                <p class="mt-1 text-sm text-slate-600">Quand la garde s'arrête. L'historique reste consultable, et la nounou peut être rattachée à nouveau plus tard.</p>
+                <form method="post" action="{{ path('app_nanny_detach', {'publicId': nanny.publicId}) }}" class="mt-3" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Détacher cette nounou ?" data-confirm-text-value="Refusé s'il reste des gardes à venir ou un mois non soldé. Ses semaines types seront archivées." data-confirm-confirm-text-value="Détacher">
+                    <input type="hidden" name="_token" value="{{ csrf_token('detach_nanny_' ~ nanny.publicId) }}">
+                    <button class="btn btn-danger-outline"><i class="fa-solid fa-link-slash" aria-hidden="true"></i>Détacher cette nounou</button>
+                </form>
+            </section>
+        </div>
+    </div>
+</div>
+{% endblock %}

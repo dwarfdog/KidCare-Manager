@@ -1,0 +1,61 @@
+{# Barre laterale (ordinateur):
+   - en haut, les quatre espaces en 2 x 2 (toujours visibles);
+   - dessous, les rubriques de l'espace ouvert, rangees en groupes. Un groupe se replie (cookie nav_closed); celui de la
+     page courante reste toujours ouvert. Les liens d'une section titree sont en retrait le long d'un filet vertical;
+     le premier groupe, sans titre (pages principales), reste au bord;
+   - Accueil et pages hors espace (Mon compte, Archives...): les raccourcis, premier groupe de chaque espace.
+   Une rubrique peut porter un compteur « a faire » (AppNavigationExtension::badge). #}
+{% set closed_groups = app.request.cookies.get('nav_closed', '')|split(',') %}
+<aside aria-label="Barre latérale" class="app-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex print:hidden">
+    <a href="{{ path('app_home') }}" class="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-100 px-5">
+        <span class="app-logo-mark flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-sm text-white shadow-sm" aria-hidden="true"><i class="fa-solid fa-house-chimney-user"></i></span>
+        <span class="truncate text-[15px] font-semibold tracking-tight text-slate-900">{{ app_name }}</span>
+    </a>
+    <nav class="app-nav flex-1 overflow-y-auto px-3 py-3" aria-label="Navigation principale" data-prefetch>
+        <ul class="grid grid-cols-2 gap-1.5" aria-label="Espaces">
+            {% for space in nav.spaces %}
+                <li>
+                    <a href="{{ space.url }}" {{ space.active and nav.page is null ? 'aria-current="page"' : '' }} class="app-nav-space flex min-h-[2.5rem] items-center gap-2 rounded-lg border px-2.5 text-sm font-medium {{ space.active ? 'is-active border-brand-300 bg-brand-50 text-brand-800' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900' }}">
+                        <i class="fa-solid fa-{{ space.icon }} w-4 shrink-0 text-center {{ space.active ? 'text-brand-700' : 'text-slate-400' }}" aria-hidden="true"></i>
+                        <span class="truncate">{{ space.label }}</span>
+                    </a>
+                </li>
+            {% endfor %}
+        </ul>
+        <div class="mt-3 space-y-2 border-t border-slate-100 pt-3">
+            {% if nav.current and nav.current.groups is not empty %}
+                {% for group in nav.current.groups %}
+                    {% if group.label is null %}
+                        <ul class="space-y-0.5">
+                            {% for item in group.items %}{{ include('_shell/_nav_item.html.twig', {item: item}) }}{% endfor %}
+                        </ul>
+                    {% else %}
+                        <details class="app-nav-group group" data-nav-group="{{ group.key }}" {{ group.active or group.key not in closed_groups ? 'open' : '' }}>
+                            <summary class="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-800 [&::-webkit-details-marker]:hidden">
+                                {{ group.label }}
+                                <i class="fa-solid fa-chevron-down text-[10px] transition-transform group-open:rotate-180" aria-hidden="true"></i>
+                            </summary>
+                            <ul class="app-nav-section ml-3 space-y-0.5 border-l border-slate-200">
+                                {% for item in group.items %}{{ include('_shell/_nav_item.html.twig', {item: item, nested: true}) }}{% endfor %}
+                            </ul>
+                        </details>
+                    {% endif %}
+                {% endfor %}
+            {% else %}
+                {% for shortcut in nav.shortcuts %}
+                    <div>
+                        <p id="nav-shortcuts-{{ shortcut.key }}" class="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ shortcut.label }}</p>
+                        <ul class="app-nav-section ml-3 space-y-0.5 border-l border-slate-200" aria-labelledby="nav-shortcuts-{{ shortcut.key }}">
+                            {% for item in shortcut.items %}{{ include('_shell/_nav_item.html.twig', {item: item, nested: true}) }}{% endfor %}
+                        </ul>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        </div>
+    </nav>
+    <div class="shrink-0 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
+        <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-800">Confidentialité</a>
+        <span aria-hidden="true">·</span>
+        <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-800">Conditions</a>
+    </div>
+</aside>

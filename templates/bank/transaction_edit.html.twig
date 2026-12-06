@@ -1,0 +1,170 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Opération{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% set extra %}
+    {% if not isInternalTransfer %}
+        <a href="{{ path('app_bank_transaction_split', {publicId: transaction.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-diagram-project" aria-hidden="true"></i> {{ hasSplits ? 'Modifier la ventilation' : 'Ventiler' }}</a>
+        <a href="{{ path('app_bank_transaction_new', {from: transaction.publicId}) }}" class="btn btn-secondary" data-tippy-content="Ouvrir une nouvelle opération avec les mêmes valeurs, datée d'aujourd'hui."><i class="fa-regular fa-copy" aria-hidden="true"></i> Dupliquer</a>
+    {% endif %}
+{% endset %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Modifier l\'opération', back: {url: path('app_bank_account_show', {publicId: transaction.account.publicId, focus: transaction.publicId}), label: accountManager.displayName(transaction.account)}} %}
+    {% block subtitle %}
+        <div class="mt-2 flex flex-wrap items-center gap-2">
+            {% if transaction.real %}
+                {{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction, return_context: 'edit'}) }}
+            {% else %}
+                {{ include('bank/_transaction_status_badge.html.twig', {status: transaction.status}) }}
+            {% endif %}
+            <span class="text-xs text-slate-500">Origine : {{ transactionManager.sourceLabel(transaction) }}</span>
+            {% for courseReceipt in course_receipts_of(transaction) %}
+                <a href="{{ path('app_courses_receipt_show', {publicId: courseReceipt.publicId}) }}" class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Ticket de courses du {{ courseReceipt.purchaseDate ? courseReceipt.purchaseDate|date('d/m/Y') : '' }}{% if loop.length > 1 %} ({{ courseReceipt.totalAmount|number_format(2, ',', ' ') }} €){% endif %} →</a>
+            {% endfor %}
+        </div>
+    {% endblock %}
+{% endembed %}
+
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_26rem]">
+    <div class="rounded-lg border border-slate-200 bg-white p-5">
+
+        {% if transaction.verified %}
+            <div class="mb-5 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                <i class="fa-solid fa-lock"></i> Vérifiée le {{ transaction.verifiedAt|date('d/m/Y à H:i') }} : son compte, sa date, son montant et son statut sont verrouillés, et elle ne peut pas être archivée.
+                La catégorie, le libellé et les autres précisions restent modifiables. Pour corriger le reste, retirez d'abord la vérification avec la pastille « Vérifiée » ci-dessus.
+            </div>
+        {% endif %}
+        {% if transaction.recurringRule or transaction.loanAccount %}
+            <div class="mb-5 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+                <i class="fa-solid fa-circle-info"></i>
+                {% if transaction.recurringRule %}Occurrence d'une récurrence{% else %}Échéance du prêt « {{ accountManager.displayName(transaction.loanAccount) }} »{% endif %}{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}.
+                Vous pouvez changer sa date ou son montant : <strong>seule cette opération change</strong>, aucune autre n'est créée à sa place.
+                {% if transaction.manuallyEdited %}<br><span class="text-xs">Retouchée à la main le {{ transaction.manuallyEditedAt|date('d/m/Y') }} : elle ne suit plus les modifications de {{ transaction.recurringRule ? 'la récurrence' : 'du prêt' }}.</span>{% endif %}
+                {% if loanPostpone %}
+                    <div class="mt-3 flex flex-wrap items-center gap-3">
+                        {{ ui.confirm_button(
+                            path('app_bank_loan_postpone', {publicId: loanPostpone.loan.publicId}),
+                            csrf_token('bank_loan_postpone_' ~ loanPostpone.loan.publicId),
+                            'Reporter en fin de prêt',
+                            'Reporter l\'échéance du ' ~ loanPostpone.date|date('d/m/Y') ~ ' en fin de prêt ?',
+                            'Rien n\'est prélevé ce mois-là, le capital ne bouge pas et le prêt dure un mois de plus.' ~ (loanPostpone.loan.loanEndDate ? ' La date de fin saisie recule d\'un mois.' : '') ~ (transaction.status == 'real' ? ' L\'opération est retirée de votre compte.' : '') ~ ' Vous pourrez annuler le report depuis la page du prêt.',
+                            'Reporter',
+                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'forward',
+                            {month: loanPostpone.month}
+                        ) }}
+                        <span class="text-xs">Comme un report demandé à la banque : le prêt se termine un mois plus tard.</span>
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+        {% if anticipated %}
+            {% set anticipated_range = 'du ' ~ anticipated.period.start|date('d/m/Y') ~ ' au ' ~ anticipated.period.end|date('d/m/Y') %}
+            <div class="mb-5 rounded-md border border-brand-200 bg-brand-50/60 px-4 py-3 text-sm text-brand-900">
+                <i class="fa-solid fa-{{ anticipated.reservation ? 'hourglass-half' : 'link' }}" aria-hidden="true"></i>
+                {% if anticipated.reservation %}
+                    Réservation de la charge anticipée « <a href="{{ path('app_bank_anticipated') }}" class="font-semibold underline">{{ anticipated.label }}</a> » pour la période de paie {{ anticipated_range }}.
+                    Son montant compte dans le reste à vivre jusqu'à ce que vous rattachiez la dépense réelle : saisissez la dépense et choisissez cette charge, ou passez cette opération en « réelle » à la bonne date et au bon montant.
+                    Elle ne passe jamais en réelle toute seule et disparaît à la fin de la période.
+                    <div class="mt-3">
+                        {{ ui.confirm_button(
+                            path('app_bank_anticipated_skip', {publicId: anticipated.charge.publicId}),
+                            csrf_token('bank_anticipated_period_' ~ anticipated.charge.publicId ~ '_' ~ anticipated.period.key),
+                            'N\'aura pas lieu',
+                            '« ' ~ anticipated.label ~ ' » n\'aura pas lieu ?',
+                            'Période ' ~ anticipated_range ~ ' : sa réservation est retirée du reste à vivre et des prévisions. Vous pourrez revenir en arrière depuis la page Charges anticipées tant que la période n\'est pas terminée.',
+                            'N\'aura pas lieu',
+                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'ban',
+                            {period: anticipated.period.key, _back: path('app_bank_account_show', {publicId: transaction.account.publicId})}
+                        ) }}
+                    </div>
+                {% else %}
+                    Dépense rattachée à la charge anticipée « <a href="{{ path('app_bank_anticipated') }}" class="font-semibold underline">{{ anticipated.label }}</a> » pour la période de paie {{ anticipated_range }} : elle remplace sa réservation.
+                    <div class="mt-3">
+                        {{ ui.confirm_button(
+                            path('app_bank_anticipated_detach', {publicId: transaction.publicId}),
+                            csrf_token('bank_anticipated_detach_' ~ transaction.publicId),
+                            'Détacher',
+                            'Détacher cette dépense de « ' ~ anticipated.label ~ ' » ?',
+                            'Elle redevient une dépense ordinaire. Si la période ' ~ anticipated_range ~ ' n\'est pas terminée, la réservation de la charge revient.',
+                            'Détacher',
+                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'link-slash'
+                        ) }}
+                    </div>
+                {% endif %}
+            </div>
+        {% endif %}
+        {% if hasSplits %}
+            <div class="mb-5 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700"><i class="fa-solid fa-diagram-project"></i> Cette opération est ventilée en plusieurs catégories. Pour changer son montant, modifiez d'abord <a href="{{ path('app_bank_transaction_split', {publicId: transaction.publicId}) }}" class="font-medium text-brand-700 underline">sa ventilation</a>.</div>
+        {% endif %}
+
+        {{ include('bank/_entry_form.html.twig', {form: form, mode: 'edit', action: null, locked: transaction.verified, extraActions: extra, transactionId: transaction.publicId}) }}
+
+        {% if not transaction.verified and not transaction.anticipatedReservation %}
+            <div class="mt-6 border-t border-slate-100 pt-4">
+                {{ ui.confirm_button(
+                    path('app_bank_transaction_archive', {publicId: transaction.publicId}),
+                    csrf_token('bank_transaction_archive_' ~ transaction.publicId),
+                    'Archiver',
+                    'Archiver cette opération ?',
+                    (transaction.recurringRule or transaction.loanAccount ? 'Cette occurrence sera considérée comme sautée : elle ne sera pas recréée. ' : '') ~ 'Elle restera consultable dans les Archives, sans retour possible.',
+                    'Archiver',
+                    'btn btn-danger-outline',
+                    'box-archive'
+                ) }}
+            </div>
+        {% endif %}
+    </div>
+
+    <aside class="space-y-4">
+        <div class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="mb-4 text-base font-semibold">Pièces jointes</h2>
+            {{ form_start(attachmentForm, {action: path('app_bank_attachment_add', {publicId: transaction.publicId}), attr: {class: 'space-y-3'}}) }}
+                {{ form_widget(attachmentForm) }}
+                <button class="btn btn-secondary">Ajouter</button>
+            {{ form_end(attachmentForm) }}
+            <p class="mt-2 text-xs text-slate-500">Ticket de caisse ou facture : PDF ou image, 20 Mo maximum.</p>
+        </div>
+
+        {% if attachments %}
+            <div class="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                {% for attachment in attachments %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-3">
+                        <a href="{{ path('app_bank_attachment_download', {publicId: attachment.publicId}) }}" class="min-w-0 text-sm font-medium text-brand-700 hover:text-brand-900">
+                            <span class="block truncate">{{ attachmentManager.originalName(attachment) }}</span>
+                            <span class="text-xs font-normal text-slate-500">{{ attachment.mimeType }} · {{ (attachment.sizeBytes / 1024)|number_format(0, ',', ' ') }} Ko</span>
+                        </a>
+                        <form method="post" action="{{ path('app_bank_attachment_archive', {publicId: attachment.publicId}) }}"
+                              data-controller="confirm" data-action="submit->confirm#submit"
+                              data-confirm-title-value="Archiver cette pièce jointe ?" data-confirm-confirm-text-value="Archiver">
+                            <input type="hidden" name="_token" value="{{ csrf_token('bank_attachment_archive_' ~ attachment.publicId) }}">
+                            {{ icons.button('trash-can', 'Archiver la pièce jointe ' ~ attachmentManager.originalName(attachment), 'danger') }}
+                        </form>
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <details class="rounded-lg border border-slate-200 bg-white" {{ history|length <= 4 ? 'open' }}>
+            <summary class="cursor-pointer px-5 py-3 max-md:py-[0.75rem] text-base font-semibold">Historique <span class="text-sm font-normal text-slate-500">({{ history|length }})</span></summary>
+            <ol class="divide-y divide-slate-100 border-t border-slate-100 text-sm">
+                {% for entry in history %}
+                    <li class="flex items-baseline justify-between gap-3 px-5 py-2">
+                        <span class="text-slate-700">{{ entry.label }}</span>
+                        <span class="shrink-0 text-xs tabular-nums text-slate-500">{{ entry.date|date('d/m/Y H:i') }}</span>
+                    </li>
+                {% else %}
+                    <li class="px-5 py-3 text-slate-500">Aucun événement enregistré pour cette opération.</li>
+                {% endfor %}
+            </ol>
+        </details>
+    </aside>
+</div>
+{% endblock %}

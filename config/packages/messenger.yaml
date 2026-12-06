@@ -9,6 +9,8 @@ framework:
                 options:
                     use_notify: true
                     check_delayed_interval: 60000
+                    # Un travail pris par un ouvrier qui s'est arrete net est rendu a la file apres 20 minutes.
+                    redeliver_timeout: 1200
                 retry_strategy:
                     max_retries: 3
                     multiplier: 2
@@ -25,5 +27,13 @@ framework:
             Symfony\Component\Notifier\Message\ChatMessage: async
             Symfony\Component\Notifier\Message\SmsMessage: async
 
-            # Route your messages to the transports
-            # 'App\Message\YourMessage': async
+            # Travaux de fond des Courses (lecture des tickets, recherches): voir App\Service\Course\CourseQueue.
+            'App\Message\Course\CourseTask': async
+
+when@test:
+    framework:
+        messenger:
+            transports:
+                # Les tests ne deposent rien en base: la file reste en memoire.
+                async: 'in-memory://'
+                failed: 'in-memory://'

@@ -1,0 +1,29 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}Listes de courses{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: 'Listes de courses', subtitle: 'Vos listes de courses en cours ; une liste archivée reste consultable dans les Archives.'} %}
+    {% block actions %}<a href="{{ path('app_courses_shopping_list_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouvelle liste</a>{% endblock %}
+{% endembed %}
+<div class="card">
+    <div class="divide-y divide-slate-100">
+        {% for list in lists %}
+            <div class="flex items-center gap-3 px-5 py-2 text-sm hover:bg-slate-50">
+                <a href="{{ path('app_courses_shopping_list_show', {publicId: list.publicId}) }}" class="flex min-w-0 flex-1 items-center justify-between gap-3 py-1">
+                    <span class="truncate font-medium">{{ list.name }}{% if list.completed %} <span class="badge ml-1 bg-slate-100 text-slate-700 ring-slate-500/20">Terminée</span>{% endif %}</span>
+                    <span class="shrink-0 text-slate-500">{{ list.items|length }} article{{ list.items|length > 1 ? 's' : '' }}</span>
+                </a>
+                <form method="post" action="{{ path('app_courses_shopping_list_archive', {publicId: list.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver cette liste ?" data-confirm-text-value="Elle quittera vos listes et restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_list_archive_' ~ list.publicId) }}">
+                    {{ icons.button('box-archive', 'Archiver ' ~ list.name, 'danger', {}) }}
+                </form>
+            </div>
+        {% else %}
+            <p class="px-5 py-8 text-center text-sm text-slate-500">Aucune liste de courses.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

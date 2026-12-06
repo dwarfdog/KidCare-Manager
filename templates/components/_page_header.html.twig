@@ -1,0 +1,22 @@
+{# En-tete de page commun: retour eventuel, titre (h1), sous-titre, actions a droite.
+   Usage simple:
+     {{ include('components/_page_header.html.twig', {title: 'Opérations', subtitle: 'Toutes les opérations de vos comptes.'}) }}
+   Avec un retour et des actions:
+     {% embed 'components/_page_header.html.twig' with {title: 'Prêt immobilier', back: {url: path('app_bank_loans'), label: 'Prêts'}} %}
+         {% block actions %}<a href="..." class="btn btn-primary">…</a>{% endblock %}
+     {% endembed %}
+   Titre: text-2xl; un seul h1 par page. #}
+<header class="page-header mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <div class="min-w-0">
+        {% if back is defined and back %}
+            <a href="{{ back.url }}" class="mb-1.5 inline-flex min-h-[32px] items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-slate-900"><i class="fa-solid fa-arrow-left text-xs" aria-hidden="true"></i>{{ back.label }}</a>
+        {% endif %}
+        <h1 class="text-2xl font-semibold tracking-tight text-slate-900 {{ title_class|default('') }}">{{ title }}{% block title_extra %}{% endblock %}</h1>
+        {% if subtitle is defined and subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">{{ subtitle }}</p>{% endif %}
+        {% block subtitle %}{% endblock %}
+    </div>
+    {% set actions_html %}{% block actions %}{% endblock %}{% endset %}
+    {% if actions_html|trim is not empty %}
+        <div class="flex flex-wrap items-center gap-2 max-sm:w-full">{{ actions_html }}</div>
+    {% endif %}
+</header>

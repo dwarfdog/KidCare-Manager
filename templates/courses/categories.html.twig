@@ -1,0 +1,73 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}Familles et sous-catégories{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: 'Familles et sous-catégories', subtitle: 'Une famille range les produits dans le catalogue et rattache leurs dépenses à une catégorie de la Banque. Ses sous-catégories ne servent qu\'à trouver plus vite un produit : la Banque ne les voit pas.', subcategoryCount: subcategories|length} %}
+    {% block actions %}
+        {% if subcategories|length == 0 %}
+            <form method="post" action="{{ path('app_courses_subcategory_seed') }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                <button type="submit" class="btn btn-secondary">Créer les sous-catégories proposées</button>
+            </form>
+        {% endif %}
+        <a href="{{ path('app_courses_category_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouvelle famille</a>
+    {% endblock %}
+{% endembed %}
+<div class="card">
+    <div class="divide-y divide-slate-100">
+        {% for category in categories %}
+            {% set subs = subcategories[category.id]|default([]) %}
+            <div class="px-5 py-4 text-sm" x-data="{ adding: false }">
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="flex min-w-0 items-center gap-3">
+                        <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style="background-color: {{ category.color }}22; color: {{ category.color }};"><i class="fa-solid fa-{{ category.icon }}" aria-hidden="true"></i></span>
+                        <div>
+                            <span class="text-base font-semibold">{{ category.name }}</span>
+                            <span class="ml-2 text-xs text-slate-500">{{ counts[category.id].total|default(0) }} produit{{ counts[category.id].total|default(0) > 1 ? 's' : '' }} · Banque : {{ category.parentCategory.name }}</span>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <button type="button" @click="adding = !adding" class="btn btn-secondary btn-sm"><i class="fa-solid fa-plus" aria-hidden="true"></i> Sous-catégorie</button>
+                        {{ icons.link('pen', 'Modifier ' ~ category.name, path('app_courses_category_edit', {publicId: category.publicId}), 'default', {}) }}
+                        <form method="post" action="{{ path('app_courses_category_archive', {publicId: category.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver cette famille ?" data-confirm-text-value="Elle restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
+                            <input type="hidden" name="_token" value="{{ csrf_token('courses_category_archive_' ~ category.publicId) }}">
+                            {{ icons.button('box-archive', 'Archiver ' ~ category.name, 'danger', {}) }}
+                        </form>
+                    </div>
+                </div>
+                {% if subs|length %}
+                    <ul class="mt-3 flex flex-wrap gap-2 sm:pl-12">
+                        {% for sub in subs %}
+                            <li x-data="{ edit: false }" class="rounded-full border border-slate-200 bg-slate-50 text-xs">
+                                <span x-show="!edit" class="inline-flex items-center gap-1.5 py-1 pl-3 pr-1.5">
+                                    <span class="font-medium text-slate-700">{{ sub.name }}</span>
+                                    <span class="text-slate-500">{{ counts[category.id].subs[sub.publicId]|default(0) }}</span>
+                                    <button type="button" @click="edit = true" class="rounded-full px-1.5 py-0.5 text-slate-500 hover:bg-slate-200" aria-label="Renommer ou retirer {{ sub.name }}"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></button>
+                                </span>
+                                <form x-show="edit" x-cloak method="post" action="{{ path('app_courses_subcategory_edit', {publicId: sub.publicId}) }}" class="inline-flex items-center gap-1 px-1.5 py-1">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                                    <input type="text" name="name" value="{{ sub.name }}" maxlength="120" aria-label="Nom de la sous-catégorie" class="field w-44 px-2 py-1 text-xs">
+                                    <button type="submit" class="btn btn-primary btn-sm" aria-label="Enregistrer le nom">Enregistrer</button>
+                                    <button type="submit" name="archive" value="1" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-200 hover:text-rose-700" title="Retirer cette sous-catégorie : ses produits restent dans la famille">Retirer</button>
+                                    <button type="button" @click="edit = false" class="rounded px-1.5 py-1 text-slate-500 hover:bg-slate-200" aria-label="Annuler"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                                </form>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+                <form x-show="adding" x-cloak method="post" action="{{ path('app_courses_subcategory_add', {publicId: category.publicId}) }}" class="mt-3 flex flex-wrap items-center gap-2 sm:pl-12">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                    <label class="sr-only" for="sub-{{ category.publicId }}">Nouvelle sous-catégorie de {{ category.name }}</label>
+                    <input id="sub-{{ category.publicId }}" type="text" name="name" maxlength="120" placeholder="Nouvelle sous-catégorie" class="field w-64 px-2.5 py-1.5">
+                    <button type="submit" class="btn btn-primary btn-sm">Ajouter</button>
+                </form>
+            </div>
+        {% else %}
+            <p class="px-5 py-8 text-center text-sm text-slate-500">Aucune famille.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

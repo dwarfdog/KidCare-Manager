@@ -1,0 +1,29 @@
+{# Champs d'une charge anticipee (creation sur la page, modification). #}
+{{ form_start(form, {attr: {'x-data': '{ frequency: ' ~ (form.frequency.vars.value|default('monthly'))|json_encode ~ ' }'}}) }}
+    {{ form_errors(form) }}
+    <div class="grid gap-x-5 sm:grid-cols-2">
+        <div class="sm:col-span-2">{{ form_row(form.label) }}</div>
+        <div>{{ form_row(form.amount) }}</div>
+        <div>{{ form_row(form.category) }}</div>
+        <div>{{ form_row(form.account) }}</div>
+        <div>{{ form_row(form.member) }}</div>
+        <div class="mb-4">
+            {{ form_label(form.frequency) }}
+            {{ form_errors(form.frequency) }}
+            {{ form_widget(form.frequency, {attr: {'x-model': 'frequency'}}) }}
+        </div>
+        {# Obligatoire pour une charge annuelle seulement: asterisque et « required » quand le champ est affiche. #}
+        <div x-show="frequency === 'yearly'" x-cloak class="mb-4">
+            {{ form_label(form.month, null, {required: true}) }}
+            {{ form_errors(form.month) }}
+            {{ form_widget(form.month, {attr: {':required': "frequency === 'yearly'"}}) }}
+            {{ form_help(form.month) }}
+        </div>
+        <div>{{ form_row(form.startDate) }}</div>
+        <div>{{ form_row(form.endDate) }}</div>
+    </div>
+    <div class="mt-5 flex flex-wrap gap-3">
+        <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Enregistrer</button>
+        <a href="{{ path('app_bank_anticipated') }}" class="btn btn-secondary">Annuler</a>
+    </div>
+{{ form_end(form) }}

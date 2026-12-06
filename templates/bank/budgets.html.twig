@@ -1,0 +1,145 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Budgets{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Budgets', subtitle: 'Suivi de la période en cours pour chaque budget actif.'} %}{% endembed %}
+
+<div class="mb-5 rounded-lg border border-brand-200 bg-brand-50" x-data="{ open: false }">
+    <button type="button" class="flex min-h-[44px] w-full items-center justify-between gap-3 px-5 py-3 text-left" x-on:click="open = !open" :aria-expanded="open.toString()">
+        <span class="flex items-center gap-2 text-sm font-semibold text-brand-900">
+            <i class="fa-regular fa-circle-question" aria-hidden="true"></i>
+            Comment fonctionnent les budgets ?
+        </span>
+        <i class="fa-solid text-xs text-brand-700" aria-hidden="true" x-bind:class="open ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
+    </button>
+    <div x-show="open" x-cloak class="border-t border-brand-200 px-5 py-4 text-sm text-brand-900">
+        <p class="mb-2"><strong>À quoi ça sert ?</strong> Un budget fixe un plafond de dépenses pour une catégorie (Courses, Loisirs, Voitures…) sur une période. Il permet de voir d'un coup d'œil où vous en êtes et d'éviter les mauvaises surprises en fin de mois.</p>
+        <ul class="mb-2 list-disc space-y-1 pl-5">
+            <li><strong>Créer un budget</strong> : choisissez une catégorie de dépense, une période (mensuelle le plus souvent) et un plafond réaliste.</li>
+            <li><strong>Reconduction automatique</strong> : un budget hebdomadaire, mensuel ou annuel repart de zéro à chaque nouvelle période, sans rien avoir à refaire.</li>
+            <li><strong>Suivi</strong> : la barre de progression montre les dépenses réelles de la période en cours. Chaque budget porte aussi son état en toutes lettres : dans le budget, dépassement probable ou dépassé.</li>
+            <li><strong>Estimation de fin de période</strong> : elle additionne ce qui est déjà dépensé, les opérations déjà prévues dans la catégorie, et les dépenses variables prolongées au rythme actuel. Une charge fixe passée en début de mois n'est donc pas comptée plusieurs fois.</li>
+        </ul>
+        <p>Seules les dépenses réelles de la catégorie consomment le budget : les opérations prévues et les virements internes ne comptent pas.</p>
+    </div>
+</div>
+
+{% set statusMeta = {
+    'ok': {label: 'Dans le budget', icon: 'circle-check', badge: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20', bar: 'bg-brand-700'},
+    'risk': {label: 'Dépassement probable', icon: 'triangle-exclamation', badge: 'bg-amber-50 text-amber-700 ring-amber-600/20', bar: 'bg-amber-500'},
+    'over': {label: 'Dépassé', icon: 'circle-exclamation', badge: 'bg-rose-50 text-rose-700 ring-rose-600/20', bar: 'bg-rose-600'},
+    'upcoming': {label: 'À venir', icon: 'hourglass-start', badge: 'bg-slate-100 text-slate-600 ring-slate-500/20', bar: 'bg-slate-300'},
+    'ended': {label: 'Terminée', icon: 'flag-checkered', badge: 'bg-slate-100 text-slate-600 ring-slate-500/20', bar: 'bg-slate-400'},
+} %}
+
+{% if suggestions.rows %}
+    <details class="mb-5 rounded-lg border border-slate-200 bg-white" {{ budgetRows is empty and suggestions.rows|length <= 8 ? 'open' }}>
+        <summary class="cursor-pointer px-5 py-3 text-sm font-semibold">Budgets proposés d'après vos dépenses <span class="font-normal text-slate-500">— {{ suggestions.rows|length }} catégorie{{ suggestions.rows|length > 1 ? 's' : '' }} sans budget mensuel</span></summary>
+        <form method="post" action="{{ path('app_bank_budgets_suggested') }}" class="border-t border-slate-100">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_budgets_suggested') }}">
+            <p class="px-5 pt-3 text-sm text-slate-500">Moyenne mensuelle de {{ suggestions.months }} mois terminé{{ suggestions.months > 1 ? 's' : '' }} (du {{ suggestions.from|date('d/m/Y') }} au {{ suggestions.to|date('d/m/Y') }}), hors opérations exceptionnelles, arrondie à la dizaine supérieure. Cochez les budgets à créer et corrigez les montants.</p>
+            <div class="overflow-x-auto">
+                <table data-controller="table-sort" class="mt-3 min-w-full divide-y divide-slate-200 text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500"><tr><th scope="col" class="w-10 py-2 pl-5"><span class="sr-only">Sélection</span></th><th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2">Catégorie</th><th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right">Dépensé en moyenne par mois</th><th scope="col" class="px-5 py-2 text-right">Budget mensuel (€)</th></tr></thead>
+                    <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                        {% for row in suggestions.rows %}
+                            <tr>
+                                <td class="py-2 pl-5"><input type="checkbox" name="selected[]" value="{{ row.category.publicId }}" aria-label="Créer un budget pour {{ row.category.name }}" class="h-4 w-4 rounded border-slate-300"></td>
+                                <td class="px-3 py-2"><span class="inline-flex items-center gap-2 font-medium">{{ include('bank/_category_icon.html.twig', {icon: row.category.icon, color: row.category.color, size: 'h-4 w-4'}) }} {{ row.category.name }}</span></td>
+                                <td class="px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.average) }}</td>
+                                <td class="px-5 py-2 text-right"><input type="text" inputmode="decimal" name="amounts[{{ row.category.publicId }}]" value="{{ row.suggested|number_format(0, ',', '') }}" aria-label="Budget mensuel pour {{ row.category.name }}" class="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm tabular-nums"></td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="border-t border-slate-100 px-5 py-3"><button class="btn btn-primary">Créer les budgets cochés</button></div>
+        </form>
+    </details>
+{% endif %}
+
+<div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
+    <div class="rounded-lg border border-slate-200 bg-white lg:col-span-2">
+        <div class="border-b border-slate-200 px-5 py-4">
+            <h2 class="text-lg font-semibold">Budgets actifs</h2>
+            <p class="text-sm text-slate-500">{{ budgetRows|length }} budget{{ budgetRows|length > 1 ? 's' : '' }} suivi{{ budgetRows|length > 1 ? 's' : '' }} sur la période en cours.</p>
+        </div>
+        <div class="divide-y divide-slate-100">
+            {% for row in budgetRows %}
+                {% set meta = statusMeta[row.status] %}
+                <div class="px-5 py-4">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
+                                {{ include('bank/_category_icon.html.twig', {icon: row.budget.category.icon, color: row.budget.category.color}) }}
+                                {{ row.budget.category.name }}
+                                <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset {{ meta.badge }}"><i class="fa-solid fa-{{ meta.icon }} text-xs"></i> {{ meta.label }}</span>
+                            </p>
+                            <p class="mt-0.5 text-xs text-slate-500">
+                                {% if row.budget.periodType == 'week' %}
+                                    Semaine du {{ row.period_start|date('d/m') }} au {{ row.period_end|date('d/m') }}
+                                {% elseif row.budget.periodType == 'month' %}
+                                    {{ row.period_start|format_date('none', 'MMMM yyyy', locale='fr')|capitalize }}
+                                {% elseif row.budget.periodType == 'year' %}
+                                    Année {{ row.period_start|date('Y') }}
+                                {% else %}
+                                    Du {{ row.period_start|date('d/m/Y') }} au {{ row.period_end|date('d/m/Y') }}
+                                {% endif %}
+                            </p>
+                        </div>
+                        <div class="text-right text-sm">
+                            <p class="font-semibold tabular-nums">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</p>
+                            <p class="text-xs {{ row.remaining < 0 ? 'font-medium text-rose-600' : 'text-slate-500' }}">
+                                {% if row.remaining < 0 %}
+                                    Dépassé de {{ (row.remaining|abs)|number_format(2, ',', ' ') }} €
+                                {% else %}
+                                    Reste {{ row.remaining|number_format(2, ',', ' ') }} €
+                                {% endif %}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="mt-3 h-2 rounded-full bg-slate-100">
+                        <div class="h-2 rounded-full {{ meta.bar }}" style="width: {{ row.rate > 100 ? 100 : row.rate }}%"></div>
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span class="text-slate-500">
+                            {% if row.projected is not null %}
+                                Estimé en fin de période : {{ row.projected|number_format(0, ',', ' ') }} €{% if row.planned > 0 %} (dont {{ row.planned|number_format(0, ',', ' ') }} € déjà prévus){% endif %}
+                            {% endif %}
+                        </span>
+                        <span class="flex items-center gap-1">
+                            {{ icons.link('pen', 'Modifier le budget ' ~ row.budget.category.name, path('app_bank_budget_edit', {publicId: row.budget.publicId})) }}
+                            <form method="post" action="{{ path('app_bank_budget_archive', {publicId: row.budget.publicId}) }}"
+                                  data-controller="confirm"
+                                  data-action="submit->confirm#submit"
+                                  data-confirm-title-value="Archiver ce budget ?"
+                                  data-confirm-text-value="Il ne sera plus suivi ni affiché sur le tableau de bord. L'archivage est sans retour."
+                                  data-confirm-confirm-text-value="Archiver">
+                                <input type="hidden" name="_token" value="{{ csrf_token('bank_budget_archive_' ~ row.budget.publicId) }}">
+                                {{ icons.button('box-archive', 'Archiver le budget ' ~ row.budget.category.name, 'danger') }}
+                            </form>
+                        </span>
+                    </div>
+                </div>
+            {% else %}
+                <div class="px-5 py-10 text-center text-sm text-slate-500">
+                    <p class="font-medium text-slate-700">Aucun budget pour le moment.</p>
+                    <p class="mt-1">Un budget plafonne les dépenses d'une catégorie. Son état (dans le budget, dépassement probable, dépassé) s'affiche ici et sur le tableau de bord ; il n'envoie pas de notification. {{ suggestions.rows ? 'Partez des budgets proposés ci-dessus, ou créez' : 'Créez' }} le vôtre avec le formulaire ci-contre.</p>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="mb-4 text-base font-semibold">Nouveau budget</h2>
+        {{ form_start(form, {attr: {class: 'space-y-4'}}) }}
+            {{ include('bank/_budget_form_fields.html.twig', {form: form}) }}
+            <button class="btn btn-primary">Enregistrer</button>
+        {{ form_end(form) }}
+    </div>
+</div>
+{% endblock %}

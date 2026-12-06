@@ -1,0 +1,26 @@
+{% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
+
+{% block title %}Profils d'import{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: "Profils d'import CSV/XLSX", subtitle: "Réutilisés lors de l'import d'un export structuré (par exemple des courses en ligne) pour associer automatiquement les colonnes."} %}
+    {% block actions %}<a href="{{ path('app_courses_import_profile_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouveau profil</a>{% endblock %}
+{% endembed %}
+<div class="card">
+    <div class="divide-y divide-slate-100">
+        {% for profile in profiles %}
+            <div class="flex items-center justify-between px-5 py-3 text-sm">
+                <span class="font-medium">{{ profile.name }}</span>
+                <form method="post" action="{{ path('app_courses_import_profile_delete', {publicId: profile.publicId}) }}" data-controller="confirm" data-confirm-title-value="Supprimer ce profil ?" data-confirm-text-value="Cette action est définitive." data-confirm-confirm-text-value="Supprimer" data-action="confirm#submit">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_import_profile_delete_' ~ profile.publicId) }}">
+                    {{ icons.button('trash-can', 'Supprimer ' ~ profile.name, 'danger', {}) }}
+                </form>
+            </div>
+        {% else %}
+            <p class="px-5 py-8 text-center text-sm text-slate-500">Aucun profil d'import.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

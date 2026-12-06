@@ -1,0 +1,180 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Réglages des courses{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set input_class = 'field mt-1' %}
+{{ include('components/_page_header.html.twig', {title: 'Réglages des courses', subtitle: 'Budget Claude, lecture des tickets, recherche des produits, confirmation et parcours.'}) }}
+<div class="max-w-4xl space-y-5">
+    {# Navigation par ancres: la page est longue, chaque bloc a son lien. #}
+    <nav aria-label="Sections des réglages" class="course-anchors sticky top-14 z-20 -mx-1 flex gap-1.5 overflow-x-auto px-1 py-2 text-sm">
+        {% for anchor, label in {'budget-claude': 'Budget Claude', 'lecture-tickets': 'Lecture des tickets', 'recherche-produits': 'Recherche des produits', 'confirmation': 'Confirmation', 'prix-releves': 'Prix relevés', 'parcours': 'Parcours', 'avance': 'Avancé'} %}
+            <a href="#{{ anchor }}" class="btn btn-secondary btn-sm shrink-0">{{ label }}</a>
+        {% endfor %}
+    </nav>
+
+    <section id="budget-claude" class="card scroll-mt-28 space-y-4 p-5 text-sm">
+        <div>
+            <h2 class="text-base font-semibold">Budget Claude</h2>
+            <p class="mt-1 text-slate-500">Un seul budget par mois civil pour toutes les fonctions de Claude : lecture des tickets, recherche des produits, rangement du catalogue, prix du jour. Il est tenu en dollars (la monnaie d'Anthropic) et montré en euros au taux fixe de 1 $ = {{ budget.rate|number_format(2, ',', ' ') }} €. Avant chaque demande, son coût maximal est réservé : elle n'est pas lancée s'il dépasse ce qui reste, et le budget n'est jamais dépassé.</p>
+        </div>
+        {% if budget.admin %}
+            <p class="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700"><i class="fa-solid fa-shield-halved text-slate-500" aria-hidden="true"></i> Compte administrateur : pas de palier à payer. Garde-fou : {{ budget.limitEuro|number_format(2, ',', ' ') }} € par mois ({{ budget.adminCap }} $), modifiable dans <a href="{{ path('app_admin') }}" class="font-medium text-brand-800 underline">Administration</a>.</p>
+        {% else %}
+            {% if budget.paid %}
+                <p class="rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-brand-900"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Palier actif : {{ budget.limitEuro|number_format(2, ',', ' ') }} € par mois ({{ budget.paid }} $){% if budget.paidAt %}, payé le {{ budget.paidAt|date('d/m/Y') }}{% endif %}.</p>
+            {% else %}
+                <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900"><i class="fa-solid fa-lock" aria-hidden="true"></i> Les fonctions de Claude sont fermées tant qu'un palier n'est pas choisi et payé. La lecture des tickets faite sur cette machine continue de fonctionner.</p>
+            {% endif %}
+            {% if budget.awaiting %}
+                <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900"><i class="fa-regular fa-clock" aria-hidden="true"></i> Palier de {{ budget.chosen }} $ par mois choisi : <strong>en attente de paiement</strong>.{% if budget.paid %} D'ici là, votre palier de {{ budget.paid }} $ reste actif.{% endif %}</p>
+            {% endif %}
+            <form method="post" action="{{ path('app_courses_settings_plan') }}" class="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_settings_plan') }}">
+                <fieldset>
+                    <legend class="text-xs text-slate-500">Palier par mois</legend>
+                    <div class="mt-1 flex flex-wrap gap-2">
+                        {% for plan in budget.plans %}
+                            <label class="flex cursor-pointer items-center gap-2 rounded-md border border-slate-300 px-3 py-2 has-[:checked]:border-brand-700 has-[:checked]:bg-brand-50">
+                                <input type="radio" name="plan" value="{{ plan.dollars }}" required {{ budget.chosen == plan.dollars ? 'checked' }}>
+                                <span class="font-semibold tabular-nums">{{ plan.euros|number_format(2, ',', ' ') }} €</span><span class="text-xs text-slate-500">{{ plan.dollars }} $</span>
+                            </label>
+                        {% endfor %}
+                    </div>
+                </fieldset>
+                <button class="btn btn-secondary">Choisir ce palier</button>
+            </form>
+        {% endif %}
+        {% if budget.limit is not null %}
+            <div>
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <span class="text-xs text-slate-500">Consommé ce mois-ci</span>
+                    <span class="font-semibold tabular-nums">{{ budget.spentEuro|number_format(2, ',', ' ') }} € sur {{ budget.limitEuro|number_format(2, ',', ' ') }} € <span class="font-normal text-slate-500">· reste {{ budget.remainingEuro|number_format(2, ',', ' ') }} €</span></span>
+                </div>
+                <div class="mt-1 h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ budget.percent }}" aria-label="Part du budget Claude consommée ce mois-ci">
+                    <div class="h-full rounded-full {{ budget.percent >= 90 ? 'bg-rose-600' : (budget.percent >= 70 ? 'bg-amber-500' : 'bg-brand-600') }}" style="width: {{ budget.percent }}%"></div>
+                </div>
+                <p class="mt-1 text-xs text-slate-500">Soit {{ budget.spent|number_format(2, ',', ' ') }} $ sur {{ budget.limit|number_format(2, ',', ' ') }} $. Estimation calculée sur les jetons comptés et le tarif public du modèle : la facture d'Anthropic fait foi. Une demande en cours compte pour son coût maximal jusqu'à sa réponse.</p>
+            </div>
+        {% elseif budget.spent > 0 %}
+            <p class="text-xs text-slate-500">Consommé ce mois-ci : {{ budget.spentEuro|number_format(2, ',', ' ') }} € ({{ budget.spent|number_format(2, ',', ' ') }} $).</p>
+        {% endif %}
+    </section>
+
+    <form method="post" class="space-y-5">
+        <input type="hidden" name="_token" value="{{ csrf_token('courses_settings') }}">
+
+        <section id="lecture-tickets" class="card scroll-mt-28 space-y-4 p-5 text-sm">
+            <div>
+                <h2 class="text-base font-semibold">Lecture des tickets par Claude</h2>
+                <p class="mt-1 text-slate-500">En renfort de la lecture faite sur cette machine. Ce qui part chez Anthropic : l'image du ticket, où le nom et l'adresse du client, le bloc de la carte bancaire et le nom du caissier sont blanchis, et le texte lu sans ces lignes. Rien d'autre ne sort. Sa lecture passe ensuite par les mêmes contrôles que la lecture locale.</p>
+            </div>
+            {% if not usage.configured %}
+                <p class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-800">La clé de l'API n'est pas posée : la lecture par Claude est éteinte. Ajoutez une ligne <code>CLAUDE_API_KEY=…</code> dans le fichier <code>.env.local</code> du serveur.</p>
+            {% endif %}
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="aiAutoEnabled" value="1" {{ settings.aiAutoEnabled ? 'checked' }} class="mt-1">
+                <span>Relire automatiquement avec Claude un ticket dont les lignes lues ne tombent pas juste avec le total
+                    <span class="block text-xs text-slate-500">Sa lecture ne remplace la lecture locale que si elle tombe plus près du total. Le bouton « Relire avec Claude » de l'écran de relecture reste disponible dans tous les cas.</span></span>
+            </label>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="field-label" for="settings-model">Modèle</label>
+                    <select id="settings-model" name="aiModel" class="{{ input_class }}">
+                        {% for id, label in models %}
+                            <option value="{{ id }}" {{ settings.aiModel == id ? 'selected' }}>{{ label }}{% set p = modelPrices[id] ?? null %}{% if p %} — {{ p.input|number_format(2, ',', ' ') }} $ / {{ p.output|number_format(2, ',', ' ') }} ${% endif %}</option>
+                        {% endfor %}
+                    </select>
+                    <p class="mt-1 text-xs text-slate-500">Opus 5.5 est le plus sûr pour lire une image ; Sonnet 5.5 coûte environ la moitié, Haiku 5.5 beaucoup moins.</p>
+                </div>
+                <p class="self-end text-xs text-slate-500">Le nombre de lectures automatiques n'est pas limité : elles s'arrêtent quand votre budget Claude ne suffit plus. Décochez la case ci-dessus pour ne jamais relire sans le demander.</p>
+            </div>
+            <dl class="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-4">
+                <div><dt class="text-xs text-slate-500">Appels ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ usage.calls }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Dont automatiques</dt><dd class="font-semibold tabular-nums">{{ usage.auto }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Jetons envoyés / reçus</dt><dd class="font-semibold tabular-nums">{{ usage.inputTokens|number_format(0, ',', ' ') }} / {{ usage.outputTokens|number_format(0, ',', ' ') }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Coût estimé ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ usage.cost|number_format(2, ',', ' ') }} $</dd></div>
+            </dl>
+            <p class="text-xs text-slate-500">Le coût est une estimation, calculée sur les jetons comptés et le tarif public du modèle : la facture d'Anthropic fait foi.</p>
+        </section>
+
+        <section id="recherche-produits" class="card scroll-mt-28 space-y-4 p-5 text-sm">
+            <div>
+                <h2 class="text-base font-semibold">Recherche des produits par Claude</h2>
+                <p class="mt-1 text-slate-500">À partir du libellé du ticket, Claude trouve ce qu'est le produit : son nom usuel, sa marque, sa contenance, sa catégorie, et sa photo quand une fiche ouverte existe. Il interroge d'abord Open Food Facts, puis le web quand il ne trouve rien (10 $ les 1 000 recherches). Ce qui part chez Anthropic, par produit : ses libellés avec l'enseigne et le pays, son code-barres et sa contenance s'ils sont connus, son dernier prix, sa catégorie. Rien de personnel. La photo est affichée depuis Open Food Facts : votre navigateur va la chercher chez eux.</p>
+            </div>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="productResearchAuto" value="1" {{ settings.productResearchAuto ? 'checked' }} class="mt-1">
+                <span>Rechercher automatiquement chaque produit créé par un ticket
+                    <span class="block text-xs text-slate-500">La recherche se fait à part, après la confirmation du ticket. La catégorie trouvée remplace celle que la machine avait proposée, jamais une catégorie que vous avez choisie ; les tickets confirmés et la répartition de leurs opérations dans la Banque suivent.</span></span>
+            </label>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="field-label" for="settings-product-model">Modèle</label>
+                    <select id="settings-product-model" name="productAiModel" class="{{ input_class }}">
+                        {% for id, label in models %}
+                            <option value="{{ id }}" {{ settings.productAiModel == id ? 'selected' }}>{{ label }}{% set p = modelPrices[id] ?? null %}{% if p %} — {{ p.input|number_format(2, ',', ' ') }} $ / {{ p.output|number_format(2, ',', ' ') }} ${% endif %}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <p class="self-end text-xs text-slate-500">Le nombre de produits recherchés automatiquement n'est pas limité : la recherche s'arrête quand votre budget Claude ne suffit plus.</p>
+            </div>
+            <dl class="grid grid-cols-2 gap-3 rounded-md bg-slate-50 p-3 sm:grid-cols-4">
+                <div><dt class="text-xs text-slate-500">Produits recherchés ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ productUsage.products }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Dont automatiquement</dt><dd class="font-semibold tabular-nums">{{ productUsage.autoProducts }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Recherches sur le web</dt><dd class="font-semibold tabular-nums">{{ productUsage.webSearches }}</dd></div>
+                <div><dt class="text-xs text-slate-500">Coût estimé ce mois-ci</dt><dd class="font-semibold tabular-nums">{{ productUsage.cost|number_format(2, ',', ' ') }} $</dd></div>
+            </dl>
+            <p class="text-xs text-slate-500">Un produit nommé est rangé dans la foulée (sous-catégorie, unité de comparaison, contenance), par une seconde demande sans recherche sur le web : comptez environ 0,01 $ de plus par produit. Ce mois-ci : rangement du catalogue {{ tidyUsage.calls }} demande{{ tidyUsage.calls > 1 ? 's' : '' }}, {{ tidyUsage.cost|number_format(2, ',', ' ') }} $ · prix du jour {{ priceUsage.calls }} demande{{ priceUsage.calls > 1 ? 's' : '' }}, {{ priceUsage.webSearches }} recherche{{ priceUsage.webSearches > 1 ? 's' : '' }} sur le web, {{ priceUsage.cost|number_format(2, ',', ' ') }} $.</p>
+        </section>
+
+        <section id="confirmation" class="card scroll-mt-28 space-y-3 p-5 text-sm">
+            <h2 class="text-base font-semibold">Confirmation sans relecture</h2>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="autoConfirmSure" value="1" {{ settings.autoConfirmSure ? 'checked' }} class="mt-1">
+                <span>Confirmer sans relecture un ticket sûr
+                    <span class="block text-xs text-slate-500">Un ticket est sûr quand ses lignes tombent juste avec le total lu, que ses paiements font ce total, que son magasin est reconnu à coup sûr, qu'aucun prix lu ne déclenche l'alerte de prix de la relecture, et que chaque paiement par carte retrouve une seule opération de la Banque du même montant autour de la date, tous comptes confondus : il lui est alors rattaché. Un ticket daté d'avant votre première opération reste « à relire », sauf s'il est réglé en entier sans carte (espèces, titres-restaurant, bon d'achat) : celui-là est confirmé « hors Banque ». Tous les autres (écart, magasin inconnu, prix inhabituel, opération introuvable ou plusieurs possibles, ticket réglé sans carte après votre première opération, doublon possible) restent « à relire », avec la raison. Un ticket confirmé ainsi porte la mention « sans relecture » et se corrige comme les autres.</span></span>
+            </label>
+        </section>
+
+        <section id="prix-releves" class="card scroll-mt-28 space-y-3 p-5 text-sm">
+            <h2 class="text-base font-semibold">Prix relevés</h2>
+            <div class="max-w-xs">
+                <label class="field-label" for="settings-age">Un prix est signalé comme ancien après (jours)</label>
+                <input id="settings-age" type="number" min="7" step="1" name="priceMaxAgeDays" value="{{ settings.priceMaxAgeDays }}" class="{{ input_class }}">
+            </div>
+            <p class="text-xs text-slate-500">Dans une liste de courses, un prix plus vieux que cela n'entre dans aucun total : il est montré à part, « à vérifier », avec sa date.</p>
+        </section>
+
+        <section id="parcours" class="card scroll-mt-28 space-y-3 p-5 text-sm">
+            <h2 class="text-base font-semibold">Parcours de courses</h2>
+            <p class="text-xs text-slate-500">Votre liste est chiffrée dans un, deux ou trois magasins. Le parcours conseillé n'ajoute un magasin que s'il fait gagner assez, à articles égaux.</p>
+            <div class="grid max-w-xl gap-3 sm:grid-cols-2">
+                <div>
+                    <label class="field-label" for="settings-route-stores">Magasins au plus</label>
+                    <select id="settings-route-stores" name="routeMaxStores" class="{{ input_class }}">
+                        {% for count in 1..3 %}<option value="{{ count }}" {{ settings.routeMaxStores == count ? 'selected' }}>{{ count }} magasin{{ count > 1 ? 's' : '' }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="field-label" for="settings-route-gain">Un magasin de plus à partir de (€ gagnés)</label>
+                    <input id="settings-route-gain" type="number" min="0" max="999" step="0.05" name="routeMinGain" value="{{ settings.routeMinGain|number_format(2, '.', '') }}" class="{{ input_class }}">
+                </div>
+            </div>
+            <p class="text-xs text-slate-500">Sur la liste, le curseur « 1, 2, 3 magasins » part du parcours conseillé ; le déplacer ne change pas ces réglages.</p>
+        </section>
+
+        <section id="avance" class="card scroll-mt-28 space-y-3 p-5 text-sm">
+            <h2 class="text-base font-semibold">Avancé</h2>
+            <label class="flex items-start gap-2">
+                <input type="checkbox" name="dayPricesEnabled" value="1" {{ settings.dayPricesEnabled ? 'checked' }} class="mt-1">
+                <span>Montrer la recherche des prix du jour par Claude sur la liste de courses
+                    <span class="block text-xs text-slate-500">Recherche payante, qu'elle trouve ou non, et peu d'enseignes publient leurs prix : la plupart des recherches ne trouvent rien. Décochée, le bouton « Prix du jour » n'apparaît pas.</span></span>
+            </label>
+        </section>
+
+        <button class="btn btn-primary">Enregistrer les réglages</button>
+    </form>
+</div>
+{% endblock %}

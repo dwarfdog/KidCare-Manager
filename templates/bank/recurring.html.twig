@@ -1,0 +1,131 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Récurrences{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set totals = charges.totals %}
+<div class="space-y-5" x-data="{ adding: {{ showForm ? 'true' : 'false' }} }">
+    {% embed 'components/_page_header.html.twig' with {title: 'Récurrences, charges fixes et abonnements', subtitle: charges.rows|length ~ ' récurrence' ~ (charges.rows|length > 1 ? 's' : '') ~ ' active' ~ (charges.rows|length > 1 ? 's' : '') ~ ', par ordre alphabétique'} %}
+        {% block actions %}<button type="button" @click="adding = !adding" :aria-expanded="adding.toString()" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Récurrence</button>{% endblock %}
+    {% endembed %}
+
+    <section x-show="adding" x-cloak class="rounded-lg border border-brand-200 bg-white p-5">
+        <h2 class="mb-4 text-lg font-semibold">Nouvelle récurrence</h2>
+        {{ include('bank/_recurring_fields.html.twig', {form: form}) }}
+    </section>
+
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {{ ui.stat('Revenus récurrents', ui.eur(totals.income_monthly), 'par mois · ' ~ ui.eur(totals.income_yearly) ~ ' par an', 'text-emerald-700') }}
+        {{ ui.stat('Charges récurrentes', ui.eur(totals.expense_monthly), 'par mois · ' ~ ui.eur(totals.expense_yearly) ~ ' par an', 'text-rose-700', 'Les mensualités de prêt ne sont pas des récurrences : elles sont comptées sur la page Prêts.') }}
+        {{ ui.stat('Résultat récurrent par mois', ui.eur(totals.net_monthly, true), 'revenus récurrents moins charges récurrentes, avant prêts et dépenses variables', totals.net_monthly < 0 ? 'text-rose-700' : '') }}
+        {{ ui.stat('Part des revenus', totals.expense_share|number_format(1, ',', ' ') ~ ' %', 'des revenus récurrents partent en charges récurrentes') }}
+    </div>
+
+    {% if charges.drift_count > 0 %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-arrow-trend-up" aria-hidden="true"></i> {{ charges.drift_count }} récurrence{{ charges.drift_count > 1 ? 's ont' : ' a' }} un dernier montant réel différent du montant prévu (colonne « Dernier passage »). Mettez la récurrence à jour si le tarif a changé.</div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <section class="min-w-0 rounded-lg border border-slate-200 bg-white">
+            <form method="get" class="flex flex-wrap items-end gap-2 border-b border-slate-200 px-5 py-3">
+                <label class="text-xs font-medium text-slate-600">Sens
+                    <select name="direction" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Tous</option>
+                        <option value="expense" {{ filters.direction == 'expense' ? 'selected' }}>Dépenses</option>
+                        <option value="income" {{ filters.direction == 'income' ? 'selected' }}>Revenus</option>
+                    </select>
+                </label>
+                <label class="text-xs font-medium text-slate-600">Compte
+                    <select name="account" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Tous</option>
+                        {% for name, account in accounts %}<option value="{{ account.publicId }}" {{ filters.account == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
+                    </select>
+                </label>
+                <label class="text-xs font-medium text-slate-600">Catégorie
+                    <select name="category" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                        <option value="">Toutes</option>
+                        {{ ui.category_options(categoryGroups, filters.category) }}
+                    </select>
+                </label>
+                {% if filters.direction or filters.account or filters.category %}<a href="{{ path('app_bank_recurring') }}" class="btn btn-secondary">Effacer</a>{% endif %}
+            </form>
+            {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur telephone. #}
+            <div class="relative overflow-x-auto">
+                <table data-controller="table-sort" class="min-w-full text-sm">
+                    <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
+                        <tr><th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-2">Récurrence</th><th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2">Rythme</th><th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2">Compte</th><th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right">Montant</th><th data-table-sort-target="header" data-sort="date" scope="col" class="px-3 py-2">Prochaine</th><th data-table-sort-target="header" data-sort="date" scope="col" class="px-3 py-2">Dernier passage</th><th class="px-5 py-2"><span class="sr-only">Actions</span></th></tr>
+                    </thead>
+                    <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                        {% for row in charges.rows %}
+                            <tr class="hover:bg-slate-50">
+                                <td class="max-w-[18rem] px-5 py-1.5">
+                                    <span class="flex items-center gap-2">
+                                        {% if row.category %}<span data-tippy-content="{{ row.category.name }}">{{ include('bank/_category_icon.html.twig', {icon: row.category.icon, color: row.category.color, size: 'h-4 w-4'}) }}</span>{% else %}<span class="inline-block h-4 w-4 rounded-full border border-dashed border-slate-300" data-tippy-content="Sans catégorie"></span>{% endif %}
+                                        <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
+                                        {% if row.rule.salaryReference %}<span class="shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Repère de salaire : borne du reste à vivre">salaire</span>{% endif %}
+                                        {% if row.rule.transferAccount %}<span class="shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800" data-tippy-content="Virement interne : ce n'est pas une dépense"><i class="fa-solid fa-right-left text-xs"></i> virement</span>{% endif %}
+                                        {% if row.rule.member %}<span class="h-2 w-2 shrink-0 rounded-full" style="background: {{ row.rule.member.color }}" data-tippy-content="Pour {{ row.rule.member.name }}"></span>{% endif %}
+                                    </span>
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.frequency_label }}{% if row.rule.endDate %}<span class="block text-xs text-slate-500">jusqu'au {{ row.rule.endDate|date('d/m/Y') }}</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.account_name }}</td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums {{ ui.tone(row.amount) }}" data-tippy-content="{{ ui.eur(row.monthly) }} par mois · {{ ui.eur(row.yearly) }} par an{% if row.income_share is not null %} · {{ row.income_share|number_format(1, ',', ' ') }} % des revenus{% endif %}">
+                                    {{ ui.eur(row.amount) }}
+                                    {% if row.rule.frequency == 'yearly' %}<span class="block text-xs font-normal text-slate-500">soit {{ ui.eur(row.monthly|abs) }} à mettre de côté par mois</span>{% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-3 py-1.5 text-slate-700">{{ row.next_date ? row.next_date|date('d/m/Y') : '—' }}</td>
+                                <td class="px-3 py-1.5 text-slate-700" data-sort-value="{{ row.last_real ? row.last_real.date|date('Y-m-d') : '' }}">
+                                    {% if row.last_real %}<span class="whitespace-nowrap">{{ row.last_real.date|date('d/m') }} · <span class="tabular-nums">{{ ui.eur(row.last_real.amount) }}</span></span>
+                                        {% if row.drift is not null %}<span class="mt-0.5 flex w-fit items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium sm:ml-1 sm:mt-0 sm:inline-flex {{ row.drift > 0 ? 'bg-amber-50 text-amber-800' : 'bg-sky-50 text-sky-800' }}" data-tippy-content="Écart avec le montant de la récurrence"><i class="fa-solid fa-arrow-trend-{{ row.drift > 0 ? 'up' : 'down' }} text-xs"></i> {{ ui.eur(row.drift, true) }}</span>{% endif %}
+                                    {% else %}<span class="text-slate-500">jamais</span>{% endif %}
+                                </td>
+                                <td class="whitespace-nowrap px-5 py-1.5 text-right">
+                                    <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                                    {{ ui.confirm_button(
+                                        path('app_bank_recurring_deactivate', {publicId: row.rule.publicId}),
+                                        csrf_token('bank_recurring_deactivate_' ~ row.rule.publicId),
+                                        '',
+                                        'Désactiver « ' ~ row.label ~ ' » ?',
+                                        'Ses opérations prévues sont retirées ; celles déjà réalisées sont conservées. La récurrence rejoint les Archives, sans retour possible.',
+                                        'Désactiver',
+                                        'inline-flex h-9 w-9 items-center justify-center rounded-md border border-rose-200 text-rose-700 hover:bg-rose-50',
+                                        'power-off'
+                                    ) }}
+                                </td>
+                            </tr>
+                        {% else %}
+                            <tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">Aucune récurrence pour cette sélection.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <aside class="self-start rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">Charges par catégorie</h2>
+            <p class="mb-3 text-xs text-slate-500">Montant mensuel des dépenses récurrentes affichées.</p>
+            <ul class="space-y-2.5">
+                {% for category in charges.by_category %}
+                    <li>
+                        <div class="flex items-baseline justify-between gap-2 text-sm"><span class="truncate">{{ category.label }}</span><span class="shrink-0 tabular-nums text-slate-700">{{ ui.eur(category.monthly) }}</span></div>
+                        <div class="mt-1 h-1.5 rounded-full bg-slate-100"><div class="h-1.5 rounded-full" style="width: {{ category.share }}%; background-color: {{ category.color }}"></div></div>
+                    </li>
+                {% else %}
+                    <li class="text-sm text-slate-500">Aucune dépense récurrente.</li>
+                {% endfor %}
+            </ul>
+        </aside>
+    </div>
+
+    <details class="rounded-lg border border-brand-200 bg-brand-50/60 px-5 py-3 text-sm text-brand-900">
+        <summary class="cursor-pointer font-semibold">Comment ça marche ?</summary>
+        <ul class="mt-2 list-disc space-y-1 pl-5">
+            <li>Chaque récurrence crée ses opérations trois mois à l'avance. À sa date, une opération prévue passe en réelle toute seule et reste « à vérifier ».</li>
+            <li>Vous pouvez changer la date ou le montant d'une occurrence : seule cette opération change, rien n'est recréé. Archiver une occurrence revient à la sauter.</li>
+            <li>Modifier la récurrence ne touche ni au passé ni aux prévisions que vous avez retouchées à la main.</li>
+        </ul>
+    </details>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+/*
+ * Impression des pages du module Bank (bilan mensuel, fiche d'un pret...): seul le contenu reste,
+ * sans navigation, sans boutons et sans formulaires de filtre. Toujours en clair, meme si le theme
+ * sombre est actif: sinon le texte clair serait imprime sur un papier blanc.
+ */
+/* Pied imprime (bilan mensuel, fiche d'un pret): invisible a l'ecran. */
+.print-footer { display: none; }
+
+@media print {
+    @page { margin: 14mm; }
+    .print-footer { display: block; position: fixed; right: 0; bottom: 0; font-size: 9pt; color: #475569 !important; }
+    html, body { background: #ffffff !important; color: #000000; font-size: 11pt; }
+    body > header, body > footer, #flash-messages, .bank-tabs, .bank-toast, .no-print, .app-sidebar, .app-topbar, .app-chips, .app-bottom-bar,
+    [data-controller~="confirm"], button, a.rounded-md, a.btn, .btn, .page-header a, form.no-print, nav[aria-label] { display: none !important; }
+    main { max-width: none !important; padding: 0 0 9mm !important; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+    .page-header { margin-bottom: 12pt !important; border-bottom: 1px solid #94a3b8; padding-bottom: 6pt; }
+    section, details, .rounded-lg { box-shadow: none !important; overflow: visible !important; }
+    h2, h3 { break-after: avoid; }
+    .grid > *:not(:has(table)), .rounded-lg:not(:has(table)) { break-inside: avoid; }    tr { break-inside: avoid; }
+    thead { display: table-header-group; }
+    details:not([open]) > *:not(summary) { display: revert; }
+    canvas { max-width: 100% !important; height: auto !important; }
+    a { color: inherit !important; text-decoration: none !important; }
+    .overflow-x-auto, .overflow-y-auto { overflow: visible !important; max-height: none !important; }
+    .tabular-nums, td, th { white-space: nowrap; }
+    td.whitespace-normal, td.truncate, td.min-w-0 { white-space: normal; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+    html[data-theme="dark"] { color-scheme: light; }
+    html[data-theme="dark"] main, html[data-theme="dark"] main * {
+        background-color: transparent !important;
+        color: #0f172a !important;
+        border-color: #cbd5e1 !important;
+        box-shadow: none !important;
+    }
+}

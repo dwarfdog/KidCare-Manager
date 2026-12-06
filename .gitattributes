@@ -1,0 +1,3 @@
+# Scripts shell : toujours en fins de ligne Unix, même sous Windows (bash les refuse en fins de ligne Windows,
+# dans Git Bash sur le PC comme sur le Pi).
+*.sh text eol=lf

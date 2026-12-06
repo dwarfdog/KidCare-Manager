@@ -1,0 +1,13 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ entry.name }}{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+<p class="mb-3 text-sm"><a href="{{ path('app_courses_products') }}" class="font-medium text-brand-700 hover:underline">← Catalogue</a></p>
+{# La fiche complete: les memes formulaires que dans la fenetre, envoyes de la meme facon. #}
+<h1 class="sr-only">Fiche produit : {{ entry.name }}</h1>
+<div class="rounded-lg border border-slate-200 bg-white" data-controller="course-card-page" data-action="submit->course-card-page#submit change->course-card-page#autoSubmit">
+    {% include 'courses/_card.html.twig' %}
+</div>
+{% endblock %}

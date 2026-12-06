@@ -1,0 +1,12 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+
+{% embed 'components/_page_header.html.twig' with {title: title, subtitle: 'Commencez par le libellé : s\'il a déjà servi, sa catégorie est reprise.', back: {url: path('app_bank_transactions'), label: 'Opérations'}} %}{% endembed %}
+<div class="max-w-2xl rounded-lg border border-slate-200 bg-white p-5 sm:p-6">
+    {{ include('bank/_entry_form.html.twig', {form: form, mode: 'new', action: null, suggestions: suggestions, accountPreset: app.request.query.get('account') is not empty or app.request.query.get('from') is not empty}) }}
+</div>
+{% endblock %}

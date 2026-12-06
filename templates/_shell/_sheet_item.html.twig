@@ -1,0 +1,17 @@
+{# Une rubrique du « Menu » du telephone (fenetre du bas): icone, libelle, compteur « a faire » eventuel, 44 px de haut.
+   nested: rubrique d'une section titree, en retrait le long du filet vertical. #}
+{% set pad = nested|default(false) ? 'pl-[11px] pr-3 rounded-l-none' : 'px-3' %}
+<li>
+    {% if item.url %}
+        <a href="{{ item.url }}" {{ item.active ? 'aria-current="page"' : '' }} class="flex min-h-[44px] items-center gap-3 rounded-md {{ pad }} text-sm {{ item.active ? 'bg-brand-50 font-semibold text-brand-800' : 'text-slate-700 hover:bg-slate-50' }}">
+            <i class="fa-solid fa-{{ item.icon }} w-5 text-center text-slate-400" aria-hidden="true"></i>
+            <span class="min-w-0 flex-1 whitespace-nowrap">{{ item.label }}</span>
+            {% if item.badge|default(null) %}
+                <span class="app-nav-badge inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-full bg-amber-100 px-1.5 text-xs font-semibold tabular-nums text-amber-900" aria-hidden="true">{{ item.badge.count }}</span>
+                <span class="sr-only">({{ item.badge.text }})</span>
+            {% endif %}
+        </a>
+    {% else %}
+        <span class="flex min-h-[44px] items-center gap-3 rounded-md {{ pad }} text-sm text-slate-500"><i class="fa-solid fa-{{ item.icon }} w-5 text-center" aria-hidden="true"></i>{{ item.label }} <span class="text-xs">({{ item.hint }})</span></span>
+    {% endif %}
+</li>

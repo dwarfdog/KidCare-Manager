@@ -1,104 +1,234 @@
 {% extends 'base.html.twig' %}
+{% import 'components/_icon_action.html.twig' as icons %}
 
-{% block title %}Paiement {{ payment.month }}{% endblock %}
+{% block title %}Paiement de {{ payment.month|month_label }}{% endblock %}
+
+{% macro money(amount, currency, signed = false) -%}
+    <span class="whitespace-nowrap">{{ signed and amount > 0 ? '+' : '' }}{{ amount < 0 ? '−' : '' }}{{ amount|abs|number_format(2, ',', ' ') }} {{ currency }}</span>
+{%- endmacro %}
 
 {% block body %}
-<div class="space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-            <h1 class="text-2xl font-semibold">Paiement {{ payment.month }}</h1>
-            <p class="text-sm text-slate-500">{{ payment.nannyDisplayName }}</p>
+{% import _self as fmt %}
+{{ include('care/_tabs.html.twig') }}
+{% set remaining = payment.remainingAmount %}
+{% set field = 'field mt-1' %}
+
+{% embed 'components/_page_header.html.twig' with {title: 'Paiement de ' ~ payment.month|month_label, title_class: 'capitalize-first', back: {url: path('app_monthly_payment_index'), label: 'Tous les paiements'}} %}
+    {% block subtitle %}
+        <p class="mt-1 text-sm text-slate-600">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} · nounou détachée{% endif %}{% if in_progress %} · mois en cours : il se solde une fois terminé{% endif %}</p>
+    {% endblock %}
+    {% block actions %}
+        {% if previous %}<a href="{{ path('app_monthly_payment_show', {publicId: previous.publicId}) }}" class="btn btn-secondary min-h-[44px] md:min-h-0" aria-label="Mois précédent : {{ previous.month|month_label }}"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i><span class="hidden capitalize-first sm:inline">{{ previous.month|month_label }}</span></a>{% endif %}
+        {% if next %}<a href="{{ path('app_monthly_payment_show', {publicId: next.publicId}) }}" class="btn btn-secondary min-h-[44px] md:min-h-0" aria-label="Mois suivant : {{ next.month|month_label }}"><span class="hidden capitalize-first sm:inline">{{ next.month|month_label }}</span><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>{% endif %}
+        {% if payment.isPaid %}
+            <a href="{{ path('app_monthly_payment_export_csv', {'publicId': payment.publicId}) }}" class="btn btn-secondary min-h-[44px] md:min-h-0"><i class="fa-solid fa-file-csv" aria-hidden="true"></i>CSV</a>
+            <a href="{{ path('app_monthly_payment_export_pdf', {'publicId': payment.publicId}) }}" class="btn btn-secondary min-h-[44px] md:min-h-0"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i>PDF</a>
+        {% else %}
+            <span class="max-w-[16rem] text-xs text-slate-600">Les exports CSV et PDF sont disponibles une fois le mois soldé.</span>
+        {% endif %}
+    {% endblock %}
+{% endembed %}
+
+<div class="space-y-5">
+    {# Le compte du mois, de haut en bas: gardes, reliquats recus, du, verse, reste. #}
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div class="card p-4">
+            <p class="text-sm text-slate-600">Gardes du mois</p>
+            <p class="mt-1 text-xl font-semibold tabular-nums">{{ fmt.money(payment.careAmount, currency) }}</p>
+            <p class="mt-1 text-xs text-slate-600">{{ payment.totalsHours|number_format(2, ',', ' ') }} h : {{ fmt.money(payment.amountHours, currency) }}{% if payment.totalMeals > 0 %} · {{ payment.totalMeals }} repas : {{ fmt.money(payment.amountMeals, currency) }}{% endif %}</p>
         </div>
-        <div class="flex flex-wrap gap-2">
+        <div class="card p-4">
+            <p class="text-sm text-slate-600">Reliquats reçus</p>
+            <p class="mt-1 text-xl font-semibold tabular-nums">{{ fmt.money(payment.adjustmentAmount, currency, true) }}</p>
+            <p class="mt-1 text-xs text-slate-600">reportés des mois précédents</p>
+        </div>
+        <div class="rounded-lg border border-brand-200 bg-brand-50 p-4">
+            <p class="text-sm text-brand-800">{{ in_progress ? 'Dû à ce jour' : 'Dû pour ce mois' }}</p>
+            <p class="mt-1 text-xl font-semibold tabular-nums text-brand-900">{{ fmt.money(payment.totalAmount, currency) }}</p>
+            <p class="mt-1 text-xs text-brand-800">gardes {{ in_progress ? 'réalisées' : '' }} et reliquats</p>
+        </div>
+        <div class="card p-4">
+            <p class="text-sm text-slate-600">Versé</p>
+            <p class="mt-1 text-xl font-semibold tabular-nums">{{ fmt.money(payment.paidAmount, currency) }}</p>
+            <p class="mt-1 text-xs text-slate-600">{{ installments|length }} versement{{ installments|length > 1 ? 's' : '' }}</p>
+        </div>
+        <div class="col-span-2 rounded-lg border p-4 lg:col-span-1 {{ payment.isPaid ? 'border-slate-200 bg-white' : (remaining > 0 ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-white') }}">
             {% if payment.isPaid %}
-                <a href="{{ path('app_monthly_payment_export_csv', {'publicId': payment.publicId}) }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">
-                    <i class="fa-solid fa-file-csv mr-2"></i>CSV
-                </a>
-                <a href="{{ path('app_monthly_payment_export_pdf', {'publicId': payment.publicId}) }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">
-                    <i class="fa-solid fa-file-pdf mr-2"></i>PDF
-                </a>
+                <p class="text-sm text-slate-600">État</p>
+                <div class="mt-2"><span class="badge bg-brand-50 text-brand-700 ring-brand-600/20"><i class="fa-solid fa-circle-check" aria-hidden="true"></i>Soldé</span></div>
+                <p class="mt-2 text-xs text-slate-600">le {{ payment.paidAt|date('d/m/Y') }}{% if remaining|abs >= 0.005 %} · écart de {{ fmt.money(remaining, currency, true) }} reporté{% endif %}</p>
+            {% else %}
+                <p class="text-sm {{ remaining > 0 ? 'text-amber-800' : 'text-slate-600' }}">{{ remaining >= 0 ? (in_progress ? 'Reste à verser à ce jour' : 'Reste à verser') : 'Trop versé' }}</p>
+                <p class="mt-1 text-xl font-semibold tabular-nums">{{ fmt.money(remaining|abs, currency) }}</p>
+                <p class="mt-1 text-xs text-slate-600">{{ in_progress ? 'mois en cours, pas encore à solder' : 'mois non soldé' }}</p>
             {% endif %}
-            <a href="{{ path('app_home') }}" class="rounded-md border border-slate-300 px-4 py-2 text-sm font-medium hover:bg-slate-50">Retour</a>
         </div>
     </div>
 
-    <div class="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <div class="rounded-lg border border-slate-200 bg-white p-5">
-            <p class="text-sm text-slate-500">Heures</p>
-            <p class="mt-2 text-2xl font-semibold tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }}</p>
-        </div>
-        <div class="rounded-lg border border-slate-200 bg-white p-5">
-            <p class="text-sm text-slate-500">Repas</p>
-            <p class="mt-2 text-2xl font-semibold tabular-nums">{{ payment.totalMeals }}</p>
-        </div>
-        <div class="rounded-lg border border-slate-200 bg-white p-5">
-            <p class="text-sm text-slate-500">Total</p>
-            <p class="mt-2 text-2xl font-semibold tabular-nums">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</p>
-        </div>
-        <div class="rounded-lg border border-slate-200 bg-white p-5">
-            <p class="text-sm text-slate-500">Statut</p>
-            <div class="mt-3">{% include '_payment_status_badge.html.twig' with {payment: payment} only %}</div>
-        </div>
+    <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        {# Versements #}
+        <section class="card">
+            <div class="border-b border-slate-200 px-5 py-3"><h2 class="text-lg font-semibold">Versements</h2><p class="text-sm text-slate-600">Un mois peut être payé en plusieurs fois.</p></div>
+            <div class="divide-y divide-slate-100">
+                {% for installment in installments %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-3 text-sm">
+                        <div class="min-w-0">
+                            <p class="font-medium">{{ installment.paidOn|date('d/m/Y') }} · {{ installment.modeLabel }}</p>
+                            {% if installment.note %}<p class="text-xs text-slate-600">{{ installment.note }}</p>{% endif %}
+                            {% if installment.bankTransaction %}<a href="{{ path('app_bank_transaction_edit', {publicId: installment.bankTransaction.publicId}) }}" class="text-xs font-medium text-brand-700 hover:text-brand-900"><i class="fa-solid fa-building-columns mr-1"></i>Opération de banque</a>{% else %}<p class="text-xs text-slate-600">Non reporté dans la banque</p>{% endif %}
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-semibold tabular-nums">{{ fmt.money(installment.amount, currency) }}</span>
+                            {% if not payment.isPaid %}
+                                <form method="post" action="{{ path('app_monthly_payment_installment_delete', {installmentId: installment.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Retirer ce versement ?" data-confirm-text-value="{{ installment.bankTransaction ? 'Son opération de banque sera supprimée.' : 'Il sera retiré du compte de ce mois.' }}" data-confirm-confirm-text-value="Retirer">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('payment_installment_delete_' ~ installment.publicId) }}">
+                                    <button class="btn-icon h-11 w-11 text-rose-700 hover:bg-rose-50 hover:text-rose-800 md:h-9 md:w-9" aria-label="Retirer le versement du {{ installment.paidOn|date('d/m/Y') }}" data-tippy-content="Retirer ce versement"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                                </form>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% else %}
+                    <p class="px-5 py-6 text-center text-sm text-slate-600">Aucun versement pour l'instant.</p>
+                {% endfor %}
+            </div>
+
+            {% if not payment.isPaid %}
+                <form method="post" action="{{ path('app_monthly_payment_installment_add', {publicId: payment.publicId}) }}" class="space-y-3 border-t border-slate-200 px-5 py-4" x-data="{ bank: {{ bankAccounts|length > 0 ? 'true' : 'false' }} }">
+                    <input type="hidden" name="_token" value="{{ csrf_token('payment_installment_' ~ payment.publicId) }}">
+                    <h3 class="text-sm font-semibold">Nouveau versement</h3>
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        <label class="field-label">Montant ({{ currency }})
+                            <input type="text" inputmode="decimal" name="amount" required value="{{ remaining > 0 ? remaining|number_format(2, ',', '') : '' }}" class="{{ field }}">
+                        </label>
+                        <label class="field-label">Date
+                            <input type="date" name="paid_on" required value="{{ 'now'|date('Y-m-d') }}" class="{{ field }}">
+                        </label>
+                        <label class="col-span-2 text-sm font-medium text-slate-700 sm:col-span-1">Mode
+                            <select name="mode" class="{{ field }}">
+                                {% for value, label in modes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+                            </select>
+                        </label>
+                    </div>
+                    <label class="field-label">Note (facultative)
+                        <input type="text" name="note" maxlength="255" class="{{ field }}">
+                    </label>
+                    {% if bankAccounts|length > 0 %}
+                        <div class="rounded-md border border-slate-200 p-3">
+                            <label class="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" name="report_to_bank" value="1" x-model="bank" class="rounded border-slate-300"> Reporter ce versement dans la banque</label>
+                            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2" x-show="bank">
+                                <label class="field-label">Compte
+                                    <select name="bank_account" class="{{ field }}">
+                                        {% for account in bankAccounts %}<option value="{{ account.publicId }}" {{ defaultAccount and defaultAccount.publicId == account.publicId ? 'selected' : '' }}>{{ bankAccountManager.displayName(account) }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                                <label class="field-label">Catégorie
+                                    <select name="bank_category" class="{{ field }}">
+                                        <option value="">Nounou (par défaut)</option>
+                                        {% for category in bankCategories %}<option value="{{ category.publicId }}" {{ category.name == 'Nounou' ? 'selected' : '' }}>{{ category.name }}</option>{% endfor %}
+                                    </select>
+                                </label>
+                                <label class="field-label sm:col-span-2">Libellé
+                                    <input type="text" name="bank_label" value="Garde - {{ payment.nannyDisplayName }} - {{ payment.month|month_label }}" class="{{ field }}">
+                                </label>
+                            </div>
+                        </div>
+                    {% endif %}
+                    <label class="flex items-start gap-2 text-sm text-slate-700"><input type="checkbox" name="settle" value="1" checked class="mt-0.5 rounded border-slate-300"><span><span class="font-medium">Solder le mois après ce versement.</span> S'il reste un écart avec le dû, il est reporté sur le mois suivant.</span></label>
+                    <button class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i>Enregistrer le versement</button>
+                </form>
+                <form method="post" action="{{ path('app_monthly_payment_settle', {publicId: payment.publicId}) }}" class="border-t border-slate-200 px-5 py-3" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Solder ce mois sans autre versement ?" data-confirm-text-value="{{ remaining|abs < 0.005 ? 'Le versé correspond au dû : rien ne sera reporté.' : (remaining > 0 ? 'Il reste ' ~ remaining|number_format(2, ',', ' ') ~ ' ' ~ currency ~ ' : ils seront ajoutés au mois suivant.' : 'Il y a ' ~ remaining|abs|number_format(2, ',', ' ') ~ ' ' ~ currency ~ ' de trop : ils seront déduits du mois suivant.') }}" data-confirm-confirm-text-value="Solder">
+                    <input type="hidden" name="_token" value="{{ csrf_token('payment_settle_' ~ payment.publicId) }}">
+                    <button class="inline-flex min-h-[44px] items-center text-sm font-medium text-slate-700 underline decoration-slate-400 underline-offset-4 hover:text-slate-950 md:min-h-0">Solder sans autre versement</button>
+                </form>
+            {% else %}
+                <form method="post" action="{{ path('app_monthly_payment_reopen', {publicId: payment.publicId}) }}" class="border-t border-slate-200 px-5 py-3" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Rouvrir ce mois ?" data-confirm-text-value="Ses versements et leurs opérations de banque sont conservés. L'écart reporté sur le mois suivant est annulé jusqu'au nouveau solde." data-confirm-confirm-text-value="Rouvrir">
+                    <input type="hidden" name="_token" value="{{ csrf_token('payment_reopen_' ~ payment.publicId) }}">
+                    <button class="btn btn-secondary"><i class="fa-solid fa-lock-open" aria-hidden="true"></i>Rouvrir le mois</button>
+                </form>
+            {% endif %}
+        </section>
+
+        {# Reliquats #}
+        <section class="card">
+            <div class="border-b border-slate-200 px-5 py-3"><h2 class="text-lg font-semibold">Reliquats</h2><p class="text-sm text-slate-600">Ce qui est reporté d'un mois sur l'autre, pour que les versements correspondent toujours aux gardes réalisées.</p></div>
+            <div class="divide-y divide-slate-100 text-sm">
+                {% if rounding.lines|length > 0 %}
+                    <details class="px-5 py-3">
+                        <summary class="flex cursor-pointer items-center justify-between gap-3"><span>Arrondis cumulés de {{ rounding.lines|length }} mois antérieurs <span class="text-xs text-slate-600">(détail)</span></span><span class="font-semibold tabular-nums">{{ fmt.money(rounding.amount, currency, true) }}</span></summary>
+                        <ul class="mt-2 space-y-1 text-xs text-slate-600">
+                            {% for line in rounding.lines %}<li class="flex justify-between gap-3"><span class="capitalize-first">{{ line.originMonth|month_label }}</span><span class="tabular-nums">{{ fmt.money(line.amount, currency, true) }}</span></li>{% endfor %}
+                        </ul>
+                    </details>
+                {% endif %}
+                {% for line in received %}
+                    <div class="flex items-center justify-between gap-3 px-5 py-3">
+                        <span>{{ line|adjustment_label }}</span>
+                        <span class="flex items-center gap-2">
+                            <span class="font-semibold tabular-nums">{{ fmt.money(line.amount, currency, true) }}</span>
+                            {% if not line.automatic and not payment.isPaid %}
+                                <form method="post" action="{{ path('app_monthly_payment_adjustment_delete', {adjustmentId: line.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Retirer cette régularisation ?" data-confirm-text-value="Le dû du mois sera recalculé." data-confirm-confirm-text-value="Retirer">
+                                    <input type="hidden" name="_token" value="{{ csrf_token('payment_adjustment_delete_' ~ line.publicId) }}">
+                                    <button class="btn-icon h-11 w-11 text-rose-700 hover:bg-rose-50 hover:text-rose-800 md:h-9 md:w-9" aria-label="Retirer la régularisation : {{ line|adjustment_label }}" data-tippy-content="Retirer cette régularisation"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+                                </form>
+                            {% endif %}
+                        </span>
+                    </div>
+                {% endfor %}
+                {% if rounding.lines|length == 0 and received|length == 0 %}
+                    <p class="px-5 py-4 text-slate-600">Aucun reliquat reçu ce mois.</p>
+                {% endif %}
+                {% for line in carried %}
+                    <div class="flex items-center justify-between gap-3 bg-slate-50 px-5 py-3">
+                        <span>Écart de ce mois reporté {% if line.targetPayment %}sur <a href="{{ path('app_monthly_payment_show', {publicId: line.targetPayment.publicId}) }}" class="font-medium text-brand-700 hover:text-brand-900">{{ line.targetPayment.month|month_label }}</a>{% else %}sur le prochain mois <span class="text-xs text-slate-600">(en attente)</span>{% endif %}</span>
+                        <span class="font-semibold tabular-nums">{{ fmt.money(line.amount, currency, true) }}</span>
+                    </div>
+                {% endfor %}
+            </div>
+            {% if not payment.isPaid %}
+                <form method="post" action="{{ path('app_monthly_payment_adjustment_add', {publicId: payment.publicId}) }}" class="grid grid-cols-1 gap-3 border-t border-slate-200 px-5 py-4 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
+                    <input type="hidden" name="_token" value="{{ csrf_token('payment_adjustment_' ~ payment.publicId) }}">
+                    <label class="field-label">Montant ({{ currency }})
+                        <input type="text" inputmode="decimal" name="amount" required placeholder="-5,00" class="{{ field }}">
+                    </label>
+                    <label class="field-label">Motif
+                        <input type="text" name="label" required maxlength="255" placeholder="Garde oubliée, arrangement…" class="{{ field }}">
+                    </label>
+                    <button class="btn btn-secondary">Ajouter la régularisation</button>
+                    <p class="text-xs text-slate-600 sm:col-span-3">Régularisation à la main : un montant positif s'ajoute au dû, un montant négatif s'en déduit.</p>
+                </form>
+            {% endif %}
+        </section>
     </div>
 
-    <div class="rounded-lg border border-slate-200 bg-white">
-        <div class="border-b border-slate-200 px-5 py-4">
-            <h2 class="font-semibold">Gardes du mois</h2>
-        </div>
+    <section class="overflow-hidden card">
+        <div class="border-b border-slate-200 px-5 py-3"><h2 class="text-lg font-semibold">Gardes du mois</h2><p class="text-sm text-slate-600">Gardes réalisées, et gardes annulées mais rémunérées. Chaque durée est arrondie au centième d'heure ; le montant de chaque garde est exact (jusqu'à quatre décimales) et seul le total est arrondi, une fois, au centime.</p></div>
         <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200">
-                <thead class="bg-slate-50">
-                    <tr>
-                        <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Date</th>
-                        <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Horaires</th>
-                        <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Duree</th>
-                        <th class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Repas</th>
-                    </tr>
+            <table data-controller="table-sort" class="min-w-full text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
+                <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-600">
+                    <tr><th data-table-sort-target="header" data-sort="date" class="px-5 py-2">Date</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2">Horaires</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Durée</th><th data-table-sort-target="header" data-sort="number" class="hidden px-3 py-2 text-right sm:table-cell">Repas</th><th data-table-sort-target="header" data-sort="text" class="hidden px-3 py-2 md:table-cell">Enfant</th><th data-table-sort-target="header" data-sort="number" class="hidden px-3 py-2 text-right md:table-cell">Tarif</th><th data-table-sort-target="header" data-sort="number" class="px-5 py-2 text-right">Montant exact</th></tr>
                 </thead>
-                <tbody class="divide-y divide-slate-100 bg-white">
-                    {% for care in cares %}
-                        <tr class="hover:bg-slate-50">
-                            <td class="px-5 py-3 text-sm">{{ care.date|date('d/m/Y') }}</td>
-                            <td class="whitespace-nowrap px-5 py-3 text-sm">{{ care.startTime|date('H:i') }} - {{ care.endTime|date('H:i') }}</td>
-                            <td class="whitespace-nowrap px-5 py-3 text-sm tabular-nums">{{ care.hoursCount|number_format(2, ',', ' ') }} h</td>
-                            <td class="px-5 py-3 text-sm tabular-nums">{{ care.mealsCount }}</td>
+                <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                    {% for row in careRows %}
+                        <tr>
+                            <td class="whitespace-nowrap px-5 py-2" data-sort-value="{{ row.care.date|date('Y-m-d') }}">{{ row.care.date|format_date('none', 'EEE d MMM', locale='fr') }}{% if row.care.cancelled %} <span class="badge bg-slate-100 text-slate-700 ring-slate-500/20">annulée, rémunérée</span>{% endif %}</td>
+                            <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ row.care.startTime|date('H:i') }} - {{ row.care.endTime|date('H:i') }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.care.hoursCount|number_format(2, ',', ' ') }} h</td>
+                            <td class="hidden whitespace-nowrap px-3 py-2 text-right tabular-nums sm:table-cell">{{ row.care.mealsCount }}</td>
+                            <td class="hidden px-3 py-2 md:table-cell">{{ row.care.member ? row.care.member.name : '—' }}</td>
+                            <td class="hidden whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600 md:table-cell">{% if row.rate %}{{ row.rate.hourlyRate|number_format(2, ',', ' ') }} {{ currency }}/h{% else %}—{% endif %}</td>
+                            <td class="whitespace-nowrap px-5 py-2 text-right font-medium tabular-nums">{{ row.amount }} {{ currency }}</td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="4" class="px-5 py-6 text-center text-sm text-slate-500">Aucune garde.</td></tr>
+                        <tr><td colspan="7" class="px-5 py-8 text-center text-slate-600">Aucune garde facturable ce mois.</td></tr>
                     {% endfor %}
                 </tbody>
+                {% if careRows|length > 0 %}
+                    <tfoot class="border-t border-slate-200 bg-slate-50 font-semibold">
+                        <tr><td class="px-5 py-2" colspan="2">Total des gardes</td><td class="px-3 py-2 text-right tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h</td><td class="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{{ payment.totalMeals }}</td><td colspan="2" class="hidden md:table-cell"></td><td class="px-5 py-2 text-right tabular-nums">{{ fmt.money(payment.careAmount, currency) }}</td></tr>
+                    </tfoot>
+                {% endif %}
             </table>
         </div>
-    </div>
-
-    <div class="flex justify-end">
-        {% if not payment.isPaid %}
-            <form
-                method="post"
-                action="{{ path('app_monthly_payment_mark_as_paid', {'publicId': payment.publicId}) }}"
-                data-controller="confirm"
-                data-action="submit->confirm#submit"
-                data-confirm-title-value="Marquer ce mois comme payé ?"
-                data-confirm-text-value="Les gardes de ce mois seront gelées après recalcul."
-                data-confirm-confirm-text-value="Marquer payé"
-            >
-                <input type="hidden" name="_token" value="{{ csrf_token('payment_paid_' ~ payment.publicId) }}">
-                <button class="rounded-md bg-teal-600 px-4 py-2 text-sm font-semibold text-white">Marquer paye</button>
-            </form>
-        {% else %}
-            <form
-                method="post"
-                action="{{ path('app_monthly_payment_mark_as_unpaid', {'publicId': payment.publicId}) }}"
-                data-controller="confirm"
-                data-action="submit->confirm#submit"
-                data-confirm-title-value="Remettre ce mois en impayé ?"
-                data-confirm-text-value="Les montants seront recalculés avec les tarifs historiques applicables."
-                data-confirm-confirm-text-value="Remettre impayé"
-            >
-                <input type="hidden" name="_token" value="{{ csrf_token('payment_unpaid_' ~ payment.publicId) }}">
-                <button class="rounded-md border border-red-200 px-4 py-2 text-sm font-semibold text-red-700">Remettre impaye</button>
-            </form>
-        {% endif %}
-    </div>
+    </section>
 </div>
 {% endblock %}

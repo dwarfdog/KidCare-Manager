@@ -1,0 +1,78 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Journal de Claude{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% set origins = {tidy: 'Rangement du catalogue', research: 'Recherche des produits'} %}
+{{ include('components/_page_header.html.twig', {title: 'Journal de Claude', subtitle: 'Ce que Claude change dans votre catalogue. Renommer ou réunir des noms usuels qui existent déjà attend votre accord. Le premier nom d\'un article et les compléments d\'une fiche (sous-catégorie, contenance, marque, code-barres, photo, unité de comparaison) sont faits tout de suite et s\'annulent ici. La lecture des tickets et les fusions de fiches d\'articles ne passent pas par ce journal.'}) }}
+<div class="space-y-5">
+
+    <section class="card text-sm" aria-labelledby="journal-attente">
+        <h2 id="journal-attente" class="border-b border-slate-200 px-5 py-3 text-base font-semibold">En attente de votre accord{% if pending is not empty %} <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{{ pending|reduce((sum, lot) => sum + lot.changes|length, 0) }}</span>{% endif %}</h2>
+        {% for lot in pending %}
+            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0" data-controller="course-journal-lot" data-action="submit->course-journal-lot#submit" data-course-journal-lot-count-value="{{ lot.changes|length }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
+                <input type="hidden" name="batch" value="{{ lot.batch }}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="font-medium text-slate-900">{{ origins[lot.origin]|default('Claude') }} du {{ lot.at|date('d/m/Y à H:i') }} <span class="font-normal text-slate-500">· {{ lot.changes|length }} proposition{{ lot.changes|length > 1 ? 's' }}</span></p>
+                    <div class="flex flex-wrap gap-2">
+                        <button name="action" value="accept" class="btn btn-primary btn-sm">Accepter ce qui est coché</button>
+                        <button name="action" value="refuse" class="btn btn-secondary btn-sm">Refuser ce qui est coché</button>
+                    </div>
+                </div>
+                <p class="mt-1 text-xs text-slate-500">Rien de coché : le bouton vaut pour tout le lot, après confirmation. Une proposition refusée ne vous sera plus présentée.</p>
+                <ul class="mt-3 divide-y divide-slate-100">
+                    {% for change in lot.changes %}
+                        <li class="flex items-start gap-3 py-2">
+                            <input type="checkbox" name="ids[]" value="{{ change.id }}" id="change-{{ change.id }}" class="mt-1 h-4 w-4 rounded border-slate-300 text-brand-700">
+                            <label for="change-{{ change.id }}" class="min-w-0 flex-1">
+                                <span class="text-slate-900">{{ change.text }}</span>
+                                {% for detail in change.details %}<span class="block text-xs text-slate-500">{{ detail }}</span>{% endfor %}
+                            </label>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </form>
+        {% else %}
+            <p class="px-5 py-6 text-slate-500">Rien n'attend votre accord.</p>
+        {% endfor %}
+    </section>
+
+    <section class="card text-sm" aria-labelledby="journal-fait">
+        <h2 id="journal-fait" class="border-b border-slate-200 px-5 py-3 text-base font-semibold">Fait ou décidé</h2>
+        {% if history is not empty %}<p class="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">Un changement annulé ne sera ni refait ni proposé à nouveau.</p>{% endif %}
+        {% for lot in history %}
+            {% set undoable = lot.changes|filter(change => change.canUndo)|length %}
+            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="font-medium text-slate-900">{{ origins[lot.origin]|default('Claude') }} du {{ lot.at|date('d/m/Y à H:i') }} <span class="font-normal text-slate-500">· {{ lot.changes|length }} changement{{ lot.changes|length > 1 ? 's' }}</span></p>
+                    {% if undoable > 0 %}<button name="action" value="undo" class="btn btn-secondary btn-sm">Annuler ce qui est coché</button>{% endif %}
+                </div>
+                <ul class="mt-3 divide-y divide-slate-100">
+                    {% for change in lot.changes %}
+                        <li class="flex items-start gap-3 py-2">
+                            {% if change.canUndo %}
+                                <input type="checkbox" name="ids[]" value="{{ change.id }}" id="change-{{ change.id }}" class="mt-1 h-4 w-4 rounded border-slate-300 text-brand-700">
+                            {% else %}
+                                <span class="mt-1 inline-block h-4 w-4" aria-hidden="true"></span>
+                            {% endif %}
+                            <label {% if change.canUndo %}for="change-{{ change.id }}"{% endif %} class="min-w-0 flex-1">
+                                <span class="{{ change.status == 'applied' ? 'text-slate-900' : 'text-slate-500 line-through' }}">{{ change.text }}</span>
+                                {% if change.status == 'refused' %}<span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">refusé{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>
+                                {% elseif change.status == 'undone' %}<span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">annulé{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>
+                                {% elseif change.kind in ['rename', 'join', 'move'] %}<span class="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800">accepté{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>{% endif %}
+                                {% for detail in change.details %}<span class="block text-xs text-slate-500">{{ detail }}</span>{% endfor %}
+                            </label>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </form>
+        {% else %}
+            <p class="px-5 py-6 text-slate-500">Claude n'a encore rien changé depuis que ce journal existe.</p>
+        {% endfor %}
+        <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Un complément ne s'annule que là où la fiche vaut encore ce que Claude avait posé : ce que vous avez retouché depuis ne bouge pas. Les 300 derniers changements sont montrés.</p>
+    </section>
+</div>
+{% endblock %}

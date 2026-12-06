@@ -1,0 +1,14 @@
+{# Reperes d'un magasin rattache a un magasin du secteur (OpenStreetMap): icone de position, lien Google Maps.
+   Usage: {% import 'courses/_store_marks.html.twig' as marks %}
+   {{ marks.pin(store) }}  a cote du nom;  {{ marks.map(store) }}  lien vers la position exacte. #}
+{% macro pin(store) %}
+    {%- if store.osmRef -%}
+        <span class="ml-1.5 inline-flex shrink-0 text-brand-700" role="img" tabindex="0" aria-label="Rattaché à un magasin du secteur : position connue" data-tippy-content="Rattaché à un magasin du secteur : position connue"><i class="fa-solid fa-location-dot" aria-hidden="true"></i></span>
+    {%- endif -%}
+{% endmacro %}
+
+{% macro map(store) %}
+    {%- if course_store_map_url(store) -%}
+        <a href="{{ course_store_map_url(store) }}" target="_blank" rel="noopener noreferrer" aria-label="Voir sur Google Maps" data-tippy-content="Voir sur Google Maps" class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-brand-700 transition-colors hover:bg-brand-50 hover:text-brand-800 sm:h-8 sm:w-8"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i></a>
+    {%- endif -%}
+{% endmacro %}

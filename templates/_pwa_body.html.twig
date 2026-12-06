@@ -1,0 +1,4 @@
+{# Enregistre le service worker, propose l'installation et vide l'appareil a la deconnexion (assets/controllers/pwa_controller.js). Inclus par base.html.twig. #}
+{% if app.user %}
+<div data-controller="pwa" data-pwa-worker-url-value="{{ asset('sw.js') }}" data-pwa-account-value="{{ app.user.id }}" data-pwa-courses-value="{{ app.request.attributes.get('_route')|default('') starts with 'app_courses_' ? 'true' : 'false' }}" class="contents"></div>
+{% endif %}

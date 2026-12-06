@@ -6,6 +6,8 @@ use App\Entity\User;
 use App\Form\ChangePasswordType;
 use App\Form\DeleteAccountType;
 use App\Form\ProfileType;
+use App\Security\AdminAccounts;
+use App\Security\PasswordCheck;
 use App\Service\ActivityLogger;
 use App\Service\EmailVerificationService;
 use App\Service\UserAccountManager;
@@ -29,6 +31,7 @@ class AccountController extends AbstractController
         EntityManagerInterface $entityManager,
         EmailVerificationService $verificationService,
         ActivityLogger $activityLogger,
+        AdminAccounts $admins,
     ): Response {
         $user = $this->getUser();
         if (!$user instanceof User) {
@@ -36,10 +39,16 @@ class AccountController extends AbstractController
         }
 
         $previousEmail = $user->getEmail();
+        $previousUsername = (string) $user->getUsername();
         $form = $this->createForm(ProfileType::class, $user, [
             'email_required' => $verificationService->isRequired(),
         ]);
         $form->handleRequest($request);
+        if ($form->isSubmitted() && (string) $user->getUsername() !== $previousUsername && $admins->isListedLogin((string) $user->getUsername())) {
+            // Se renommer en l'identifiant d'un administrateur donnerait ses droits a la prochaine connexion.
+            $form->get('username')->addError(new FormError('Cet identifiant est réservé. Choisissez-en un autre.'));
+            $user->setUsername($previousUsername);
+        }
 
         if ($form->isSubmitted() && $form->isValid()) {
             $token = null;
@@ -59,14 +68,45 @@ class AccountController extends AbstractController
             if ($token !== null) {
                 $verificationService->sendVerificationEmail($user, $token);
             }
-            $activityLogger->record($user, 'account.profile_update', 'Profil utilisateur modifie.');
+            $activityLogger->record($user, 'account.profile_update', 'Profil utilisateur modifié.');
             $entityManager->flush();
-            $this->addFlash('success', 'Profil mis a jour.');
+            $this->addFlash('success', 'Profil mis à jour.');
 
             return $this->redirectToRoute('app_account_profile');
         }
 
         return $this->renderAccount($verificationService->isRequired(), $form->createView());
+    }
+
+    /**
+     * Region: zone scolaire et jours feries d'Alsace-Moselle. La copie du calendrier scolaire est mise a jour
+     * au passage quand elle manque, quand la zone change, ou sur demande.
+     */
+    #[Route('/region', name: 'region', methods: ['POST'])]
+    public function region(Request $request, EntityManagerInterface $entityManager, \App\Service\SchoolHolidayProvider $schoolHolidays): Response
+    {
+        if (!$this->isCsrfTokenValid('account_region', (string) $request->request->get('_token'))) {
+            throw $this->createAccessDeniedException('Token CSRF invalide.');
+        }
+        $user = $this->getUser();
+        if (!$user instanceof User) {
+            throw $this->createAccessDeniedException();
+        }
+        $previous = $user->getSchoolZone();
+        $user->setSchoolZone((string) $request->request->get('school_zone'))->setAlsaceMoselle($request->request->getBoolean('alsace_moselle'));
+        $entityManager->flush();
+        $zone = $user->getSchoolZone();
+        if ($zone !== null && ($request->request->getBoolean('refresh') || $zone !== $previous || $schoolHolidays->needsRefresh($zone))) {
+            try {
+                $this->addFlash('success', sprintf('Région enregistrée. Calendrier scolaire de la zone %s mis à jour : %d périodes.', $zone, $schoolHolidays->refresh($zone)));
+            } catch (\RuntimeException $exception) {
+                $this->addFlash('warning', 'Région enregistrée. ' . $exception->getMessage() . ' La copie déjà enregistrée continue de servir.');
+            }
+        } else {
+            $this->addFlash('success', 'Région enregistrée.');
+        }
+
+        return $this->redirectToRoute('app_account_profile');
     }
 
     #[Route('/password', name: 'password', methods: ['POST'])]
@@ -76,6 +116,7 @@ class AccountController extends AbstractController
         EntityManagerInterface $entityManager,
         ActivityLogger $activityLogger,
         EmailVerificationService $verificationService,
+        PasswordCheck $passwordCheck,
     ): Response {
         $user = $this->getUser();
         if (!$user instanceof User) {
@@ -88,16 +129,17 @@ class AccountController extends AbstractController
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
-            if (!$passwordHasher->isPasswordValid($user, (string) $form->get('currentPassword')->getData())) {
-                $form->get('currentPassword')->addError(new FormError('Mot de passe actuel incorrect.'));
+            $checked = $passwordCheck->check($user, (string) $form->get('currentPassword')->getData());
+            if ($checked !== PasswordCheck::OK) {
+                $form->get('currentPassword')->addError(new FormError($checked === PasswordCheck::BLOCKED ? $passwordCheck->blockedMessage($user) : 'Mot de passe actuel incorrect.'));
 
                 return $this->renderAccount($verificationService->isRequired(), null, $form->createView());
             }
 
             $user->setPassword($passwordHasher->hashPassword($user, (string) $form->get('newPassword')->getData()));
-            $activityLogger->record($user, 'account.password_update', 'Mot de passe utilisateur modifie.');
+            $activityLogger->record($user, 'account.password_update', 'Mot de passe utilisateur modifié.');
             $entityManager->flush();
-            $this->addFlash('success', 'Mot de passe mis a jour.');
+            $this->addFlash('success', 'Mot de passe mis à jour.');
         }
 
         return $this->redirectToRoute('app_account_profile');
@@ -106,10 +148,10 @@ class AccountController extends AbstractController
     #[Route('/delete', name: 'delete', methods: ['POST'])]
     public function delete(
         Request $request,
-        UserPasswordHasherInterface $passwordHasher,
         UserAccountManager $accountManager,
         TokenStorageInterface $tokenStorage,
         EmailVerificationService $verificationService,
+        PasswordCheck $passwordCheck,
     ): Response {
         $user = $this->getUser();
         if (!$user instanceof User) {
@@ -123,8 +165,9 @@ class AccountController extends AbstractController
             return $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
         }
 
-        if (!$passwordHasher->isPasswordValid($user, (string) $form->get('currentPassword')->getData())) {
-            $form->get('currentPassword')->addError(new FormError('Mot de passe actuel incorrect.'));
+        $checked = $passwordCheck->check($user, (string) $form->get('currentPassword')->getData());
+        if ($checked !== PasswordCheck::OK) {
+            $form->get('currentPassword')->addError(new FormError($checked === PasswordCheck::BLOCKED ? $passwordCheck->blockedMessage($user) : 'Mot de passe actuel incorrect.'));
 
             return $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
         }
@@ -132,7 +175,7 @@ class AccountController extends AbstractController
         $accountManager->deleteAccount($user);
         $tokenStorage->setToken(null);
         $request->getSession()->invalidate();
-        $this->addFlash('success', 'Votre compte a ete supprime.');
+        $this->addFlash('success', 'Votre compte a été supprimé.');
 
         return $this->redirectToRoute('app_home');
     }

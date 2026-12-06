@@ -1,0 +1,21 @@
+{#
+    Mise en page commune des pages Confidentialite et Conditions: sommaire a gauche (grand ecran), texte a droite.
+    Parametres: title, updated (date fixe, texte), sections (ancre => titre). Bloc: content.
+#}
+<div class="mx-auto grid max-w-6xl grid-cols-1 items-start gap-8 lg:grid-cols-[14rem_minmax(0,1fr)]">
+    <nav class="hidden lg:sticky lg:top-24 lg:block" aria-label="Sommaire">
+        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Sommaire</p>
+        <ol class="space-y-1 text-sm">
+            {% for anchor, label in sections %}
+                <li><a href="#{{ anchor }}" class="block rounded-md px-2 py-1 text-slate-600 hover:bg-white hover:text-slate-900">{{ label }}</a></li>
+            {% endfor %}
+        </ol>
+    </nav>
+    <article class="legal card p-6 sm:p-10">
+        <h1 class="text-2xl font-semibold text-slate-900 sm:text-3xl">{{ title }}</h1>
+        <p class="mt-2 text-sm text-slate-500">Dernière mise à jour : {{ updated }}</p>
+        <div class="legal-body mt-8 space-y-10 text-[15px] leading-7 text-slate-700">
+            {% block content %}{% endblock %}
+        </div>
+    </article>
+</div>

@@ -1,0 +1,73 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Importer un ticket{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{{ include('components/_page_header.html.twig', {title: 'Importer un ticket ou une facture', back: {url: path('app_courses_receipts'), label: 'Tickets'}}) }}
+<div class="mx-auto max-w-2xl">
+    <div class="card p-6">
+        <p class="mb-6 text-sm text-slate-600">Le ticket est d'abord lu sur ce serveur (lecture optique). {% if aiAuto|default(false) %}Si cette lecture ne tombe pas juste avec le total, il est relu par Claude (Anthropic) : son image, lignes personnelles masquées, et le texte lu lui sont alors envoyés. Cela se règle dans les réglages des Courses.{% else %}La relecture automatique par Claude est éteinte.{% endif %} Vous pourrez vérifier et corriger chaque ligne avant validation.</p>
+        {% if duplicate|default(null) %}
+            {# Le meme fichier a deja ete envoye: rien n'est enregistre tant que l'utilisateur ne le demande pas. #}
+            <div class="mb-6 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert" data-duplicate-upload>
+                <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Ce fichier a déjà été envoyé le {{ duplicate.sentAt|date('d/m/Y à H:i') }}.</p>
+                <p class="mt-1">« {{ duplicate.name }} » est exactement le même fichier que celui du ticket
+                    {%- if duplicate.receipt.purchaseDate %} du {{ duplicate.receipt.purchaseDate|date('d/m/Y') }}{% endif %}
+                    {%- if duplicate.store %} ({{ duplicate.store }}){% endif %}
+                    {%- if duplicate.receipt.totalAmount > 0 %}, {{ duplicate.receipt.totalAmount|number_format(2, ',', ' ') }} €{% endif %}.
+                    Il n'a pas été enregistré une seconde fois : le même achat compterait deux fois.</p>
+                <div class="mt-3 flex flex-wrap items-center gap-3">
+                    <a href="{{ path('app_courses_receipt_show', {publicId: duplicate.receipt.publicId}) }}" class="btn btn-primary">Voir le ticket déjà envoyé</a>
+                    <form method="post" action="{{ path('app_courses_receipt_upload') }}" data-controller="busy" data-action="submit->busy#show">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_upload_anyway') }}">
+                        <input type="hidden" name="pending" value="{{ duplicate.token }}">
+                        <button class="btn btn-secondary border-amber-400 text-amber-900 hover:bg-amber-100" data-tippy-content="Crée un second ticket avec ce même fichier. À utiliser seulement si le premier a été mal lu et que vous comptez l'archiver.">Envoyer quand même</button>
+                    </form>
+                </div>
+            </div>
+        {% endif %}
+        {# Photo: appareil photo, recadrage et reduction dans le navigateur avant l'envoi (course_receipt_capture_controller.js). Le champ du formulaire reste celui de Symfony. #}
+        <div data-controller="course-receipt-capture" data-course-receipt-capture-shared-value="{{ app.request.query.has('partage') ? 'true' : 'false' }}" data-action="keydown@window->course-receipt-capture#escape">
+        <div class="mb-4 flex flex-wrap items-center gap-3">
+            <button type="button" data-action="course-receipt-capture#openCamera" class="btn btn-primary min-h-[3rem] text-base" data-tippy-content="Ouvre l'appareil photo. Vous pourrez ensuite redresser et cadrer le ticket avant l'envoi."><i class="fa-solid fa-camera" aria-hidden="true"></i> Photographier</button>
+            <span class="text-sm text-slate-500">ou choisissez un fichier ci-dessous : une photo est réduite et mise à l'endroit avant l'envoi.</span>
+            <input type="file" accept="image/*" capture="environment" class="hidden" tabindex="-1" aria-hidden="true" data-course-receipt-capture-target="camera" data-action="change->course-receipt-capture#picked">
+        </div>
+        <p class="mb-4 hidden text-sm" role="status" data-course-receipt-capture-target="status"></p>
+        {{ form_start(form) }}
+            {{ form_row(form.file, {attr: {'data-course-receipt-capture-target': 'input', 'data-action': 'change->course-receipt-capture#picked'}}) }}
+            {{ form_row(form.account) }}
+            {{ form_row(form.importProfile) }}
+            <div class="mt-4 flex flex-wrap gap-3">
+                <button class="btn btn-primary">Analyser le ticket</button>
+                <a href="{{ path('app_courses_receipts') }}" class="btn btn-secondary">Annuler</a>
+            </div>
+        {{ form_end(form) }}
+
+        {# Ecran de recadrage, plein ecran. Les boutons sont en haut: en bas, la barre de developpement de Symfony les couvrirait. #}
+        <div class="fixed inset-0 z-[65] hidden flex-col bg-slate-900 text-white" role="dialog" aria-modal="true" aria-label="Recadrer la photo du ticket" data-course-receipt-capture-target="dialog">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-800 px-3 py-2">
+                <button type="button" data-action="course-receipt-capture#cancel" class="min-h-[2.75rem] rounded-md border border-slate-500 px-4 py-2 text-sm font-semibold hover:bg-slate-700">Annuler</button>
+                <div class="flex items-center gap-2">
+                    <button type="button" data-action="course-receipt-capture#quarter" data-turn="-90" aria-label="Tourner d'un quart de tour vers la gauche" data-tippy-content="Tourner vers la gauche" class="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-500 hover:bg-slate-700"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
+                    <button type="button" data-action="course-receipt-capture#quarter" data-turn="90" aria-label="Tourner d'un quart de tour vers la droite" data-tippy-content="Tourner vers la droite" class="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-500 hover:bg-slate-700"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button type="button" data-action="course-receipt-capture#asIs" class="min-h-[2.75rem] rounded-md border border-slate-500 px-3 py-2 text-xs font-semibold hover:bg-slate-700" data-tippy-content="Garde la photo d'origine, sans la réduire ni la recadrer.">Sans retouche</button>
+                    <button type="button" data-action="course-receipt-capture#validate" data-course-receipt-capture-target="validate" class="min-h-[2.75rem] rounded-md bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-60"><i class="fa-solid fa-check" aria-hidden="true"></i> Valider</button>
+                </div>
+            </div>
+            <div class="flex items-center gap-3 bg-slate-800 px-4 pb-2 text-xs">
+                <label for="capture-angle" class="shrink-0">Redresser</label>
+                <input id="capture-angle" type="range" min="-15" max="15" step="0.5" value="0" class="h-8 grow" data-course-receipt-capture-target="angle" data-action="input->course-receipt-capture#tilt">
+                <span class="w-12 shrink-0 text-right tabular-nums" data-course-receipt-capture-target="angleLabel">0°</span>
+            </div>
+            <div class="relative min-h-0 flex-1" data-course-receipt-capture-target="stage" style="touch-action: none"></div>
+            <p class="hidden bg-slate-800 px-4 py-2 text-center text-xs" data-course-receipt-capture-target="busy">Préparation de la photo…</p>
+            <p class="bg-slate-800 px-4 py-2 text-center text-xs text-slate-300">Cadrez le ticket (tirez les bords du cadre), puis « Valider ».</p>
+        </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

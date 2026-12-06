@@ -1,0 +1,147 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Synchronisation bancaire{% endblock %}
+
+{# Enregistrer la cle et connecter une banque demandent le mot de passe dans cette session. #}
+{% macro confirm_identity(action) %}
+    <div class="mt-3 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <p><i class="fa-solid fa-lock text-slate-500"></i> Cette session a été ouverte sans mot de passe, par « Se souvenir de moi sur cet appareil ». Pour {{ action }}, confirmez votre identité : mot de passe, puis code si la seconde étape est activée. Vous reviendrez ensuite sur cette page.</p>
+        <a href="{{ path('app_bank_sync_reconnect') }}" class="btn btn-primary mt-3"><i class="fa-solid fa-right-to-bracket"></i> Confirmer mon identité</a>
+    </div>
+{% endmacro %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+{% set fullyAuthenticated = is_granted('IS_AUTHENTICATED_FULLY') %}
+
+<div class="space-y-5">
+    {% embed 'components/_page_header.html.twig' with {title: 'Synchronisation bancaire'} %}
+        {% block subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">Les opérations de vos comptes arrivent directement de la banque, par l'intermédiaire d'Enable Banking, un prestataire agréé. Vous gardez la main : chaque relevé passe par un aperçu avant d'être intégré.</p>{% endblock %}
+    {% endembed %}
+
+    <div class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation"></i> À savoir avant de commencer</p>
+        <ul class="mt-1 list-inside list-disc space-y-0.5">
+            <li>Cette fonction n'a pas pu être essayée avec de vraies banques : elle suit la documentation du prestataire. Contrôlez le premier relevé avec soin.</li>
+            <li>Vos opérations transitent par le prestataire, et la clé de votre application est conservée ici, chiffrée.</li>
+            <li>La présence de votre banque dans la liste se vérifie à l'étape 2, une fois les clés enregistrées.</li>
+        </ul>
+    </div>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+        <h2 class="text-base font-semibold">1. Les clés de votre application</h2>
+        {% if credential %}
+            <p class="mt-1 text-sm text-slate-600"><i class="fa-solid fa-circle-check text-emerald-600"></i> Application <span class="font-mono text-xs">{{ credential.applicationId }}</span> enregistrée le {{ credential.updatedAt|date('d/m/Y') }}.</p>
+        {% else %}
+            <ol class="mt-2 list-inside list-decimal space-y-1 text-sm text-slate-600">
+                <li>Créez un compte sur <span class="font-medium">enablebanking.com</span>, puis une application « Production ».</li>
+                <li>Comme adresse de retour (redirect URL), indiquez exactement : <span class="select-all rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs">{{ redirectUrl }}</span></li>
+                <li>Associez vos propres comptes à l'application (mode « restreint », sans contrat).</li>
+                <li>Recopiez ci-dessous l'identifiant de l'application et le contenu du fichier de clé privée (.pem) téléchargé à sa création.</li>
+            </ol>
+        {% endif %}
+        <details class="mt-3" {{ credential ? '' : 'open' }}>
+            <summary class="cursor-pointer text-sm font-medium text-brand-700">{{ credential ? 'Remplacer ou supprimer les clés' : 'Enregistrer les clés' }}</summary>
+            {% if not fullyAuthenticated %}
+                {{ _self.confirm_identity(credential ? 'remplacer ou supprimer les clés' : 'enregistrer les clés') }}
+            {% else %}
+            <form method="post" action="{{ path('app_bank_sync_credential') }}" class="mt-3 space-y-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('bank_sync_credential') }}">
+                <label class="block text-sm font-medium text-slate-700">Identifiant de l'application
+                    <input type="text" name="application_id" required maxlength="64" autocomplete="off" value="{{ credential ? credential.applicationId : '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-sm">
+                </label>
+                <label class="block text-sm font-medium text-slate-700">Clé privée (contenu du fichier .pem)
+                    <textarea name="private_key" required rows="5" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 font-mono text-xs"></textarea>
+                </label>
+                <button class="btn btn-primary">Enregistrer les clés</button>
+            </form>
+            {% if credential %}
+                <div class="mt-3">
+                    {{ ui.confirm_button(path('app_bank_sync_credential'), csrf_token('bank_sync_credential'), 'Supprimer les clés et les connexions', 'Supprimer les clés ?', 'Les connexions aux banques seront supprimées elles aussi. Les opérations déjà intégrées sont conservées.', 'Supprimer', 'rounded-md border border-rose-300 px-3 py-1.5 text-sm font-semibold text-rose-700 hover:bg-rose-50', 'trash-can', {delete: '1'}) }}
+                </div>
+            {% endif %}
+            {% endif %}
+        </details>
+    </section>
+
+    {% if credential %}
+        <section class="rounded-lg border border-slate-200 bg-white p-5">
+            <h2 class="text-base font-semibold">2. Vos banques</h2>
+            {% for connection in connections %}
+                <div class="mt-3 rounded-md border border-slate-200">
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+                        <div>
+                            <p class="font-medium text-slate-900">{{ connection.bankName }}</p>
+                            <p class="text-xs text-slate-500">
+                                {% if connection.status == 'pending' %}En attente de votre accord chez la banque.
+                                {% elseif connection.active %}Autorisée{% if connection.validUntil %} jusqu'au {{ connection.validUntil|date('d/m/Y') }}{% endif %}.
+                                {% else %}<span class="font-semibold text-rose-700">Autorisation expirée : reconnectez la banque.</span>{% endif %}
+                                {% if connection.lastSyncAt %} Dernier relevé le {{ connection.lastSyncAt|date('d/m/Y à H:i') }}.{% endif %}
+                                {% if connection.lastError %}<span class="block text-rose-700">Dernière erreur : {{ connection.lastError }}</span>{% endif %}
+                            </p>
+                        </div>
+                        {{ ui.confirm_button(path('app_bank_sync_disconnect', {publicId: connection.publicId}), csrf_token('bank_sync_disconnect_' ~ connection.publicId), 'Supprimer', 'Supprimer cette connexion ?', 'Les opérations déjà intégrées sont conservées.', 'Supprimer', 'rounded-md border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50') }}
+                    </div>
+                    <div class="divide-y divide-slate-100 text-sm">
+                        {% for remote in connection.remoteAccounts %}
+                            {% set linked = null %}
+                            {% for account in accounts %}{% if account.syncConnection and account.syncConnection.publicId == connection.publicId and account.syncAccountUid == remote.uid %}{% set linked = account %}{% endif %}{% endfor %}
+                            <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                                <span class="text-slate-700">{{ remote.name ?: 'Compte' }}{% if remote.iban_tail %} <span class="text-xs text-slate-500">(IBAN se terminant par {{ remote.iban_tail }})</span>{% endif %}</span>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <form method="post" action="{{ path('app_bank_sync_link') }}" class="flex items-center gap-2">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('bank_sync_link') }}">
+                                        <input type="hidden" name="connection" value="{{ connection.publicId }}">
+                                        <input type="hidden" name="uid" value="{{ remote.uid }}">
+                                        <select name="account" aria-label="Compte de l'application" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                            {% for account in accounts %}<option value="{{ account.publicId }}" {{ linked and linked.publicId == account.publicId ? 'selected' }}>{{ accountManager.displayName(account) }}</option>{% endfor %}
+                                        </select>
+                                        <button class="btn btn-secondary btn-sm">{{ linked ? 'Changer' : 'Associer' }}</button>
+                                    </form>
+                                    {% if linked and connection.active %}
+                                        <form method="post" action="{{ path('app_bank_sync_fetch', {publicId: linked.publicId}) }}">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('bank_sync_fetch_' ~ linked.publicId) }}">
+                                            <button class="btn btn-primary btn-sm"><i class="fa-solid fa-rotate"></i> Relever les opérations</button>
+                                        </form>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% else %}
+                            <p class="px-4 py-3 text-slate-500">{{ connection.status == 'pending' ? 'Termine l\'identification chez la banque pour voir ses comptes.' : 'La banque n\'a exposé aucun compte.' }}</p>
+                        {% endfor %}
+                    </div>
+                </div>
+            {% else %}
+                <p class="mt-1 text-sm text-slate-500">Aucune banque connectée.</p>
+            {% endfor %}
+
+            <div class="mt-4 border-t border-slate-100 pt-4">
+                {% if banks is null %}
+                    <a href="{{ path('app_bank_sync', {banks: 1}) }}" class="btn btn-primary"><i class="fa-solid fa-building-columns"></i> Voir les banques disponibles</a>
+                    <p class="mt-2 text-xs text-slate-500">La liste est demandée au prestataire : c'est le moment de vérifier que votre banque y figure.</p>
+                {% elseif banks and not fullyAuthenticated %}
+                    <p class="text-sm text-slate-600">{{ banks|length }} banques proposées en France.</p>
+                    {{ _self.confirm_identity('connecter une banque') }}
+                {% elseif banks %}
+                    <form method="post" action="{{ path('app_bank_sync_connect') }}" class="flex flex-wrap items-end gap-3" x-data="{ validity: '' }">
+                        <input type="hidden" name="_token" value="{{ csrf_token('bank_sync_connect') }}">
+                        <input type="hidden" name="country" value="FR">
+                        <input type="hidden" name="validity" :value="validity">
+                        <label class="text-sm font-medium text-slate-700">Banque à connecter ({{ banks|length }} proposées en France)
+                            <select name="bank" required @change="validity = $event.target.selectedOptions[0].dataset.validity || ''" class="mt-1 block w-80 max-w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                                <option value="">— Choisir —</option>
+                                {% for bank in banks %}<option value="{{ bank.name }}" data-validity="{{ bank.maximum_consent_validity }}">{{ bank.name }}</option>{% endfor %}
+                            </select>
+                        </label>
+                        <button class="btn btn-primary">Se connecter à cette banque</button>
+                    </form>
+                    <p class="mt-2 text-xs text-slate-500">Vous serez envoyé sur le site de votre banque pour vous identifier, puis ramené ici.</p>
+                {% else %}
+                    <p class="text-sm text-slate-500">Le prestataire n'a renvoyé aucune banque pour la France.</p>
+                {% endif %}
+            </div>
+        </section>
+    {% endif %}
+</div>
+{% endblock %}

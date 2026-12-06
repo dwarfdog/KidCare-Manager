@@ -1,0 +1,9 @@
+{% import 'bank/_ui.html.twig' as ui %}
+{# Precision sous un total de mensualites (BankLoanCalculator::overview totals): un pret pas encore commence
+   n'y compte pas, le prelevement d'un differe partiel y compte. class: classes du paragraphe. #}
+{% if totals.upcoming|default([])|length or totals.deferral|default([])|length %}
+    <p class="{{ class|default('mt-1 text-xs text-slate-500') }}">
+        {%- for loan in totals.upcoming -%}{{ not loop.first ? ' · ' }}hors « {{ loan.name }} », qui commence le {{ loan.starts_on|date('d/m/Y') }}{%- endfor -%}
+        {%- for loan in totals.deferral -%}{{ (totals.upcoming|length or not loop.first) ? ' · ' }}dont {{ ui.eur(loan.amount) }} de différé (« {{ loan.name }} »){%- endfor -%}
+    </p>
+{% endif %}

@@ -2,36 +2,122 @@
 
 {% block title %}Confidentialité{% endblock %}
 
+{#
+    Texte decrivant ce que fait le code (services exterieurs, chiffrement, cookies, suppression du compte).
+    Toute evolution de ces points doit le mettre a jour, date comprise.
+#}
 {% block body %}
-<div class="mx-auto max-w-4xl rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-    <h1 class="text-2xl font-semibold text-slate-950">Confidentialité</h1>
-    <p class="mt-2 text-sm text-slate-500">Dernière mise à jour : {{ 'now'|date('d/m/Y') }}</p>
-
-    <div class="mt-6 space-y-6 text-sm leading-7 text-slate-700">
-        <section>
-            <h2 class="font-semibold text-slate-950">Données de compte</h2>
-            <p>KidCare Manager conserve l'identifiant, l'email si renseigné, le mot de passe haché, les dates de création et les informations nécessaires à la validation email lorsque cette option est activée.</p>
+{% embed 'home/_legal_layout.html.twig' with {title: 'Confidentialité', updated: '4 décembre 2026', sections: {
+    'responsable': 'Qui gère vos données',
+    'donnees': 'Ce qui est conservé',
+    'chiffrement': 'Ce qui est chiffré',
+    'services': 'Services extérieurs',
+    'appareil': 'Sur votre appareil',
+    'partage': 'Partage entre comptes',
+    'administration': 'Administration',
+    'conservation': 'Durées et suppression',
+    'droits': 'Vos droits',
+}} %}
+    {% block content %}
+        <section id="responsable" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Qui gère vos données</h2>
+            <p>Vos données sont gérées par la personne qui administre cette installation de {{ app_name }}. Elles sont enregistrées sur son serveur, dans une base de données et un dossier de fichiers. L'application n'affiche aucune publicité et ne contient aucun outil de mesure d'audience ni traceur d'un tiers.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Nounous et rattachements</h2>
-            <p>Les données communes d'une nounou sont limitées à son prénom, nom et informations d'adresse utiles au rattachement. Les tarifs, contrats, gardes, templates et paiements restent rattachés à l'utilisateur qui les a créés.</p>
+        <section id="donnees" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Ce qui est conservé</h2>
+            <ul class="list-disc space-y-2 pl-5">
+                <li><span class="font-medium text-slate-900">Compte :</span> identifiant, adresse e-mail, mot de passe haché (illisible), date de dernière connexion, zone scolaire et réglage Alsace-Moselle, et, si vous l'activez, le secret de la seconde étape de connexion (chiffré) et vos codes de secours (hachés).</li>
+                <li><span class="font-medium text-slate-900">Nounou :</span> nounous rattachées, contrats, tarifs, gardes, absences, semaines types, paiements mensuels et leurs versements, documents privés.</li>
+                <li><span class="font-medium text-slate-900">Banque :</span> comptes, opérations, catégories, budgets, objectifs, récurrences, prêts, pièces jointes, membres du foyer, et, si vous les enregistrez, les clés de votre application de synchronisation bancaire (chiffrées).</li>
+                <li><span class="font-medium text-slate-900">Courses :</span> magasins, produits, listes, tickets de caisse (fichiers et lignes lues), prix relevés, consommation du budget Claude.</li>
+                <li><span class="font-medium text-slate-900">Notifications</span> créées par l'application pour votre compte.</li>
+                <li><span class="font-medium text-slate-900">Journaux d'activité :</span> les actions importantes sont notées avec leur date (gardes, semaines types, paiements, changement de mot de passe, suppression du compte), ainsi que les modifications faites dans la Banque et les Courses, pour la sécurité et le suivi des modifications.</li>
+            </ul>
+            <p class="mt-3">Les tentatives de connexion sont comptées pour bloquer les essais répétés de mot de passe ou de code.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Historique</h2>
-            <p>Lorsqu'une nounou est détachée, l'historique payé conserve uniquement les informations nécessaires à la consultation et au recalcul autorisé : nom mémorisé, clé technique interne, gardes, paiements et tarifs historiques privés.</p>
+        <section id="chiffrement" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Ce qui est chiffré</h2>
+            <p>Les textes et fichiers les plus personnels sont chiffrés avec une clé gardée sur le serveur : noms et libellés des comptes et des opérations bancaires, noms des pièces jointes bancaires, documents de la nounou, magasins, produits, listes et tickets de caisse (fichiers compris), clés de synchronisation bancaire, secret de la seconde étape. Ne sont pas chiffrés : le contenu des pièces jointes bancaires, les montants des opérations, les dates, les catégories, les gardes et l'identité des nounous.</p>
+            <p class="mt-3">Ce chiffrement protège une copie volée du fichier de la base. Il ne vous protège pas de la personne qui administre le serveur : la clé y est conservée.</p>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Finalités</h2>
-            <p>Les données servent à gérer les plannings, appliquer les templates, calculer les montants, suivre les paiements et sécuriser l'accès au compte.</p>
+        <section id="services" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Services extérieurs</h2>
+            <p>Certaines fonctions interrogent un service extérieur. Rien ne part sans que vous utilisiez la fonction concernée, et seul le strict nécessaire est transmis.</p>
+            <dl class="mt-4 divide-y divide-slate-200 border-y border-slate-200">
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Anthropic (Claude)</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Lecture d&#39;un ticket de caisse, recherche de fiches produits, rangement du catalogue, prix du jour. Seulement si la clé est configurée sur le serveur et qu&#39;un budget mensuel est actif pour votre compte.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> L&#39;image ou le texte du ticket, après masquage des lignes personnelles que vous avez choisi de retirer (nom et adresse du client, bloc de la carte bancaire, caissier, IBAN). Pour les produits et les prix du jour, selon la fonction : nom usuel, libellés de ticket, marque, contenance, code-barres, dernier prix, enseigne, pays et commune du magasin. La recherche sur le web est faite par Anthropic. Le repérage des lignes personnelles se fait par mots connus : une ligne d&#39;une forme inhabituelle peut lui échapper.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Enable Banking</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Synchronisation bancaire, si vous enregistrez les clés de votre propre application Enable Banking.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Vos demandes d&#39;accès à votre banque. Les opérations de vos comptes transitent par ce prestataire agréé avant d&#39;arriver ici.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Open Food Facts et Open Prices</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Fiche d&#39;un produit par code-barres, recherche d&#39;un code-barres, prix relevés par la communauté.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le code-barres ou le nom saisi ; pour un prix en magasin, l&#39;identifiant OpenStreetMap du magasin. Rien n&#39;est publié.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">OpenStreetMap (Nominatim, Overpass)</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Recherche des magasins autour d&#39;une commune.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le nom de la commune saisie, puis ses coordonnées et un rayon.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Google Maps</dt>
+                <dd><p>Google Maps : seulement quand vous cliquez sur « Voir sur Google Maps » ; ce qui part : la position du magasin.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Wikidata et Wikimedia Commons</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Logo d&#39;une enseigne.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le nom de l&#39;enseigne.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Éducation nationale (data.education.gouv.fr)</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Vacances scolaires dans le planning des gardes.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Votre zone scolaire (A, B ou C) uniquement.</p></dd>
+            </div>
+            <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
+                <dt class="font-semibold text-slate-900">Serveur d'e-mail de l'installation</dt>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Validation de l&#39;adresse e-mail, si elle est activée.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Votre adresse e-mail et le lien de validation.</p></dd>
+            </div>
+            </dl>
         </section>
 
-        <section>
-            <h2 class="font-semibold text-slate-950">Sécurité</h2>
-            <p>Les routes sensibles sont protégées par authentification et jetons CSRF. Les identifiants publics utilisés dans les URL sont des ULID ; les identifiants internes de base de données ne sont pas exposés dans l'interface.</p>
+        <section id="appareil" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Sur votre appareil</h2>
+            <ul class="list-disc space-y-2 pl-5">
+                <li><span class="font-medium text-slate-900">Cookie de session :</span> nécessaire pour rester connecté pendant votre visite ; il disparaît à la fermeture du navigateur.</li>
+                <li><span class="font-medium text-slate-900">Cookie « Se souvenir de moi » :</span> seulement si vous cochez la case à la connexion ; il vous garde connecté 7 jours sur cet appareil. Il cesse de valoir dès que votre mot de passe change ou que la seconde étape de connexion est activée ou retirée.</li>
+                <li><span class="font-medium text-slate-900">Cookie de menu :</span> retient les groupes du menu latéral que vous avez repliés.</li>
+                <li><span class="font-medium text-slate-900">Stockage du navigateur :</span> thème clair ou sombre, magasin et liste ouverts en mode magasin, préférence « garder l'écran allumé ». Pour le mode hors ligne des courses, des pages et la liste en cours sont gardées dans le navigateur ; elles sont effacées à la déconnexion et quand un autre compte se connecte sur l'appareil.</li>
+            </ul>
+            <p class="mt-3">Ces éléments servent uniquement au fonctionnement de l'application. Aucun n'est lu par un tiers.</p>
         </section>
-    </div>
-</div>
+
+        <section id="partage" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Partage entre comptes</h2>
+            <p>L'identité d'une nounou (prénom, nom, adresse) peut être commune à plusieurs comptes qui la rattachent. Ses contrats, tarifs, gardes, paiements et documents restent propres à chaque compte : aucun autre compte ne les voit.</p>
+            <p class="mt-3">Si vous créez l'adresse privée d'agenda d'une nounou, toute personne qui connaît cette adresse peut lire les gardes qu'elle contient. Vous pouvez la révoquer et en créer une nouvelle à tout moment.</p>
+        </section>
+
+        <section id="administration" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Administration</h2>
+            <p>Le panneau d'administration montre, pour chaque compte : son identifiant, son budget Claude (palier choisi, palier payé, consommation du mois) et si la seconde étape de connexion est activée. Il permet de retirer la seconde étape d'un compte (téléphone perdu). Il ne montre ni les adresses e-mail ni le contenu des espaces.</p>
+        </section>
+
+        <section id="conservation" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Durées et suppression</h2>
+            <ul class="list-disc space-y-2 pl-5">
+                <li>Vos données sont gardées tant que votre compte existe. Ce que vous supprimez dans l'application est le plus souvent archivé : visible en lecture seule dans « Archives », jusqu'à la suppression du compte.</li>
+                <li>Les fichiers de travail temporaires sont effacés d'eux-mêmes : un ticket en attente de votre décision après une heure, des opérations bancaires en cours d'import après un jour.</li>
+                <li>En supprimant votre compte (page « Compte et sécurité »), vous effacez toutes ses données : Nounou, Banque, Courses, notifications, documents et fichiers des tickets. Une nounou rattachée à d'autres comptes reste pour eux. Les journaux d'activité gardent les actions passées sans lien avec votre compte, et une ligne notant la suppression avec votre identifiant.</li>
+                <li>Les sauvegardes du serveur relèvent de la personne qui l'administre.</li>
+            </ul>
+        </section>
+
+        <section id="droits" class="scroll-mt-24">
+            <h2 class="mb-3 text-lg font-semibold text-slate-900">Vos droits</h2>
+            <p>Vous consultez et corrigez vos données directement dans l'application. Vous pouvez en exporter une partie (opérations bancaires, récapitulatifs de la Nounou) et supprimer votre compte vous-même. Pour toute autre demande, adressez-vous à la personne qui administre cette installation.</p>
+        </section>
+    {% endblock %}
+{% endembed %}
 {% endblock %}

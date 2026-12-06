@@ -1,59 +1,39 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Accueil{% endblock %}
+{% block title %}Bienvenue{% endblock %}
 
+{#
+    Accueil visiteur: ce que fait {{ app_name }}, en trois espaces, et les deux portes d'entree.
+    Textes tires des fonctions reelles (gardes, banque, courses) : rien d'annonce qui n'existe pas.
+#}
 {% block body %}
-<section class="grid min-h-[calc(100vh-14rem)] items-center gap-8 py-10 lg:grid-cols-[1fr_28rem]">
+<section class="grid items-center gap-10 py-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_30rem]">
     <div>
-        <p class="text-sm font-semibold uppercase tracking-wide text-sky-700">KidCare Manager</p>
-        <h1 class="mt-3 max-w-3xl text-4xl font-semibold text-slate-950 sm:text-5xl">
-            Planning, contrats privés et paiements de garde au même endroit.
-        </h1>
-        <p class="mt-5 max-w-2xl text-base leading-7 text-slate-600">
-            Suivez les gardes, appliquez des semaines types, rattachez une nounou existante et gardez des totaux mensuels recalculés avec les tarifs historiques.
-        </p>
-        <div class="mt-7 flex flex-col gap-3 sm:flex-row">
-            <a href="{{ path('app_register') }}" class="inline-flex items-center justify-center rounded-md bg-sky-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-sky-700">
-                Créer un compte
-            </a>
-            <a href="{{ path('app_login') }}" class="inline-flex items-center justify-center rounded-md border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-white">
-                Se connecter
-            </a>
+        <p class="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800 ring-1 ring-inset ring-brand-200"><i class="fa-solid fa-house-chimney-user" aria-hidden="true"></i>{{ app_name }}</p>
+        <h1 class="mt-5 max-w-3xl text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">La garde des enfants, les comptes et les courses du foyer, au même endroit.</h1>
+        <p class="mt-5 max-w-2xl text-base leading-7 text-slate-600">Suivez les gardes et ce que vous devez à la nounou, tenez vos comptes et vos budgets, préparez vos listes et retrouvez les prix de vos tickets de caisse. Vos données restent sur le serveur de votre installation.</p>
+        <div class="mt-8 flex flex-col gap-3 sm:flex-row">
+            <a href="{{ path('app_login') }}" class="btn btn-primary btn-lg">Se connecter</a>
+            {% if registration_open %}
+                <a href="{{ path('app_register') }}" class="btn btn-secondary btn-lg">Créer un compte</a>
+            {% endif %}
         </div>
     </div>
 
-    <div class="rounded-lg border border-slate-200 bg-white p-5 shadow-sm">
-        <div class="space-y-4">
-            <div class="flex items-start gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-sky-100 text-sky-700">
-                    <i class="fa-solid fa-calendar-days"></i>
-                </span>
+    <ul class="space-y-3" aria-label="Les trois espaces">
+        {% for space in [
+            {icon: 'children', tone: 'bg-brand-50 text-brand-700', title: 'Nounou', text: 'Planning des gardes, semaines types, tarifs datés, absences, jours fériés et vacances scolaires. Le montant de chaque mois est calculé, puis verrouillé une fois payé.'},
+            {icon: 'building-columns', tone: 'bg-emerald-50 text-emerald-700', title: 'Banque', text: 'Comptes, opérations réelles et prévues, récurrences, budgets, objectifs d\'épargne, prêts et prévisions de solde. Import de relevés et synchronisation bancaire possible.'},
+            {icon: 'basket-shopping', tone: 'bg-amber-50 text-amber-800', title: 'Courses', text: 'Listes utilisables en magasin, même hors ligne, lecture des tickets de caisse, catalogue de vos produits et comparaison des prix entre magasins.'},
+        ] %}
+            <li class="card flex items-start gap-4 p-5">
+                <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg {{ space.tone }}" aria-hidden="true"><i class="fa-solid fa-{{ space.icon }}"></i></span>
                 <div>
-                    <h2 class="font-semibold text-slate-950">Planning fiable</h2>
-                    <p class="mt-1 text-sm leading-6 text-slate-600">Créneaux simples ou de nuit, découpage par jour et mois, repas placés sur le premier segment.</p>
+                    <h2 class="font-semibold text-slate-900">{{ space.title }}</h2>
+                    <p class="mt-1 text-sm leading-6 text-slate-600">{{ space.text }}</p>
                 </div>
-            </div>
-
-            <div class="flex items-start gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-emerald-100 text-emerald-700">
-                    <i class="fa-solid fa-euro-sign"></i>
-                </span>
-                <div>
-                    <h2 class="font-semibold text-slate-950">Paiements verrouillés</h2>
-                    <p class="mt-1 text-sm leading-6 text-slate-600">Un mois payé ne peut plus être modifié, et un mois rouvert est recalculé depuis les tarifs historiques.</p>
-                </div>
-            </div>
-
-            <div class="flex items-start gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-violet-100 text-violet-700">
-                    <i class="fa-solid fa-user-shield"></i>
-                </span>
-                <div>
-                    <h2 class="font-semibold text-slate-950">Données sensibles isolées</h2>
-                    <p class="mt-1 text-sm leading-6 text-slate-600">L'identité de la nounou peut être partagée ; les contrats, tarifs et paiements restent propres à chaque utilisateur.</p>
-                </div>
-            </div>
-        </div>
-    </div>
+            </li>
+        {% endfor %}
+    </ul>
 </section>
 {% endblock %}

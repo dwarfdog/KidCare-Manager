@@ -1,0 +1,20 @@
+# Seconde etape de connexion (App\Security\SecondStep). Reference: https://symfony.com/bundles/SchebTwoFactorBundle/6.x/configuration.html
+scheb_two_factor:
+    # Le code est demande apres une connexion par mot de passe. Le jeton de « se souvenir de moi »
+    # (RememberMeToken) n'est pas dans la liste: au retour par ce cookie, aucun code n'est demande.
+    security_tokens:
+        - Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken
+        - Symfony\Component\Security\Http\Authenticator\Token\PostAuthenticationToken
+    # Codes a six chiffres: le nom montre dans l'application d'authentification, et quinze secondes de
+    # tolerance pour une horloge de telephone un peu decalee.
+    totp:
+        enabled: true
+        issuer: 'Maisonnée'
+        leeway: 15
+    # Codes de secours a usage unique, tenus par l'application (empreintes seulement dans la base).
+    backup_codes:
+        enabled: true
+        manager: App\Security\SecondStepBackupCodes
+    # Un code a six chiffres qui vient de servir est refuse s'il est redonne tant qu'il est encore valable.
+    code_reuse_cache: cache.app
+    code_reuse_cache_duration: 90

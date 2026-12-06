@@ -8,7 +8,9 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: CareTemplateRepository::class)]
-#[ORM\UniqueConstraint(name: 'UNIQ_TEMPLATE_USER_NANNY_NAME', fields: ['user', 'nanny', 'name'])]
+// L'unicite du nom (par nounou, hors archives) est controlee par l'application: une contrainte en base
+// compterait aussi les templates archives et empecherait de reprendre leur nom.
+#[ORM\Index(columns: ['user_id', 'nanny_id', 'name'], name: 'IDX_TEMPLATE_USER_NANNY_NAME')]
 class CareTemplate
 {
     public const DAYS = [
@@ -45,6 +47,9 @@ class CareTemplate
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
+
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $archivedAt = null;
 
     public function __construct()
     {
@@ -138,5 +143,19 @@ class CareTemplate
         $this->createdAt = $createdAt;
 
         return $this;
+    }
+
+    public function getArchivedAt(): ?\DateTimeInterface
+    {
+        return $this->archivedAt;
+    }
+    public function archive(): static
+    {
+        $this->archivedAt = new \DateTime();
+        return $this;
+    }
+    public function isArchived(): bool
+    {
+        return $this->archivedAt !== null;
     }
 }

@@ -1,0 +1,33 @@
+{# Ce qui attend l'utilisateur, en une ligne de pastilles qui ouvrent le detail (ecran « Mes courses » et catalogue).
+   Sur telephone, la ligne est repliee derriere un seul bouton. alerts / alertCount / alertRule: alertes de prix sur les habituels (facultatif).
+   install: pastille « Installer l'application », montree par pwa_controller.js quand le navigateur le propose (Mes courses seulement). #}
+{% set alerts = alerts|default([]) %}
+{% set alertCount = alertCount|default(0) %}
+{% set install = install|default(false) %}
+{% set chip = 'inline-flex min-h-[2.25rem] max-md:min-h-[2.75rem] items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900' %}
+{% set pending = (attention.receipts > 0 ? 1 : 0) + (attention.missing > 0 ? 1 : 0) + (attention.suggestions > 0 ? 1 : 0) + (alertCount > 0 ? 1 : 0) %}
+{% if pending > 0 or install %}
+    <div x-data="{ open: false, install: false }" x-init="install = document.documentElement.dataset.pwaChip === '1'" @pwa-chip.window="install = $event.detail.show" {% if pending == 0 %}x-show="install" x-cloak{% endif %} class="flex flex-wrap items-center gap-2">
+        <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="{{ chip }} sm:hidden"><i class="fa-regular fa-bell" aria-hidden="true"></i> À voir : <span x-text="{{ pending }} + (install ? 1 : 0)">{{ pending }}</span> <span x-text="{{ pending }} + (install ? 1 : 0) > 1 ? 'points' : 'point'">point{{ pending > 1 ? 's' : '' }}</span> <i class="fa-solid text-xs" :class="open ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i></button>
+        <div class="min-w-0 flex-wrap items-center gap-2" :class="open ? 'flex' : 'hidden sm:flex'">
+            <span class="hidden text-sm font-semibold text-slate-700 xl:inline"><i class="fa-regular fa-bell" aria-hidden="true"></i> À voir</span>
+            {% if attention.receipts > 0 %}<a href="{{ path('app_courses_receipts') }}" class="{{ chip }}" title="Tickets lus mais pas encore confirmés"><span class="font-bold tabular-nums text-brand-700">{{ attention.receipts }}</span> ticket{{ attention.receipts > 1 ? 's' : '' }} à relire</a>{% endif %}
+            {% if attention.missing > 0 %}<a href="{{ path('app_courses_complete') }}" class="{{ chip }}" title="Articles dont la contenance manque : sans elle, leur prix ne se compare pas"><span class="font-bold tabular-nums text-brand-700">{{ attention.missing }}</span> article{{ attention.missing > 1 ? 's' : '' }} à compléter</a>{% endif %}
+            {% if attention.suggestions > 0 %}<a href="{{ path('app_courses_product_suggestions') }}" class="{{ chip }}" title="Articles que Claude propose de réunir : rien n'est fait sans votre accord"><span class="font-bold tabular-nums text-brand-700">{{ attention.suggestions }}</span> rapprochement{{ attention.suggestions > 1 ? 's' : '' }} proposé{{ attention.suggestions > 1 ? 's' : '' }}</a>{% endif %}
+            {% if install %}
+                <span x-show="install" x-cloak class="inline-flex min-h-[2.25rem] items-center gap-0.5 rounded-full border border-brand-300 bg-brand-50 pl-3 pr-0.5 text-sm font-medium text-brand-900 shadow-sm max-md:min-h-[2.75rem]" data-tippy-content="Courses s'ajoute à l'écran d'accueil : la liste s'ouvre aussi sans réseau.">
+                    <button type="button" @click="window.dispatchEvent(new CustomEvent('pwa-install'))" class="inline-flex min-h-[2.25rem] items-center gap-1.5 hover:underline max-md:min-h-[2.75rem]"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Installer l'application</button>
+                    <button type="button" @click="window.dispatchEvent(new CustomEvent('pwa-later'))" class="inline-flex h-8 w-8 items-center justify-center rounded-full text-brand-800 hover:bg-brand-100 max-md:h-11 max-md:w-11" aria-label="Masquer cette proposition pendant 30 jours (elle reste dans le menu du compte)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+                </span>
+            {% endif %}
+            {% if alertCount > 0 %}
+                <div class="relative" x-data="{ panel: false }" @click.away="panel = false" @keydown.escape="panel = false">
+                    <button type="button" @click="panel = !panel" :aria-expanded="panel.toString()" aria-controls="course-alerts-panel" class="{{ chip }}"><span class="font-bold tabular-nums text-brand-700">{{ alertCount }}</span> alerte{{ alertCount > 1 ? 's' : '' }} de prix <i class="fa-solid fa-chevron-down text-xs" aria-hidden="true"></i></button>
+                    <div id="course-alerts-panel" x-show="panel" x-transition class="absolute left-0 top-full z-30 mt-1 w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-slate-200 bg-white shadow-pop">
+                        {% include 'courses/_alerts.html.twig' with {alerts: alerts, total: alertCount, rule: alertRule, compact: true, bare: true} only %}
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+{% endif %}

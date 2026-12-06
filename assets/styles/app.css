@@ -3,6 +3,102 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Densite de l'interface (voir tailwind.config.js): valeurs resserrees a l'ecran, valeurs Tailwind d'origine a l'impression. */
+:root {
+    --sp-3: .5rem;
+    --sp-4: .625rem;
+    --sp-5: .75rem;
+    --sp-6: .875rem;
+    --sp-7: 1rem;
+    --sp-8: 1.25rem;
+    --sp-10: 1.5rem;
+    --sp-12: 1.75rem;
+    --sp-2h: .5rem;
+    --sp-3h: .625rem;
+}
+@media print {
+    :root {
+        --sp-3: .75rem;
+        --sp-4: 1rem;
+        --sp-5: 1.25rem;
+        --sp-6: 1.5rem;
+        --sp-7: 1.75rem;
+        --sp-8: 2rem;
+        --sp-10: 2.5rem;
+        --sp-12: 3rem;
+        --sp-2h: .625rem;
+        --sp-3h: .875rem;
+    }
+}
+/* Les puces d'une liste sont dessinees dans la marge gauche: elle garde sa largeur d'origine. */
+ul.list-disc, ol.list-decimal { padding-left: 1.25rem; }
+
+/* Defilement : une zone qui defile dans la page garde la molette et le doigt pour elle
+   quand elle arrive au bout, la page ne part pas avec elle; un tableau large ne declenche pas le geste
+   « page precedente » du telephone. Une zone qui ne deborde pas laisse defiler la page normalement. */
+[class*="overflow-y-auto"], [class*="overflow-auto"] { overscroll-behavior: contain; }
+[class*="overflow-x-auto"] { overscroll-behavior-x: contain; }
+/* La page ne defile pas sous une fenetre ouverte (dialog natif ou fenetre role="dialog" aria-modal visible).
+   La place de la barre de defilement reste reservee: rien ne saute a l'ouverture ni a la fermeture. */
+html { scrollbar-gutter: stable; }
+html:has(dialog:modal),
+html:has([role="dialog"][aria-modal="true"]:not(.hidden):not([hidden]):not([x-cloak]):not([style*="display: none"])) { overflow: hidden; }
+body.swal2-shown { padding-right: 0 !important; }
+
+/* Charte: police Inter, chiffres a chasse fixe (les montants s'alignent), focus clavier visible partout. */
+
+@layer base {
+    html { -webkit-tap-highlight-color: transparent; }
+    body {
+        font-feature-settings: 'cv11', 'ss01';
+        font-variant-numeric: tabular-nums;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+    h1, h2, h3 { letter-spacing: -0.011em; }
+    a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible, [role="button"]:focus-visible {
+        outline: 2px solid #736cf0;
+        outline-offset: 2px;
+    }
+}
+
+@layer components {
+    /* Cartes blanches bordees: une ombre douce les detache du fond, sans rien changer aux gabarits. */
+    :where(.bg-white.border.rounded-lg), :where(.bg-white.border.rounded-xl) { box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 1px 3px rgba(15, 23, 42, .06); }
+
+    /* Boutons communs. Un seul bouton principal par zone; le danger est reserve aux suppressions. */
+    .btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+    .btn-sm { @apply px-2.5 py-1.5 text-xs; }
+    .btn-lg { @apply px-5 py-[0.75rem] text-base; } /* hors de l'echelle resserree: le bouton principal garde 48 px de haut */
+    .btn-primary { @apply bg-brand-700 text-white shadow-sm hover:bg-brand-800; }
+    .btn-secondary { @apply border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900; }
+    .btn-ghost { @apply text-slate-700 hover:bg-slate-100 hover:text-slate-900; }
+    .btn-danger { @apply bg-rose-700 text-white shadow-sm hover:bg-rose-800; }
+    .btn-danger-outline { @apply border border-rose-300 bg-white text-rose-700 hover:bg-rose-50; }
+    .btn-icon { @apply inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900; }
+
+    /* Pastilles d'etat. */
+    .badge { @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset; }
+
+    /* Carte et en-tete de carte. */
+    .card { @apply rounded-lg border border-slate-200 bg-white; }
+    .card-header { @apply flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3; }
+    .card-title { @apply text-base font-semibold text-slate-900; }
+
+    /* Champs de formulaire communs (les formulaires Symfony passent par form/tailwind_theme.html.twig). */
+    .field { @apply block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30; }
+    .field-label { @apply block text-sm font-medium text-slate-700; }
+    .field-help { @apply mt-1 text-xs text-slate-500; }
+
+    /* Champ fichier: bouton habille et en francais via le libelle de la page, pas le "Choose file" du navigateur. */
+    .file-field { @apply block w-full text-sm text-slate-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-slate-700 hover:file:bg-slate-200; }
+}
+
+/* Accueil: un bloc replie ne garde que son titre. */
+.dashboard-widget-collapsed > :not(:first-child),
+.dashboard-widget-collapsed .card > :not(.card-header) { display: none; }
+.dashboard-widget.is-customizing { cursor: grab; }
+
 [x-cloak] {
     display: none !important;
 }
@@ -10,4 +106,80 @@
 @import url('./notif.min.css');
 @import url('./notyf.custom.css');
 @import url('./scrollbar.css');
-@import url('./buttons.css');
+
+.bank-transaction-row {
+    transition: background-color 300ms ease, box-shadow 300ms ease;
+}
+
+.bank-transaction-row.is-focused {
+    background-color: rgb(243 243 255);
+    box-shadow: inset 4px 0 0 rgb(94 85 227);
+    outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bank-transaction-row {
+        transition: none;
+    }
+}
+
+/* Champ verrouille d'une operation verifiee: lisible, mais visiblement non modifiable. */
+.bank-locked {
+    background-color: rgb(241 245 249) !important;
+    color: rgb(71 85 105) !important;
+    pointer-events: none;
+}
+
+html[data-theme="dark"] .bank-locked {
+    background-color: #1f2b45 !important;
+    color: #8e9db3 !important;
+}
+
+/* Fenetres de confirmation (SweetAlert2), aux couleurs de l'application, lisibles sur fond blanc comme sombre.
+   - confirmer: bouton principal; ajouter customClass { confirmButton: 'is-danger' } pour un geste destructif (rouge);
+   - refuser (deny): bouton secondaire neutre (ex. « Notes et détails »), jamais rouge;
+   - annuler: gris. */
+.swal2-popup { border-radius: 1rem !important; font-family: inherit; }
+.swal2-styled { border-radius: 0.5rem !important; font-weight: 600 !important; font-size: 0.875rem !important; padding: 0.6rem 1.1rem !important; }
+.swal2-styled.swal2-confirm { background-color: #4f44c9 !important; color: #ffffff !important; }
+.swal2-styled.swal2-confirm.is-danger { background-color: #be123c !important; }
+.swal2-styled.swal2-cancel { background-color: #475569 !important; color: #ffffff !important; }
+.swal2-styled.swal2-deny { background-color: #ffffff !important; color: #334155 !important; border: 1px solid #cbd5e1 !important; }
+.swal2-styled:focus, .swal2-styled:focus-visible { box-shadow: 0 0 0 3px rgba(115, 108, 240, .55) !important; outline: none; }
+.swal2-styled.swal2-confirm.is-danger:focus-visible { box-shadow: 0 0 0 3px rgba(225, 29, 72, .45) !important; }
+
+/* Majuscule a la premiere lettre seulement ("Paiement de novembre 2026", "Octobre 2026"). */
+.capitalize-first::first-letter { text-transform: uppercase; }
+
+/* Planning: vignettes a glisser, champ d'heure illisible. */
+.care-preset { cursor: grab; user-select: none; touch-action: none; }
+.care-preset:active { cursor: grabbing; }
+input[aria-invalid="true"] { border-color: rgb(225 29 72) !important; box-shadow: 0 0 0 1px rgb(225 29 72); }
+
+/* Courses, mode "en magasin" sur telephone: pastilles et barre des espaces laissent toute la place a la liste. */
+@media (max-width: 1023px) {
+    body.course-shopping .course-tabs,
+    body.course-shopping .app-chips,
+    body.course-shopping .app-bottom-bar { display: none; }
+    body.course-shopping .app-main { padding-bottom: 1.5rem; }
+}
+
+/* Coquille de l'application: fenetres natives (menu du telephone, recherche rapide). */
+dialog.app-sheet::backdrop, dialog.app-palette::backdrop { background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px); }
+dialog.app-sheet[open] { animation: app-sheet-in .2s ease-out; }
+dialog.app-palette[open] { animation: app-pop-in .14s ease-out; }
+@keyframes app-sheet-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes app-pop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { dialog.app-sheet[open], dialog.app-palette[open] { animation: none; } }
+.palette-option.is-active { background-color: #f3f3ff; color: #36327f; }
+.palette-option.is-active i { color: #5e55e3; }
+.app-nav-group > summary::-webkit-details-marker { display: none; }
+/* Un logo d'enseigne est dessine pour un fond clair. */
+.course-logo { background-color: #ffffff; }
+
+/* Impression: ni barres ni marge de la barre laterale, la page prend toute la largeur. */
+@media print {
+    body.has-shell > div.lg\:pl-64 { padding-left: 0 !important; }
+    .app-main { max-width: none !important; padding: 0 !important; }
+    body { background: #ffffff !important; }
+}

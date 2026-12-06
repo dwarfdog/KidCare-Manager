@@ -16,17 +16,50 @@ security:
         main:
             lazy: true
             provider: app_user_provider
+            # Requete de fond sans session: 401 en JSON au lieu de la page de connexion (session expiree).
+            entry_point: App\Security\SessionExpiredEntryPoint
+            # Requete de fond refusee (jeton perime apres renouvellement de session): 403 en JSON.
+            access_denied_handler: App\Security\StalePageAccessDeniedHandler
             form_login:
                 login_path: app_login
                 check_path: app_login
                 enable_csrf: true
+            # Essais de mot de passe: 5 echecs par identifiant et par adresse en 15 minutes (25 par adresse, tous
+            # identifiants confondus), puis la connexion est refusee jusqu'a la fin du delai. Une connexion reussie
+            # remet le compteur a zero.
+            login_throttling:
+                max_attempts: 5
+                interval: '15 minutes'
+            # Deconnexion protegee: le lien porte un jeton (logout_path() dans les gabarits), un lien pose sur un
+            # autre site ne peut pas deconnecter l'utilisateur.
             logout:
                 path: app_logout
                 target: app_home
+                enable_csrf: true
+            # Seconde etape (facultative, activee par chacun dans « Compte et securite »): apres un mot de passe juste, le
+            # code de l'application d'authentification ou un code de secours. Tant qu'il n'est pas donne, toutes
+            # les pages renvoient a l'ecran du code; le cookie « se souvenir de moi » n'est pose qu'apres lui.
+            two_factor:
+                auth_form_path: 2fa_login
+                check_path: 2fa_login_check
+                enable_csrf: true
+                authentication_required_handler: App\Security\SecondStepRequiredHandler
             remember_me:
                 secret: '%kernel.secret%'
                 lifetime: 604800 # 1 week in seconds
-                always_remember_me: true
+                # Seulement si la case « Se souvenir de moi sur cet appareil » est cochee.
+                # Sans elle, la session s'arrete a la fermeture du navigateur.
+                always_remember_me: false
+                # Le cookie « se souvenir de moi » cesse de valoir des que le mot de passe change, et aussi des que la
+                # seconde etape de connexion est activee, retiree ou remise a zero: un
+                # appareil deja connecte avant ce changement doit repasser par le mot de passe et le code.
+                signature_properties: ['password', 'totpSecret']
+                # Cookie illisible par le JavaScript, jamais envoye depuis un autre site, et reserve au HTTPS: des que
+                # le site est servi en HTTPS hors production (« auto »: il reste utilisable en HTTP sur le poste),
+                # toujours en production (app.cookie_secure, services.yaml).
+                httponly: true
+                samesite: lax
+                secure: '%app.cookie_secure%'
 
             # activate different ways to authenticate
             # https://symfony.com/doc/current/security.html#the-firewall
@@ -37,7 +70,17 @@ security:
     # Easy way to control access for large sections of your site
     # Note: Only the *first* access control that matches will be used
     access_control:
-        # - { path: ^/admin, roles: ROLE_ADMIN }
+        # Panneau d'administration: comptes de la variable ADMIN_ACCOUNT seulement (App\Security\AdminAccounts), et
+        # seulement apres le mot de passe (et le code) saisis dans cette session: le cookie « se souvenir de moi » ne
+        # suffit pas. Sinon: renvoi a la connexion, puis retour a la page demandee.
+        - { path: ^/admin, allow_if: "is_granted('ROLE_ADMIN') and is_granted('IS_AUTHENTICATED_FULLY')" }
+        # Synchronisation bancaire: enregistrer ou supprimer la cle du prestataire et connecter une banque demandent
+        # aussi le mot de passe dans cette session. « reconnect » est le bouton « Confirmer mon identite » de l'ecran.
+        - { path: ^/bank/sync/(credential|connect|reconnect)$, roles: IS_AUTHENTICATED_FULLY }
+        # Seconde etape: on peut toujours abandonner (deconnexion), et l'ecran du code n'existe qu'entre le
+        # mot de passe et le code.
+        - { path: ^/logout, roles: PUBLIC_ACCESS }
+        - { path: ^/2fa, roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
         # - { path: ^/profile, roles: ROLE_USER }
 
 when@test:

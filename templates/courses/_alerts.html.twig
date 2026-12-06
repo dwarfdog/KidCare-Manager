@@ -1,0 +1,39 @@
+{#
+    Ce qui a bouge sur les produits d'habitude (App\Service\Course\CoursePriceAlerts).
+    alerts: les alertes a montrer; total: leur nombre en tout; rule: seuil et periode; compact: encart court de l'ecran de liste.
+#}
+{% set kinds = {
+    rise: {icon: 'fa-arrow-trend-up', tone: 'text-rose-700', label: 'Hausse'},
+    drop: {icon: 'fa-arrow-trend-down', tone: 'text-brand-700', label: 'Baisse'},
+    shrink: {icon: 'fa-compress', tone: 'text-amber-700', label: 'Paquet réduit'},
+    elsewhere: {icon: 'fa-shop', tone: 'text-sky-700', label: 'Moins cher ailleurs'},
+} %}
+{% set rule_text = 'Produits achetés au moins ' ~ rule.habitPurchases ~ ' fois en ' ~ rule.habitMonths ~ ' mois. Signalé à partir de ' ~ rule.percent ~ ' % : hausse ou baisse sur ' ~ rule.months ~ ' mois (même article, ou prix au kilo lu sur les tickets), paquet réduit sans baisse de prix, prix au kilo ou au litre plus bas dans un autre de vos magasins. Promotions et prix anciens ne comptent pas.' %}
+{% if alerts is not empty %}
+    <section {% if not bare|default(false) %}id="alertes" {% endif %}class="{{ bare|default(false) ? '' : (compact|default(false) ? 'mb-3 ' : '') ~ 'rounded-lg border border-slate-200 bg-white' }}" aria-label="Alertes sur vos habituels">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-2.5">
+            <h2 class="text-sm font-semibold text-slate-900"><i class="fa-regular fa-bell text-slate-500" aria-hidden="true"></i> Sur vos habituels {{ include('components/_help.html.twig', {text: rule_text}) }}</h2>
+            {% if compact|default(false) and total > alerts|length %}
+                <a href="{{ path('app_courses_analytics') }}#alertes" class="shrink-0 text-sm font-medium text-brand-700 hover:underline">Les {{ total }} alertes</a>
+            {% elseif not compact|default(false) %}
+                <span class="shrink-0 text-sm text-slate-500">{{ alerts|length }} alerte{{ alerts|length > 1 ? 's' : '' }}</span>
+            {% endif %}
+        </div>
+        <ul class="divide-y divide-slate-100 {{ compact|default(false) ? '' : 'sm:grid sm:grid-cols-2 sm:divide-y-0' }}">
+            {% for alert in alerts %}
+                {% set kind = kinds[alert.kind] %}
+                <li class="flex items-start gap-3 px-4 py-2.5 {{ compact|default(false) ? '' : 'sm:border-b sm:border-slate-100' }}">
+                    <span class="mt-0.5 w-5 shrink-0 text-center {{ kind.tone }}" data-tippy-content="{{ kind.label }}"><i class="fa-solid {{ kind.icon }}" aria-hidden="true"></i><span class="sr-only">{{ kind.label }}</span></span>
+                    <span class="min-w-0 flex-1">
+                        <a href="{{ path('app_courses_card', {key: alert.key}) }}" data-card-url="{{ path('app_courses_card', {key: alert.key}) }}" class="block text-sm font-medium text-slate-900 hover:underline">{{ alert.title }}</a>
+                        <span class="block text-sm text-slate-600">{{ alert.detail }}</span>
+                    </span>
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+{% elseif not compact|default(false) %}
+    <section id="alertes" class="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600" aria-label="Alertes sur vos habituels">
+        <i class="fa-regular fa-bell text-slate-500" aria-hidden="true"></i> Rien à signaler sur vos habituels. {{ include('components/_help.html.twig', {text: rule_text}) }}
+    </section>
+{% endif %}

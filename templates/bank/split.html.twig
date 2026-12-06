@@ -1,0 +1,63 @@
+{% extends 'base.html.twig' %}
+{% import 'bank/_ui.html.twig' as ui %}
+
+{% block title %}Ventiler une opération{% endblock %}
+
+{% block body %}
+{% include 'bank/_tabs.html.twig' %}
+<div class="max-w-4xl space-y-5">
+    {% embed 'components/_page_header.html.twig' with {title: 'Ventilation de « ' ~ transactionManager.label(transaction) ~ ' »', back: {url: path('app_bank_transaction_edit', {publicId: transaction.publicId}), label: 'Opération'}, transaction: transaction} %}
+        {% block subtitle %}<p class="mt-1 max-w-3xl text-sm text-slate-500">Total parent : <strong>{{ transaction.amount|number_format(2, ',', ' ') }} €</strong>. La somme des lignes doit être strictement identique.</p>{% endblock %}
+    {% endembed %}
+
+    <form method="post" class="space-y-4" data-controller="split-form" data-split-form-total-value="{{ transaction.amount|abs }}">
+        <input type="hidden" name="_token" value="{{ csrf_token('bank_split_' ~ transaction.publicId) }}">
+        <div data-split-form-target="rows" class="space-y-3">
+            {% set initial = splits|length ? splits : [null, null] %}
+            {% for split in initial %}
+                <fieldset class="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_10rem_auto]" data-split-row data-action="input->split-form#recompute">
+                    <legend class="sr-only">Ligne de ventilation {{ loop.index }}</legend>
+                    <label class="sr-only" for="split-label-{{ loop.index0 }}">Libellé de la ligne {{ loop.index }}</label>
+                    <input id="split-label-{{ loop.index0 }}" name="lines[{{ loop.index0 }}][label]" value="{{ split ? splitManager.label(split) : '' }}" placeholder="Libellé" class="rounded-md border border-slate-300 px-3 py-2">
+                    <label class="sr-only" for="split-category-{{ loop.index0 }}">Catégorie de la ligne {{ loop.index }}</label>
+                    <select id="split-category-{{ loop.index0 }}" name="lines[{{ loop.index0 }}][category]" required class="rounded-md border border-slate-300 px-3 py-2">
+                        <option value="">Catégorie</option>
+                        {{ ui.category_options(categoryGroups, split and split.category ? split.category.publicId : null) }}
+                    </select>
+                    <label class="sr-only" for="split-amount-{{ loop.index0 }}">Montant de la ligne {{ loop.index }}</label>
+                    <input id="split-amount-{{ loop.index0 }}" type="number" step="0.01" min="0.01" name="lines[{{ loop.index0 }}][amount]" value="{{ split ? split.amount|abs : '' }}" placeholder="Montant" required class="rounded-md border border-slate-300 px-3 py-2">
+                    <button type="button" data-action="split-form#remove" class="inline-flex h-10 w-10 items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 hover:text-rose-800" aria-label="Retirer la ligne {{ loop.index }}" data-tippy-content="Retirer la ligne {{ loop.index }}"><i class="fa-solid fa-xmark"></i></button>
+                </fieldset>
+            {% endfor %}
+        </div>
+
+        <template data-split-form-target="template">
+            <fieldset class="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1fr_10rem_auto]" data-split-row data-action="input->split-form#recompute">
+                <legend class="sr-only" data-split-legend>Ligne de ventilation</legend>
+                <input data-name="label" aria-label="Libellé de la ligne" placeholder="Libellé" class="rounded-md border border-slate-300 px-3 py-2">
+                <select data-name="category" aria-label="Catégorie de la ligne" required class="rounded-md border border-slate-300 px-3 py-2">
+                    <option value="">Catégorie</option>
+                    {{ ui.category_options(categoryGroups) }}
+                </select>
+                <input data-name="amount" aria-label="Montant de la ligne" type="number" step="0.01" min="0.01" placeholder="Montant" required class="rounded-md border border-slate-300 px-3 py-2">
+                <button type="button" data-action="split-form#remove" class="inline-flex h-10 w-10 items-center justify-center rounded-md text-rose-700 hover:bg-rose-50 hover:text-rose-800" aria-label="Retirer la ligne" data-tippy-content="Retirer la ligne"><i class="fa-solid fa-xmark"></i></button>
+            </fieldset>
+        </template>
+        <p class="rounded-md border border-slate-200 bg-white px-4 py-3 text-sm" role="status" aria-live="polite" data-split-form-target="summary">
+            Réparti : <span class="font-semibold tabular-nums" data-split-form-target="assigned">0,00 €</span> sur {{ transaction.amount|abs|number_format(2, ',', ' ') }} € ·
+            <span data-split-form-target="remainingLabel">Reste à ventiler</span> : <span class="font-semibold tabular-nums" data-split-form-target="remaining">{{ transaction.amount|abs|number_format(2, ',', ' ') }} €</span>
+        </p>
+        <div class="flex flex-wrap gap-3">
+            <button type="button" data-action="split-form#add" class="btn btn-secondary"><i class="fa-solid fa-plus"></i> Ajouter une ligne</button>
+            <button class="btn btn-primary">Enregistrer la ventilation</button>
+        </div>
+    </form>
+
+    {% if splits|length %}
+        <form method="post" action="{{ path('app_bank_transaction_unsplit', {publicId: transaction.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Supprimer la ventilation ?" data-confirm-text-value="L'opération redevient une seule ligne, avec sa catégorie d'origine." data-confirm-confirm-text-value="Supprimer">
+            <input type="hidden" name="_token" value="{{ csrf_token('bank_unsplit_' ~ transaction.publicId) }}">
+            <button class="inline-flex items-center gap-2 text-sm font-medium text-rose-700 hover:text-rose-900" data-tippy-content="Supprimer la ventilation de cette opération"><i class="fa-solid fa-trash-can"></i> Supprimer la ventilation</button>
+        </form>
+    {% endif %}
+</div>
+{% endblock %}

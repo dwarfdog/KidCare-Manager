@@ -1,0 +1,137 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ view == 'catalogue' ? 'Catalogue' : 'Mes courses' }}{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+
+{# Le catalogue et la liste arrivent une fois avec la page; assets/alpine/course_shop.js les fait vivre. #}
+<script type="application/json" id="course-shop-config">{{ config|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+
+{# Adresses du lecteur de code-barres, communes au choix des produits et au mode « En magasin ». #}
+{% set scan = {
+    lookup: path('app_courses_barcode_lookup', {code: '00000000'})|replace({'00000000': '__CODE__'}),
+    barcodeSet: path('app_courses_product_barcode_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+    sizeSet: path('app_courses_product_size_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+    pictureSet: path('app_courses_product_picture_set', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+    token: path('app_courses_shop_token'),
+    shelfPrice: path('app_courses_product_shelf_price', {publicId: '00000000000000000000000000'})|replace({'00000000000000000000000000': '__ID__'}),
+    newProduct: path('app_courses_product_new'),
+} %}
+
+<div x-data="courseShop" data-shelf-url="{{ path('app_courses_product_shelf_price', {publicId: '00000000000000000000000000'}) }}" x-cloak>
+    {# Sans reseau, ou gestes en attente d'envoi (assets/alpine/course_shop.js, file locale IndexedDB). En haut : en bas, la barre de developpement de Symfony le couvrirait. #}
+    <div x-show="offline || pendingCount > 0" x-transition role="status" aria-live="polite" class="fixed inset-x-0 top-0 z-[55] flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 text-sm font-medium shadow-lg" :class="offline ? 'bg-amber-100 text-amber-900' : 'bg-sky-100 text-sky-900'">
+        <span><i class="fa-solid" :class="offline ? 'fa-plane-circle-xmark' : (syncing ? 'fa-rotate fa-spin' : 'fa-cloud-arrow-up')" aria-hidden="true"></i>
+            <span x-show="offline">Sans réseau : vos gestes sont gardés sur cet appareil et partiront à la reconnexion. Les totaux seront recalculés alors.</span>
+            <span x-show="!offline && syncing">Envoi des gestes faits sans réseau…</span>
+            <span x-show="!offline && !syncing">Des gestes attendent d'être envoyés.</span>
+            <span x-show="pendingCount > 0" class="tabular-nums" x-text="'(' + pendingCount + ' en attente)'"></span>
+        </span>
+        <button type="button" x-show="!offline && !syncing && pendingCount > 0" @click="flush()" class="btn btn-secondary btn-sm">Envoyer maintenant</button>
+    </div>
+    {# Gestes faits sans reseau que le serveur n'a pas pu appliquer (ligne retiree ailleurs, geste plus recent...): dits, jusqu'a lecture. #}
+    <div x-show="notes.length > 0" x-cloak role="alert" class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p class="font-semibold"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Ce qui n'a pas pu être appliqué à la reconnexion</p>
+        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+            <template x-for="note in notes" :key="note.text"><li x-text="note.text"></li></template>
+        </ul>
+        <button type="button" @click="notes = []" class="btn btn-secondary btn-sm mt-2">Compris</button>
+    </div>
+
+    {% if view == 'catalogue' %}
+        {% embed 'components/_page_header.html.twig' with {
+            title: 'Catalogue',
+            subtitle: groupCount ~ ' nom' ~ (groupCount > 1 ? 's' : '') ~ ' usuel' ~ (groupCount > 1 ? 's' : '') ~ ' pour ' ~ productCount ~ ' article' ~ (productCount > 1 ? 's' : '') ~ '. Cliquez sur un produit pour ses prix par enseigne, leur évolution et ses articles ; le bouton + l\'ajoute à votre liste en cours.',
+            neverResearched: neverResearched,
+            researchConfigured: researchConfigured,
+            unclassified: unclassified,
+        } %}
+            {% block actions %}
+                {% if neverResearched > 0 and not researchConfigured %}
+                    <span class="max-w-xs text-xs text-slate-500">{{ neverResearched }} produit{{ neverResearched > 1 ? 's' : '' }} jamais recherché{{ neverResearched > 1 ? 's' : '' }} : la clé de l'API Claude n'est pas posée sur ce serveur.</span>
+                {% elseif neverResearched > 0 %}
+                    <form method="post" action="{{ path('app_courses_products_research') }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Rechercher {{ neverResearched }} produit{{ neverResearched > 1 ? 's' : '' }} avec Claude ?" data-confirm-text-value="Appel payant à Claude, avec le modèle choisi dans les réglages. La recherche se fait à part : rechargez la page dans quelques minutes." data-confirm-confirm-text-value="Lancer la recherche">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_products_research') }}">
+                        <button type="submit" class="btn btn-secondary"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Nommer {{ neverResearched }} nouveau{{ neverResearched > 1 ? 'x' : '' }} produit{{ neverResearched > 1 ? 's' : '' }}</button>
+                    </form>
+                {% endif %}
+                {% if unclassified > 0 %}<a href="{{ path('app_courses_products_classify') }}" class="btn btn-secondary"><i class="fa-solid fa-tags" aria-hidden="true"></i> Classer {{ unclassified }} produit{{ unclassified > 1 ? 's' : '' }} en « Autres »</a>{% endif %}
+                <a href="{{ path('app_courses_products_detail') }}" class="btn btn-secondary"><i class="fa-solid fa-table-list" aria-hidden="true"></i> Vue détaillée</a>
+                <a href="{{ path('app_courses_product_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouveau produit</a>
+            {% endblock %}
+        {% endembed %}
+        <div class="mb-3">{% include 'courses/_attention.html.twig' %}</div>
+    {% else %}
+        {# En-tete de la liste, une seule ligne : son nom, ce qui attend l'utilisateur (pastilles), le passage « preparer / en magasin », les listes.
+           En magasin, sur telephone, la barre collante de la liste prend le relais. #}
+        <div class="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2" :class="mode === 'shop' ? 'hidden lg:flex' : ''">
+            <h1 class="sr-only">Mes courses</h1>
+            <div class="order-1 min-w-0 flex-1 basis-0 sm:w-72 sm:flex-none lg:w-80">
+                <template x-if="state">
+                    <input type="text" :value="state.list.name" @change="update({ name: $event.target.value })" aria-label="Nom de la liste" class="w-full truncate rounded-md border border-transparent bg-transparent px-1 py-0.5 text-xl font-semibold hover:border-slate-300 focus:border-brand-600 focus:outline-none">
+                </template>
+                <template x-if="!state"><p class="px-1 text-xl font-semibold">Mes courses</p></template>
+                <p class="px-1 text-sm text-slate-500">
+                    <span x-show="!state">Ajoutez un premier produit : la liste se crée toute seule.</span>
+                    <span x-show="state" x-text="state ? (state.count + ' article' + (state.count > 1 ? 's' : '') + (state.checked ? ', dont ' + state.checked + ' pris' : '')) : ''"></span>
+                    <span x-show="state && state.list.completed" class="badge ml-1 bg-slate-100 text-slate-700 ring-slate-500/20">Terminée</span>
+                </p>
+            </div>
+            <div class="order-3 flex w-full rounded-md lg:order-3 border border-slate-300 bg-white p-0.5 text-sm sm:inline-flex sm:w-auto" role="group" aria-label="Affichage">
+                <button type="button" @click="mode = 'prepare'" :aria-pressed="(mode === 'prepare').toString()" :class="mode === 'prepare' ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100'" class="min-h-[2.5rem] flex-1 rounded px-3 font-medium"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Préparer</button>
+                <button type="button" @click="mode = 'shop'" :disabled="!state || !state.count" :aria-pressed="(mode === 'shop').toString()" :class="mode === 'shop' ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100'" class="min-h-[2.5rem] flex-1 rounded px-3 font-medium disabled:opacity-40"><i class="fa-solid fa-cart-shopping" aria-hidden="true"></i> En magasin</button>
+            </div>
+            <div class="relative order-2 lg:order-4" x-data="{ open: false }" @click.away="open = false" @keydown.escape="open = false">
+                <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="btn btn-secondary min-h-[2.5rem]" aria-label="Listes de courses"><span class="hidden sm:inline">Listes</span> <i class="fa-solid fa-chevron-down text-xs" aria-hidden="true"></i></button>
+                <div x-show="open" x-transition class="absolute right-0 top-full z-30 mt-1 w-72 rounded-md border border-slate-200 bg-white py-1 text-sm shadow-pop">
+                    <template x-if="state && state.checked > 0"><button type="button" @click="open = false; update({ removeChecked: true })" class="block min-h-[2.75rem] w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-broom w-4" aria-hidden="true"></i> Retirer les articles pris</button></template>
+                    <template x-if="state && state.checked > 0"><button type="button" @click="open = false; update({ uncheckAll: true })" class="block min-h-[2.75rem] w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-rotate-left w-4" aria-hidden="true"></i> Tout décocher</button></template>
+                    <template x-if="state && !state.list.completed"><button type="button" @click="open = false; update({ completed: true })" class="block min-h-[2.75rem] w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-flag-checkered w-4" aria-hidden="true"></i> Terminer cette liste</button></template>
+                    <template x-if="state && state.list.completed"><button type="button" @click="open = false; update({ completed: false })" class="block min-h-[2.75rem] w-full px-4 py-2 text-left text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-lock-open w-4" aria-hidden="true"></i> Rouvrir cette liste</button></template>
+                    <a href="{{ path('app_courses_shopping_list_new') }}" class="block px-4 py-2.5 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-plus w-4" aria-hidden="true"></i> Nouvelle liste</a>
+                    {% for other in otherLists|slice(0, 6) %}
+                        <a href="{{ path('app_courses_shopping_list_show', {publicId: other.publicId}) }}" class="block truncate border-t border-slate-100 px-4 py-2.5 text-slate-700 hover:bg-slate-50">{{ other.name }} <span class="text-xs text-slate-500">({{ other.items|length }}{{ other.completed ? ', terminée' : '' }})</span></a>
+                    {% endfor %}
+                    <a href="{{ path('app_courses_shopping_lists') }}" class="block border-t border-slate-100 px-4 py-2.5 font-medium text-brand-700 hover:bg-slate-50">Toutes les listes</a>
+                </div>
+            </div>
+            {# Ce qui attend l'utilisateur et ce qui a bouge sur ses habituels: une ligne de pastilles qui ouvrent le detail. #}
+            <div class="order-4 min-w-0 basis-full lg:order-2 lg:flex-1 lg:basis-0" x-show="mode === 'prepare'">{% include 'courses/_attention.html.twig' with {alerts: alerts, alertCount: alertCount, alertRule: alertRule, install: true} %}</div>
+        </div>
+
+        {# Sur telephone, un seul volet a la fois: les produits, ou la liste. Le choix reste sous le pouce en haut de l'ecran. #}
+        <div class="sticky top-0 z-30 -mx-4 mb-3 border-b border-slate-200 bg-white px-4 py-2 sm:-mx-6 sm:px-6 lg:hidden" x-show="mode === 'prepare'">
+            <div class="mx-auto flex max-w-md gap-2 text-sm">
+                <button type="button" @click="pane = 'products'" :aria-pressed="(pane === 'products').toString()" :class="pane === 'products' ? 'bg-brand-700 text-white' : 'border border-slate-300 bg-white text-slate-700'" class="min-h-[2.75rem] flex-1 rounded-md px-3 font-semibold"><i class="fa-solid fa-store" aria-hidden="true"></i> Produits</button>
+                <button type="button" @click="pane = 'list'" :aria-pressed="(pane === 'list').toString()" :class="pane === 'list' ? 'bg-brand-700 text-white' : 'border border-slate-300 bg-white text-slate-700'" class="min-h-[2.75rem] flex-1 rounded-md px-3 font-semibold"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Ma liste <span x-show="state && state.count" x-text="state ? '(' + state.count + ') · ' + money(readingTotal) : ''"></span></button>
+            </div>
+        </div>
+    {% endif %}
+
+    <div :class="view === 'prepare' && mode === 'prepare' ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]' : ''">
+        {# ---------- Le choix des produits ---------- #}
+        {% include 'courses/_prepare_catalogue.html.twig' %}
+
+        {% if view != 'catalogue' %}
+        {# ---------- La liste, en preparation ---------- #}
+        {% include 'courses/_prepare_list.html.twig' %}
+
+        {# ---------- La liste, en magasin: gros caracteres, une main ---------- #}
+        {% include 'courses/_prepare_shop.html.twig' %}
+        {% endif %}
+    </div>
+
+    {% if view != 'catalogue' and config.dayPrices %}
+        {# Prix du jour (mode avance des reglages): choix des magasins, et rappel que la recherche est payante. #}
+        {% include 'courses/_prepare_price_dialog.html.twig' %}
+    {% endif %}
+
+    {% if view != 'catalogue' %}
+        {# Prix vu en rayon (ligne en mode « En magasin »): un article precis, un magasin, un prix; promotion = date de fin. #}
+        {% include 'courses/_prepare_shelf_dialog.html.twig' %}
+    {% endif %}
+
+    <div x-show="toast" x-transition role="status" aria-live="polite" class="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-md px-4 py-2.5 text-sm font-medium text-white shadow-lg lg:bottom-6" :class="toast && toast.error ? 'bg-rose-700' : 'bg-slate-900'" x-text="toast ? toast.text : ''"></div>
+</div>
+{% endblock %}

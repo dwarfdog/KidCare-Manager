@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <style>
+        @page { margin: 28px 32px; }
+        body { color: #0f172a; font-family: "DejaVu Sans", sans-serif; font-size: 11px; }
+        h1 { font-size: 20px; margin: 0 0 4px; }
+        h2 { font-size: 13px; margin: 18px 0 6px; }
+        .muted { color: #475569; }
+        table { border-collapse: collapse; width: 100%; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
+        th { background: #f1f5f9; color: #334155; font-size: 10px; padding: 6px; text-align: left; text-transform: uppercase; }
+        td { border-bottom: 1px solid #e2e8f0; padding: 5px 6px; }
+        .right { text-align: right; }
+        .total td { background: #f8fafc; font-weight: bold; border-top: 1px solid #94a3b8; }
+        .summary { margin-top: 12px; }
+        .summary td { border: 1px solid #cbd5e1; padding: 7px; }
+        .summary .label { background: #f8fafc; color: #475569; width: 18%; }
+    </style>
+</head>
+<body>
+{% set nanny_names = report.rows|map(r => r.nanny)|reduce((c, v) => v in c ? c : c|merge([v]), []) %}
+{% set child_names = report.rows|map(r => r.child)|filter(v => v != '')|reduce((c, v) => v in c ? c : c|merge([v]), []) %}
+{% set show_nanny = nanny_names|length > 1 %}
+{% set show_child = child_names|length > 1 %}
+{% set cols = 5 + (show_nanny ? 1 : 0) + (show_child ? 1 : 0) %}
+{% set totals = {} %}
+{% for m in report.byMonth %}{% set totals = totals|merge({(m.month): m}) %}{% endfor %}
+{% set groups = {} %}
+{% for row in report.rows %}{% set groups = groups|merge({(row.care.month): (groups[row.care.month] ?? [])|merge([row])}) %}{% endfor %}
+
+<h1>Rapport des gardes</h1>
+<div class="muted">Du {{ from|date('d/m/Y') }} au {{ to|date('d/m/Y') }}{% if nanny_names|length == 1 %} · Nounou : {{ nanny_names|first }}{% endif %}{% if child_names|length == 1 %} · Enfant : {{ child_names|first }}{% endif %} · édité le {{ 'now'|date('d/m/Y') }}</div>
+
+<table class="summary">
+    <tr><td class="label">Heures</td><td>{{ report.summary.hours|number_format(2, ',', ' ') }} h</td><td class="label">Repas</td><td>{{ report.summary.meals }}</td><td class="label">Montant des gardes</td><td><strong>{{ report.summary.amount|number_format(2, ',', ' ') }} {{ currency }}</strong></td></tr>
+</table>
+<p class="muted">Gardes réalisées, et gardes annulées mais rémunérées. Le montant de chaque garde est exact ; le total de chaque mois est arrondi une seule fois, au centime, comme les paiements.</p>
+
+{% for month, rows in groups %}
+    {% set total = totals[month] ?? null %}
+    <h2>{{ month|month_label|capitalize }}</h2>
+    <table width="100%">
+        <thead><tr><th>Date</th>{% if show_nanny %}<th>Nounou</th>{% endif %}{% if show_child %}<th>Enfant</th>{% endif %}<th>Horaires</th><th class="right">Heures</th><th>État</th><th class="right">Montant exact</th></tr></thead>
+        <tbody>
+            {% for row in rows %}
+                <tr><td>{{ row.care.date|date('d/m/Y') }}</td>{% if show_nanny %}<td>{{ row.nanny }}</td>{% endif %}{% if show_child %}<td>{{ row.child }}</td>{% endif %}<td>{{ row.care.startTime|date('H:i') }} - {{ row.care.endTime|date('H:i') }}</td><td class="right">{{ row.care.hoursCount|number_format(2, ',', ' ') }} h</td><td>{{ row.status }}</td><td class="right">{{ row.amount|care_amount }} {{ currency }}</td></tr>
+            {% endfor %}
+            {% if total %}<tr class="total"><td colspan="{{ cols - 3 }}">Total du mois : {{ rows|length }} garde{{ rows|length > 1 ? 's' : '' }}</td><td class="right">{{ total.hours|number_format(2, ',', ' ') }} h</td><td></td><td class="right">{{ total.amount|number_format(2, ',', ' ') }} {{ currency }}</td></tr>{% endif %}
+        </tbody>
+    </table>
+{% else %}
+    <p>Aucune garde sur cette période.</p>
+{% endfor %}
+</body>
+</html>

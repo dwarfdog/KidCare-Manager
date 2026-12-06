@@ -1,0 +1,19 @@
+{# Origine d'une opération générée (récurrence, prêt, charge anticipée), et signalement d'une occurrence déplacée ou retouchée. #}
+{% if transaction.recurringRule %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" data-tippy-content="Occurrence d'une récurrence{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}"><i class="fa-solid fa-rotate text-xs"></i> Récurrence</span>
+{% elseif transaction.loanAccount %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800" data-tippy-content="Échéance de prêt{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}"><i class="fa-solid fa-hand-holding-dollar text-xs"></i> Prêt</span>
+{% endif %}
+{% if transaction.anticipatedCharge %}
+    {% set anticipated_text = anticipated_label(transaction.anticipatedCharge) %}
+    {% set anticipated_dates = anticipated_period(transaction.anticipatedPeriod) %}
+    {% set anticipated_range = anticipated_dates ? ' du ' ~ anticipated_dates.start|date('d/m/Y') ~ ' au ' ~ anticipated_dates.end|date('d/m/Y') : '' %}
+    {% if transaction.anticipatedReservation %}
+        <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Réserve le montant de « {{ anticipated_text }} » dans le reste à vivre de la période{{ anticipated_range }}, jusqu'à ce que vous rattachiez la dépense réelle. Elle ne passe jamais en réelle toute seule et disparaît à la fin de la période."><i class="fa-solid fa-hourglass-half text-xs"></i> Charge anticipée</span>
+    {% else %}
+        <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Dépense rattachée à la charge anticipée « {{ anticipated_text }} », période{{ anticipated_range }}"><i class="fa-solid fa-link text-xs"></i> {{ anticipated_text }}</span>
+    {% endif %}
+{% endif %}
+{% if transaction.moved %}
+    <span class="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800" data-tippy-content="Déplacée : échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}"><i class="fa-solid fa-arrows-left-right text-xs"></i> Déplacée</span>
+{% endif %}
