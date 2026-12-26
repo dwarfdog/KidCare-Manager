@@ -1,7 +1,7 @@
-{# Theme de formulaire Tailwind: labels au-dessus, champs lisibles, aide et erreurs claires.
-   Les champs prennent la classe commune « field » (assets/styles/app.css), sauf s'ils l'ont deja; un champ fichier prend
-   « file-field ».
-   L'aide porte l'id {id}_help, que Symfony relie au champ par aria-describedby. #}
+{# Theme de formulaire Tailwind: labels au-dessus, champs lisibles, aide et erreurs claires. Les champs prennent la
+   classe commune « field » (assets/styles/app.css), sauf s'ils l'ont deja; un champ fichier prend « file-field ».
+   L'aide porte l'id {id}_help. Les erreurs portent le nom de leur champ (« data-errors-for »), que
+   assets/lib/refused-form.js relie au champ. #}
 {% use 'form_div_layout.html.twig' %}
 
 {%- block form_row -%}
@@ -37,7 +37,7 @@
 
 {%- block form_errors -%}
     {%- if errors|length > 0 -%}
-        <ul class="mb-1 space-y-1">
+        <ul class="mb-1 space-y-1" id="{{ id }}_errors" data-errors-for="{{ form.parent ? full_name : '' }}">
             {%- for error in errors -%}
                 <li class="text-xs font-medium text-rose-700"><i class="fa-solid fa-circle-exclamation mr-1" aria-hidden="true"></i>{{ error.message }}</li>
             {%- endfor -%}
@@ -49,7 +49,7 @@
     {%- if type|default('text') == 'color' -%}
         {%- set attr = attr|merge({class: (attr.class|default('') ~ ' h-10 w-16 cursor-pointer rounded-md border border-slate-300 bg-white p-1 shadow-sm')|trim}) -%}
     {%- elseif type|default('text') == 'file' -%}
-        {#- Champ fichier: même style que l'import de relevé (bouton « Choisir » clair ou sombre selon le thème). -#}
+        {#- Champ fichier: meme style que l'import de releve (bouton « Choisir » clair ou sombre selon le theme). -#}
         {%- set attr = attr|merge({class: ('file-field' in attr.class|default('')|split(' ') ? attr.class : (attr.class|default('') ~ ' file-field'))|trim}) -%}
     {%- else -%}
         {%- set attr = attr|merge({class: ('field' in attr.class|default('')|split(' ') ? attr.class : (attr.class|default('') ~ ' field'))|trim}) -%}

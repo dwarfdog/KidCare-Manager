@@ -8,6 +8,7 @@ use App\Entity\User;
 use App\Repository\CoursePriceObservationRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
+use App\Service\Course\Ai\CourseReceiptRedactor;
 use App\Service\Course\CourseContentParser;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -28,6 +29,7 @@ final class CourseExternalPriceService
         private readonly CourseStoreRepository $stores,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseReceiptRedactor $redactor,
     ) {
     }
 
@@ -42,7 +44,7 @@ final class CourseExternalPriceService
     {
         $barcode = $product->getBarcode();
         if ($barcode === null) {
-            throw new CourseExternalException('Ce produit n\'a pas de code-barres : renseignez-le sur sa fiche pour chercher ses prix publics.');
+            throw new CourseExternalException('Cet article n\'a pas de code-barres : renseignez-le sur sa fiche pour chercher ses prix publics.');
         }
 
         $linked = [];
@@ -53,9 +55,10 @@ final class CourseExternalPriceService
         }
 
         $added = 0;
-        $found = $this->openPrices->prices($barcode, null, 30);
+        // Le meme prix peut revenir de la recherche generale et de celle d'un magasin: un seul par numero.
+        $found = array_column($this->openPrices->prices($barcode, null, 30), null, 'id');
         foreach (array_keys($linked) as $osmRef) {
-            $found = [...$found, ...$this->openPrices->prices($barcode, $osmRef, 10)];
+            $found += array_column($this->openPrices->prices($barcode, $osmRef, 10), null, 'id');
         }
         foreach ($found as $price) {
             $store = $price['osmRef'] !== null ? ($linked[$price['osmRef']] ?? null) : null;
@@ -65,7 +68,8 @@ final class CourseExternalPriceService
             }
             $existing = $this->prices->findOneByOrigin($user, CoursePriceObservation::ORIGIN_OPEN_PRICES, (string) $price['id']);
             if ($existing !== null) {
-                $existing->setStore($store)->touch();
+                // Le code-barres a pu changer de fiche depuis: ses prix publics le suivent.
+                $existing->setProduct($product)->setStore($store)->touch();
                 continue;
             }
             // Un prix public est un prix observe comme un autre: il entre dans le releve des prix, avec sa source.
@@ -90,10 +94,13 @@ final class CourseExternalPriceService
     }
 
     /**
-     * Complete la fiche du produit avec Open Food Facts: nom allemand et contenance, seulement quand la
-     * fiche ne les a pas (une valeur saisie n'est jamais ecrasee).
+     * Complete la fiche du produit avec Open Food Facts: le nom allemand est pose quand la fiche n'en a pas; le contenu
+     * est seulement rendu, pour etre montre a cote des champs avec « Reprendre ».
      *
-     * @return array{found: bool, germanName: ?string, content: ?string, name: ?string}
+     * Les textes d'Open Food Facts sont libres (« 6 bouteilles de 1,5 L » se lirait 1,5 l): la lecture doit etre
+     * confirmee a l'ecran.
+     *
+     * @return array{found: bool, germanName: ?string, content: array{quantity: float, unit: string}|null, count: ?float, written: ?string, name: ?string} written: le contenu tel qu'il est ecrit la-bas
      *
      * @throws CourseExternalException
      */
@@ -101,12 +108,12 @@ final class CourseExternalPriceService
     {
         $barcode = $product->getBarcode();
         if ($barcode === null) {
-            throw new CourseExternalException('Ce produit n\'a pas de code-barres : renseignez-le sur sa fiche.');
+            throw new CourseExternalException('Cet article n\'a pas de code-barres : renseignez-le sur sa fiche.');
         }
         $data = $this->openFoodFacts->product($barcode);
         $product->setOffCheckedAt(new \DateTime());
         if ($data === null) {
-            return ['found' => false, 'germanName' => null, 'content' => null, 'name' => null];
+            return ['found' => false, 'germanName' => null, 'content' => null, 'count' => null, 'written' => null, 'name' => null];
         }
 
         $germanName = null;
@@ -114,13 +121,11 @@ final class CourseExternalPriceService
             $product->setEncryptedGermanName($this->encryption->encrypt($data['nameDe']));
             $germanName = $data['nameDe'];
         }
-        $content = null;
-        if ($data['quantity'] !== null && $product->getPackageQuantity() === null && ($parsed = CourseContentParser::parse($data['quantity'])) !== null) {
-            $product->setPackageQuantity($parsed['quantity'])->setContentUnit($parsed['unit']);
-            $content = $data['quantity'];
-        }
+        $written = $data['quantity'] !== null && trim($data['quantity']) !== '' && $product->getPackageQuantity() === null ? trim($data['quantity']) : null;
+        $parsed = $written !== null ? CourseContentParser::parseRecord($written) : null;
+        $pieces = $parsed !== null && $parsed['unit'] === CourseProduct::UNIT_PIECE;
 
-        return ['found' => true, 'germanName' => $germanName, 'content' => $content, 'name' => $data['nameFr'] ?? $data['name']];
+        return ['found' => true, 'germanName' => $germanName, 'content' => $pieces ? null : $parsed, 'count' => $pieces && $product->getUnitCount() === null ? $parsed['quantity'] : null, 'written' => $written, 'name' => $data['nameFr'] ?? $data['name']];
     }
 
     /**
@@ -130,6 +135,10 @@ final class CourseExternalPriceService
      */
     public function searchBarcode(string $name): array
     {
+        if ($this->redactor->hidesLabel($name)) {
+            throw new CourseExternalException('Rien n\'a été envoyé à Open Food Facts : ces mots portent un nom de personne ou un numéro personnel. Cherchez avec le nom de l\'article seulement.');
+        }
+
         return $this->openFoodFacts->search($name, 12);
     }
 }

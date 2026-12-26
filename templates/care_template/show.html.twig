@@ -23,7 +23,7 @@
         </div>
         <div class="card p-4">
             <dt class="text-xs font-medium text-slate-600">Heures par semaine</dt>
-            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ figures.hours|number_format(2, ',', ' ') }} h <span class="text-sm font-normal text-slate-600">en {{ figures.slots }} créneau{{ figures.slots > 1 ? 'x' : '' }}</span></dd>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{{ figures.hours|decimal }} h <span class="text-sm font-normal text-slate-600">en {{ figures.slots }} créneau{{ figures.slots > 1 ? 'x' : '' }}</span></dd>
         </div>
         <div class="card p-4">
             <dt class="text-xs font-medium text-slate-600">Repas par semaine</dt>
@@ -31,7 +31,7 @@
         </div>
         <div class="card p-4">
             <dt class="text-xs font-medium text-slate-600">Coût par semaine, au tarif en vigueur aujourd'hui</dt>
-            <dd class="mt-1 text-xl font-semibold tabular-nums">{% if figures.cost is not null %}{{ figures.cost|number_format(2, ',', ' ') }} {{ currency }}{% else %}<span class="text-sm font-medium text-amber-800">Aucun tarif en vigueur</span>{% endif %}</dd>
+            <dd class="mt-1 text-xl font-semibold tabular-nums">{% if figures.cost is not null %}{{ figures.cost|money(2, currency) }}{% else %}<span class="text-sm font-medium text-amber-800">Aucun tarif en vigueur</span>{% endif %}</dd>
         </div>
     </dl>
 
@@ -43,7 +43,7 @@
                 <div class="flex min-h-[3.5rem] flex-col rounded-lg border border-slate-200 p-2 lg:min-h-[10rem] {{ info.slots|length == 0 ? 'bg-slate-50' : '' }}">
                     <div class="flex items-baseline justify-between gap-2">
                         <h3 class="text-sm font-semibold {{ info.slots|length == 0 ? 'text-slate-600' : '' }}">{{ dayLabel }}</h3>
-                        {% if info.slots|length > 0 %}<span class="text-xs tabular-nums text-slate-600">{{ info.hours|number_format(2, ',', ' ') }} h</span>{% endif %}
+                        {% if info.slots|length > 0 %}<span class="text-xs tabular-nums text-slate-600">{{ info.hours|decimal }} h</span>{% endif %}
                     </div>
                     <div class="mt-2 flex flex-wrap content-start gap-1.5 lg:flex-col lg:flex-nowrap">
                         {% for slot in info.slots %}

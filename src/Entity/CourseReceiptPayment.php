@@ -68,10 +68,12 @@ class CourseReceiptPayment
      * Categorie et ventilation de l'operation avant le rattachement, pour les lui rendre si le ticket
      * est detache: {category: ?string, splits: list<{label, amount, category}>}.
      *
-     * @var array<string, mixed>|null
+     * Le libelle d'une ventilation est un texte saisi: l'etat est chiffre. Vide: aucun etat a rendre.
+     *
+     * @var array<string, mixed>
      */
-    #[ORM\Column(type: Types::JSON, nullable: true)]
-    private ?array $previousState = null;
+    #[ORM\Column(name: 'encrypted_previous_state', type: 'encrypted_json', nullable: true)]
+    private array $previousState = [];
 
     #[ORM\Column(options: ['default' => 0])]
     private int $position = 0;
@@ -172,6 +174,12 @@ class CourseReceiptPayment
         return $this;
     }
 
+    /** Une operation en service de la Banque porte ce paiement (une operation archivee n'y compte plus). */
+    public function isInBank(): bool
+    {
+        return $this->bankTransaction !== null && !$this->bankTransaction->isArchived();
+    }
+
     public function isAttachedExisting(): bool
     {
         return $this->attachedExisting;
@@ -187,13 +195,13 @@ class CourseReceiptPayment
     /** @return array<string, mixed>|null */
     public function getPreviousState(): ?array
     {
-        return $this->previousState;
+        return $this->previousState !== [] ? $this->previousState : null;
     }
 
     /** @param array<string, mixed>|null $previousState */
     public function setPreviousState(?array $previousState): static
     {
-        $this->previousState = $previousState;
+        $this->previousState = $previousState ?? [];
 
         return $this;
     }

@@ -1,0 +1,8 @@
+{# Avertissement affiche sans categorie active pour cet usage. question:
+   App\Service\BankReferenceCategories::question(), null si elle est definie. #}
+{% if question|default(null) %}
+    <div class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-reference-notice="{{ question.role }}">
+        <p>{{ question.reason|slice(0, 1)|upper ~ question.reason|slice(1) }}. {{ question.role == 'transfer' ? 'Un virement interne ne peut pas être enregistré tant qu\'elle n\'est pas choisie.' : 'Choisissez une catégorie pour ce versement, ou celle à prendre pour tous les versements de garde.' }}</p>
+        <a href="{{ path('app_bank_categories') }}#categorie-{{ question.role }}" class="inline-flex min-h-[2.75rem] items-center font-semibold underline">{{ question.role == 'transfer' ? 'Choisir la catégorie des virements internes' : 'Choisir la catégorie des versements de garde' }}</a>
+    </div>
+{% endif %}

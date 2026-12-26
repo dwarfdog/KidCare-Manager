@@ -16,16 +16,15 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
- * Charge d'un coup tous les tickets d'un dossier (et de ses sous-dossiers), comme s'ils etaient envoyes
- * un par un depuis l'application: lecture, relecture par Claude si elle est permise, puis, avec
- * --confirm-sure, confirmation sans relecture des tickets sûrs (voir CourseReceiptAutoConfirmer).
- * Les fichiers ne sont ni deplaces ni modifies. Un fichier deja envoye est laisse de cote et signale,
- * sauf avec --force.
+ * Charge d'un coup tous les tickets d'un dossier (et de ses sous-dossiers), comme s'ils etaient envoyes un par un
+ * depuis l'application: lecture, relecture par Claude si elle est permise, puis, avec --confirm-sure, confirmation sans
+ * relecture des tickets surs (voir CourseReceiptAutoConfirmer). Les fichiers ne sont ni deplaces ni modifies. Un
+ * fichier deja envoye est laisse de cote et signale, sauf avec --force; un fichier d'un autre format est signale aussi.
  */
 #[AsCommand(name: 'app:courses:import-folder', description: 'Charge tous les tickets de courses d\'un dossier.')]
 final class CourseImportFolderCommand extends Command
 {
-    private const EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'txt', 'docx'];
+    private const EXTENSIONS = ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'txt', 'docx', 'csv', 'xls', 'xlsx'];
 
     public function __construct(
         private readonly UserRepository $users,
@@ -63,14 +62,23 @@ final class CourseImportFolderCommand extends Command
             return Command::FAILURE;
         }
 
-        $files = [];
+        $files = $ignored = [];
+        $only = (string) $input->getOption('only');
         foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($folder, \FilesystemIterator::SKIP_DOTS)) as $file) {
-            $only = (string) $input->getOption('only');
-            if ($file->isFile() && in_array(strtolower($file->getExtension()), self::EXTENSIONS, true) && ($only === '' || str_contains($file->getFilename(), $only))) {
+            if (!$file->isFile() || ($only !== '' && !str_contains($file->getFilename(), $only))) {
+                continue;
+            }
+            if (in_array(strtolower($file->getExtension()), self::EXTENSIONS, true)) {
                 $files[] = $file->getPathname();
+            } else {
+                $ignored[] = $file->getPathname();
             }
         }
         sort($files);
+        sort($ignored);
+        foreach ($ignored as $path) {
+            $io->writeln(sprintf('%-40s IGNORE  format non pris en charge', mb_substr(basename($path), 0, 40)));
+        }
 
         $userKey = (int) $user->getId();
         $counts = ['confirmed' => 0, 'pending' => 0, 'failed' => 0];
@@ -121,11 +129,11 @@ final class CourseImportFolderCommand extends Command
                     $one->getStatus() === CourseReceipt::STATUS_FAILED ? implode(' ', $one->getProcessingErrors()) : ($outcome['reason'] ?? ''),
                 ));
             }
-            // Chaque fichier est independant: on libere la memoire entre deux tickets.
+            // Chaque fichier est independant: la memoire est liberee entre deux tickets.
             $this->entityManager->clear();
             $user = $this->users->find($user->getId());
         }
-        $io->success(sprintf('%d fichier(s) : %d ticket(s) confirmé(s), %d à relire, %d en échec%s.', count($files), $counts['confirmed'], $counts['pending'], $counts['failed'], $skipped > 0 ? sprintf(', %d déjà envoyé(s) et laissé(s) de côté', $skipped) : ''));
+        $io->success(sprintf('%d fichier(s) : %d ticket(s) confirmé(s), %d à relire, %d en échec%s%s.', count($files) + count($ignored), $counts['confirmed'], $counts['pending'], $counts['failed'], $skipped > 0 ? sprintf(', %d déjà envoyé(s) et laissé(s) de côté', $skipped) : '', $ignored !== [] ? sprintf(', %d ignoré(s) car leur format n\'est pas pris en charge', count($ignored)) : ''));
 
         return Command::SUCCESS;
     }

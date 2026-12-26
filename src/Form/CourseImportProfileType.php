@@ -9,9 +9,9 @@ use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
 /**
- * Profil de mapping reutilisable pour les exports CSV/XLSX structures a colonnes fixes (App\Entity\CourseImportProfile),
- * meme esprit que App\Form\BankImportType pour l'import bancaire. Les champs mappingX correspondent aux
- * noms de colonnes (en-tetes) du fichier source.
+ * Profil de mapping reutilisable pour les exports CSV/XLSX structures a colonnes fixes
+ * (App\Entity\CourseImportProfile), meme principe que App\Form\BankImportType pour l'import bancaire. Les champs
+ * mappingX correspondent aux noms de colonnes (en-tetes) du fichier source.
  */
 final class CourseImportProfileType extends AbstractType
 {
@@ -24,7 +24,7 @@ final class CourseImportProfileType extends AbstractType
                 'constraints' => [new NotBlank(['message' => 'Le nom du profil est obligatoire.'])],
             ])
             ->add('mappingLabel', TextType::class, [
-                'label' => 'Colonne : libellé du produit',
+                'label' => 'Colonne : libellé de l\'article',
                 'constraints' => [new NotBlank(['message' => 'La colonne libellé est obligatoire.'])],
             ])
             ->add('mappingQuantity', TextType::class, [
@@ -32,7 +32,7 @@ final class CourseImportProfileType extends AbstractType
                 'required' => false,
             ])
             ->add('mappingUnit', TextType::class, [
-                'label' => 'Colonne : unite (kg/g/l/ml)',
+                'label' => 'Colonne : unité (kg/g/l/ml)',
                 'required' => false,
             ])
             ->add('mappingUnitPrice', TextType::class, [

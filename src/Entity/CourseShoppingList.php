@@ -25,7 +25,7 @@ class CourseShoppingList
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
-    #[ORM\Column(length: 160)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
 
     /** Derniere demande d'actualisation des prix du jour pour cette liste, et sa fin. */
@@ -35,7 +35,7 @@ class CourseShoppingList
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $pricesRefreshedAt = null;
 
-    #[ORM\Column(length: 255, nullable: true)]
+    #[ORM\Column(name: 'encrypted_prices_note', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $pricesNote = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]

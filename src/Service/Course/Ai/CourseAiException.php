@@ -13,6 +13,41 @@ class CourseAiException extends \RuntimeException
     /** @var array<string, mixed> */
     private array $spent = [];
 
+    private bool $unanswered = false;
+
+    /**
+     * La demande est partie mais sa reponse n'est jamais arrivee: elle a pu etre facturee, son cout reel est inconnu.
+     */
+    public function withoutReply(): static
+    {
+        $this->unanswered = true;
+
+        return $this;
+    }
+
+    public function isUnanswered(): bool
+    {
+        return $this->unanswered;
+    }
+
+    private bool $passing = false;
+
+    /**
+     * Refus passager (service sature, connexion jamais etablie): rien n'a ete traite, la meme demande peut repartir
+     * plus tard.
+     */
+    public function passing(): static
+    {
+        $this->passing = true;
+
+        return $this;
+    }
+
+    public function isPassing(): bool
+    {
+        return $this->passing;
+    }
+
     /**
      * @param array<string, mixed> $spent modele et compteurs de l'appel (inputTokens, cachedTokens, cacheWriteTokens, outputTokens, webSearches)
      */

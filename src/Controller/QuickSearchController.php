@@ -15,9 +15,9 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Recherche rapide (Ctrl+K): la liste des elements que l'on peut ouvrir directement (comptes, nounous, produits,
- * magasins). Les noms sont chiffres en base: ils sont dechiffres ici une fois, et la fenetre de recherche filtre
- * ensuite sans retour au serveur. Rien ne sort du compte de l'utilisateur connecte.
+ * Recherche rapide (Ctrl+K): la liste des elements a ouvrir directement (comptes, nounous, produits, magasins). Les
+ * noms sont chiffres en base: ils sont dechiffres ici une fois, et la fenetre de recherche filtre ensuite sans retour
+ * au serveur. Rien ne sort du compte de l'utilisateur connecte.
  */
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 final class QuickSearchController extends AbstractController
@@ -47,7 +47,7 @@ final class QuickSearchController extends AbstractController
             $entries[] = ['label' => $storeManager->name($store), 'group' => 'Magasins', 'icon' => 'shop', 'url' => $this->generateUrl('app_courses_store_show', ['publicId' => $store->getPublicId()])];
         }
         foreach ($catalog->clientData($user)['items'] as $item) {
-            $entries[] = ['label' => (string) $item['name'], 'group' => 'Produits', 'icon' => 'basket-shopping', 'url' => $this->generateUrl('app_courses_card', ['key' => $item['key']]), 'keywords' => implode(' ', $item['aliases'] ?? [])];
+            $entries[] = ['label' => (string) $item['name'], 'group' => 'Types de produit et articles', 'icon' => 'basket-shopping', 'url' => $this->generateUrl('app_courses_card', ['key' => $item['key']]), 'keywords' => implode(' ', $item['aliases'] ?? [])];
         }
 
         $response = new JsonResponse(['entries' => $entries]);

@@ -9,7 +9,7 @@
     <nav class="hidden lg:sticky lg:top-20 lg:block" aria-label="Sections du compte">
         <ul class="space-y-0.5 text-sm">
             {% for anchor, label in {'profil': 'Profil', 'region': 'Région', 'mot-de-passe': 'Mot de passe', 'seconde-etape': 'Seconde étape de connexion', 'suppression': 'Supprimer le compte'} %}
-                <li><a href="#{{ anchor }}" class="flex min-h-[36px] items-center rounded-md px-3 text-slate-600 hover:bg-white hover:text-slate-900">{{ label }}</a></li>
+                <li><a href="#{{ anchor }}" class="flex min-h-[36px] items-center rounded-md px-3 touch:min-h-[2.75rem] text-slate-600 hover:bg-white hover:text-slate-900">{{ label }}</a></li>
             {% endfor %}
         </ul>
     </nav>
@@ -154,6 +154,7 @@
                 }) }}
                     {{ form_errors(deleteForm) }}
                     {{ form_row(deleteForm.currentPassword, {'attr': {'class': 'field', 'autocomplete': 'current-password'}}) }}
+                    <p class="hidden text-sm text-rose-700" role="alert" data-pwa-purge-message></p>
                     <button class="btn btn-danger">Supprimer le compte</button>
                 {{ form_end(deleteForm) }}
                 </details>

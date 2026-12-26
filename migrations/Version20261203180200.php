@@ -8,8 +8,8 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Origine du code-barres d'une fiche: « user » quand l'utilisateur l'a pose ou confirme lui-meme, « ai » quand
- * il vient de la recherche de Claude, vide quand l'origine est inconnue.
+ * Origine du code-barres d'une fiche: « user » quand l'utilisateur l'a saisi ou confirme, « ai » quand il vient de la
+ * recherche de Claude, vide quand l'origine est inconnue.
  */
 final class Version20261203180200 extends AbstractMigration
 {

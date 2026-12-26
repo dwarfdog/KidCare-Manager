@@ -17,13 +17,13 @@
     </div>
 
     {% if store is defined and store and others is defined and others|length %}
-        <div class="card mt-5 p-6 text-sm">
+        <div id="fusion" class="card mt-5 scroll-mt-20 p-6 text-sm">
             <h2 class="text-base font-semibold">Fusionner avec un autre magasin</h2>
             <p class="mt-1 text-slate-500">Quand le même magasin existe deux fois (son nom lu de deux façons sur les tickets), fusionnez-les. Les tickets, les offres et les libellés appris de ce magasin passent au magasin gardé ; celui-ci est archivé, et son nom reste reconnu sur les prochains tickets. Rien ne change dans la Banque.</p>
             <form method="post" action="{{ path('app_courses_store_merge', {publicId: store.publicId}) }}" class="mt-4 flex flex-wrap items-end gap-3" data-controller="confirm" data-confirm-title-value="Fusionner ces deux magasins ?" data-confirm-text-value="Ce magasin sera archivé et ses tickets repris par le magasin choisi. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner" data-action="confirm#submit">
                 <input type="hidden" name="_token" value="{{ csrf_token('courses_store_merge_' ~ store.publicId) }}">
-                <label class="field-label">Magasin à garder
-                    <select name="target" required class="field mt-1 block w-72">
+                <label class="field-label min-w-0 max-w-full">Magasin à garder
+                    <select name="target" required class="field mt-1 block w-72 max-w-full">
                         <option value="">Choisir</option>
                         {% for other in others %}
                             <option value="{{ other.publicId }}">{{ storeManager.name(other) }}</option>

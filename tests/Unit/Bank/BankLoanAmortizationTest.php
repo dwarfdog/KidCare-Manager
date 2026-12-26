@@ -16,7 +16,8 @@ final class BankLoanAmortizationTest extends TestCase
 
     public function testWithARateInterestIsPaidFirst(): void
     {
-        // 12 % par an = 1 % par mois: 10 EUR d'interets sur 1 000 EUR, donc 90 EUR de capital pour une echeance de 100 EUR.
+        // 12 % par an = 1 % par mois: 10 EUR d'interets sur 1 000 EUR, donc 90 EUR de capital pour une echeance de 100
+        // EUR.
         self::assertSame(10.0, BankLoanAmortization::interest(1000.0, 12.0));
         self::assertSame(90.0, BankLoanAmortization::capitalPart(1000.0, 12.0, 100.0));
         self::assertSame(910.0, BankLoanAmortization::remainingAfter(1000.0, 12.0, [100.0]));

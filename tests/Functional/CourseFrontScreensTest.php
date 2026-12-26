@@ -9,10 +9,11 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Ecrans du ticket en photo, du ticket sous les yeux, du code-barres et du mode sans reseau:
- * ce que le serveur rend pour que les scripts (assets/) trouvent leurs elements, le manifeste et le service worker.
- * Le comportement dans le navigateur (recadrage, camera, hors ligne) se controle par Playwright, pas ici.
- * Tout est invente.
+ * Ecrans du ticket en photo, du ticket sous les yeux, du code-barres et du mode sans reseau: ce que le serveur rend
+ * pour que les scripts (assets/) trouvent leurs elements, le manifeste et le service worker.
+ *
+ * Le comportement dans le navigateur (recadrage, camera, hors ligne) se controle par Playwright, pas ici. Tout est
+ * invente.
  */
 final class CourseFrontScreensTest extends WebTestCase
 {

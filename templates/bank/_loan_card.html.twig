@@ -1,17 +1,18 @@
 {% import 'bank/_ui.html.twig' as ui %}
-{# Carte d'un prêt. loan: ligne de BankLoanCalculator::describe(); today: date du jour. #}
+{# Carte d'un pret. loan: ligne de BankLoanCalculator::describe(); today: date du jour; typed: constat refuse. #}
 {% set account = loan.account %}
+{% set refused = typed.loan|default('') == account.publicId ? typed : null %}
 {% set tones = {active: 'border-slate-200', incomplete: 'border-amber-300', finished: 'border-emerald-200'} %}
-{# Pret pas encore commence ou en differe: liseré bleu ciel et pastille, pour le reconnaitre d'un coup d'œil. #}
+{# Pret pas encore commence ou en differe: lisere bleu ciel et pastille, pour le distinguer des autres. #}
 {% set starting = loan.status == 'active' and loan.phase|default('repaying') in ['upcoming', 'deferral'] %}
-<article class="flex flex-col rounded-lg border bg-white {{ tones[loan.status] }}{{ starting ? ' border-l-4 border-l-sky-400' }}" x-data="{ recalibrate: false }" data-index="{{ index|default(0) }}" data-name="{{ loan.name }}" data-remaining="{{ loan.remaining ?? 0 }}" data-monthly="{{ loan.monthly ?? 0 }}" data-end="{{ loan.end_date ? loan.end_date|date('Ymd') : 99999999 }}">
+<article class="flex flex-col rounded-lg border bg-white {{ tones[loan.status] }}{{ starting ? ' border-l-4 border-l-sky-400' }}" x-data="{ recalibrate: {{ refused ? 'true' : 'false' }} }" data-index="{{ index|default(0) }}" data-name="{{ loan.name }}" data-remaining="{{ loan.remaining ?? 0 }}" data-monthly="{{ loan.monthly ?? 0 }}" data-end="{{ loan.end_date ? loan.end_date|date('Ymd') : 99999999 }}">
     <div class="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
         <div class="min-w-0">
-            <h3 class="truncate font-semibold"><a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}" class="hover:text-brand-700">{{ loan.name }}</a></h3>
+            <h3 class="font-semibold"><a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}" class="tap-line block truncate hover:text-brand-700">{{ loan.name }}</a></h3>
             <p class="mt-0.5 text-xs text-slate-500">
                 {% if loan.monthly %}{{ ui.eur(loan.monthly) }} le {{ loan.payment_day ?? '?' }} du mois{% else %}Mensualité non renseignée{% endif %}
                 {% if loan.debit_account_name %} · {{ loan.debit_account_name }}{% endif %}
-                {% if loan.rate %} · {{ loan.rate|number_format(2, ',', ' ') }} %{% endif %}
+                {% if loan.rate %} · {{ loan.rate|decimal }} %{% endif %}
             </p>
         </div>
         {% if starting %}
@@ -40,8 +41,8 @@
 
         {% if loan.progress is not null %}
             <div>
-                <div class="h-2 rounded-full bg-slate-100" role="img" aria-label="Remboursé à {{ loan.progress|number_format(1, ',', ' ') }} %"><div class="h-2 rounded-full {{ loan.status == 'finished' ? 'bg-emerald-500' : 'bg-brand-700' }}" style="width: {{ loan.progress }}%"></div></div>
-                <p class="mt-1 text-xs text-slate-500">Remboursé à {{ loan.progress|number_format(1, ',', ' ') }} %</p>
+                <div class="h-2 rounded-full bg-slate-100" role="img" aria-label="Remboursé à {{ loan.progress|decimal(1) }} %"><div class="h-2 rounded-full {{ loan.status == 'finished' ? 'bg-emerald-500' : 'bg-brand-700' }}" style="width: {{ loan.progress }}%"></div></div>
+                <p class="mt-1 text-xs text-slate-500">Remboursé à {{ loan.progress|decimal(1) }} %</p>
             </div>
         {% endif %}
 
@@ -53,7 +54,7 @@
                 </div>
                 <div>
                     <dt class="text-xs text-slate-500">Échéances restantes</dt>
-                    <dd class="font-medium tabular-nums">{{ loan.months_left is not null ? loan.months_left : '—' }}{% if loan.months_left is not null and loan.months_left >= 24 %} <span class="text-xs font-normal text-slate-500">({{ (loan.months_left / 12)|number_format(1, ',', ' ') }} ans)</span>{% endif %}{% if loan.deferral and loan.deferral.left > 0 %} <span class="block text-xs font-normal text-slate-500">après {{ loan.deferral.left }} mois de différé</span>{% endif %}</dd>
+                    <dd class="font-medium tabular-nums">{{ loan.months_left is not null ? loan.months_left : '—' }}{% if loan.months_left is not null and loan.months_left >= 24 %} <span class="text-xs font-normal text-slate-500">({{ (loan.months_left / 12)|decimal(1) }} ans)</span>{% endif %}{% if loan.deferral and loan.deferral.left > 0 %} <span class="block text-xs font-normal text-slate-500">après {{ loan.deferral.left }} mois de différé</span>{% endif %}</dd>
                 </div>
                 <div>
                     <dt class="text-xs text-slate-500">Fin du prêt</dt>
@@ -93,13 +94,13 @@
         {% endif %}
     </div>
 
-    {# Recalage du capital sur un relevé #}
+    {# Recalage du capital sur un releve. #}
     <form method="post" action="{{ path('app_bank_loan_recalibrate', {publicId: account.publicId}) }}" x-show="recalibrate" x-cloak class="border-t border-slate-100 bg-slate-50 px-5 py-4">
         <input type="hidden" name="_token" value="{{ csrf_token('bank_loan_recalibrate_' ~ account.publicId) }}">
         <p class="text-sm font-medium text-slate-700">Recaler le capital restant dû sur votre relevé</p>
         <div class="mt-2 grid grid-cols-2 gap-2">
-            <label class="text-xs font-medium text-slate-600">Capital restant dû (€)<input type="number" step="0.01" min="0" name="capital" required value="{{ loan.remaining }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
-            <label class="text-xs font-medium text-slate-600">Constaté le<input type="date" name="date" required max="{{ today|date('Y-m-d') }}" value="{{ today|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="text-xs font-medium text-slate-600">Capital restant dû (€)<input type="text" inputmode="decimal" name="capital" required value="{{ refused.capital ?? loan.remaining|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="text-xs font-medium text-slate-600">Constaté le<input type="date" name="date" required max="{{ today|date('Y-m-d') }}" value="{{ refused.date ?? today|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
         </div>
         <p class="mt-2 text-xs text-slate-500">Les échéances réalisées après cette date continueront d'être déduites.</p>
         <div class="mt-3 flex gap-2">
@@ -113,21 +114,21 @@
         {% if loan.status != 'incomplete' %}
             <button type="button" @click="recalibrate = !recalibrate" :aria-expanded="recalibrate.toString()" class="btn btn-secondary"><i class="fa-solid fa-crosshairs text-xs" aria-hidden="true"></i> Recaler</button>
         {% endif %}
-        <div class="relative ml-auto" x-data="{ menu: false }" @click.away="menu = false" @keydown.escape="menu = false">
-            <button type="button" @click="menu = !menu" :aria-expanded="menu.toString()" aria-haspopup="true" aria-label="Plus d'actions pour {{ loan.name }}" class="btn btn-secondary px-3"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+        <div class="relative ml-auto" x-data="{ menu: false }" @click.away="menu = false" @keydown.escape.window="if (menu) { menu = false; $refs.more.focus(); }">
+            <button type="button" x-ref="more" @click="menu = !menu" :aria-expanded="menu.toString()" aria-haspopup="true" aria-label="Plus d'actions pour {{ loan.name }}" class="btn btn-secondary px-3"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
             <div x-show="menu" x-cloak class="absolute bottom-full right-0 z-20 mb-1 flex w-48 flex-col rounded-md border border-slate-200 bg-white p-1 text-sm shadow-lg">
-                <a href="{{ path('app_bank_account_edit', {publicId: account.publicId}) }}" class="flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-pen w-4 text-slate-500" aria-hidden="true"></i> Modifier</a>
+                <a href="{{ path('app_bank_account_edit', {publicId: account.publicId}) }}" class="tap-box flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-pen w-4 text-slate-500" aria-hidden="true"></i> Modifier</a>
             {{ ui.confirm_button(
                 path('app_bank_loan_close', {publicId: account.publicId}),
                 csrf_token('bank_loan_close_' ~ account.publicId),
                 'Clôturer',
                 'Clôturer « ' ~ loan.name ~ ' » ?',
-                'Le prêt rejoint les archives avec ses échéances réalisées. Ses échéances prévues sont retirées.' ~ (loan.remaining is not null and loan.remaining > 0 ? ' Il reste ' ~ loan.remaining|number_format(2, ',', ' ') ~ ' € de capital : ce montant est conservé pour mémoire.' : ''),
+                'Le prêt rejoint les archives avec ses échéances réalisées. Ses échéances prévues sont retirées.' ~ (loan.remaining is not null and loan.remaining > 0 ? ' Il reste ' ~ loan.remaining|money ~ ' de capital : ce montant est conservé pour mémoire.' : ''),
                 'Clôturer',
                 'flex min-h-[40px] w-full items-center gap-2 rounded px-3 py-2 text-left text-sm font-normal text-slate-700 hover:bg-slate-50',
                 'box-archive'
             ) }}
-                <a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}#supprimer" class="flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash-can w-4" aria-hidden="true"></i> Supprimer</a>
+                <a href="{{ path('app_bank_loan_show', {publicId: account.publicId}) }}#supprimer" class="tap-box flex min-h-[40px] items-center gap-2 rounded px-3 py-2 text-rose-700 hover:bg-rose-50"><i class="fa-solid fa-trash-can w-4" aria-hidden="true"></i> Supprimer</a>
             </div>
         </div>
     </div>

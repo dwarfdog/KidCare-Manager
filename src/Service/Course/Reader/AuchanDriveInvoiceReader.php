@@ -7,12 +7,14 @@ use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Facture Auchan Drive (PDF telecharge): une ligne par article avec son code-barres, le prix hors
- * taxes, la remise unitaire, la quantite et le montant toutes taxes. Le libelle peut tenir sur
- * plusieurs lignes.
+ * Facture Auchan Drive (PDF telecharge): une ligne par article avec son code-barres, le prix hors taxes, la remise
+ * unitaire, la quantite et le montant toutes taxes.
+ *
+ * Le libelle peut tenir sur plusieurs lignes.
  */
 final class AuchanDriveInvoiceReader extends AbstractReceiptReader
 {
+    /** Un nombre imprime avec deux decimales. */
     private const N = '\d{1,4},\d{2}';
 
     public function name(): string
@@ -57,7 +59,7 @@ final class AuchanDriveInvoiceReader extends AbstractReceiptReader
                 $normal = round($this->money($m['unit'][0]) * $quantity * (1 + $this->money($m['vat'][0]) / 100), 2);
             }
             if ($paid >= 0.005 && $quantity > 0 && $label !== '') {
-                $items[] = $this->product($label, $quantity, CourseProduct::UNIT_PIECE, round($normal / $quantity, 4), $normal, CourseReceiptLine::CONFIDENCE_HIGH, max(0.0, $normal - $paid), $barcode);
+                $items[] = $this->product($label, $quantity, CourseProduct::UNIT_PIECE, round($normal / $quantity, 4), $normal, $this->agrees($m, $quantity, $paid) ? CourseReceiptLine::CONFIDENCE_HIGH : CourseReceiptLine::CONFIDENCE_MEDIUM, max(0.0, $normal - $paid), $barcode);
             }
             $barcode = null;
             $label = '';
@@ -100,5 +102,23 @@ final class AuchanDriveInvoiceReader extends AbstractReceiptReader
         }
 
         return new CourseParsedReceipt($store, $date ?? $this->date($lines), $total, $items, $payments, 'Auchan Drive', 'FR', $this->name());
+    }
+
+    /**
+     * Vrai quand les chiffres imprimes de la ligne s'accordent: prix hors taxes moins remise, fois la quantite, donne le
+     * montant hors taxes; ce montant et le taux de TVA donnent le montant paye. Chaque prix imprime est arrondi au centime.
+     *
+     * @param array<int|string, array{string|null, int}> $m
+     */
+    private function agrees(array $m, float $quantity, float $paid): bool
+    {
+        $value = fn (string $name): float => ($m[$name][0] ?? '') !== '' ? $this->money((string) $m[$name][0]) : 0.0;
+        $discount = $value('discount');
+        $rounding = $discount > 0 ? $quantity * 0.01 : ($quantity > 1 ? $quantity * 0.005 : 0.0);
+        $net = $value('net');
+        $taxed = $net * (1 + $value('vat') / 100);
+
+        return abs($quantity * ($value('unit') - $discount) - $net) < $rounding + 0.0051
+            && min(abs($taxed - $paid), abs($taxed + $value('pot') - $paid)) < 0.0151;
     }
 }

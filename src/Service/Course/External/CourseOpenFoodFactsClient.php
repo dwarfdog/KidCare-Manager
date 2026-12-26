@@ -3,8 +3,10 @@
 namespace App\Service\Course\External;
 
 /**
- * Open Food Facts: fiche d'un produit par son code-barres (nom francais, nom allemand, contenance) et
- * recherche d'un code-barres par un nom. Lecture seule. Ce qui part: le code-barres, ou le nom saisi.
+ * Open Food Facts: fiche d'un produit par son code-barres (nom francais, nom allemand, contenance) et recherche d'un
+ * code-barres par un nom.
+ *
+ * Lecture seule. Ce qui part: le code-barres, ou le nom saisi.
  */
 final class CourseOpenFoodFactsClient
 {
@@ -46,9 +48,10 @@ final class CourseOpenFoodFactsClient
     }
 
     /**
-     * Produits qui portent ces mots, pour retrouver une fiche. La recherche ouverte n'accepte que les
-     * fiches qui portent TOUS les mots, et rend donc souvent une liste vide; quand elle trouve peu, la
-     * liste est completee par les fiches qui en portent le plus (les mieux classees d'abord).
+     * Produits qui portent ces mots, pour retrouver une fiche.
+     *
+     * La recherche ouverte n'accepte que les fiches qui portent tous les mots, et rend donc souvent une liste vide;
+     * quand elle trouve peu, la liste est completee par les fiches qui en portent le plus (les mieux classees d'abord).
      *
      * @return list<array{barcode:string, name:string, brand:?string, quantity:?string}>
      */

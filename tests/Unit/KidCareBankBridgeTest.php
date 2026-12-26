@@ -10,8 +10,10 @@ use App\Entity\MonthlyPaymentInstallment;
 use App\Entity\User;
 use App\Repository\BankCategoryRepository;
 use App\Repository\BankTransactionRepository;
+use App\Repository\BankTransactionSplitRepository;
 use App\Service\BankAuditLogger;
 use App\Service\BankEncryptionService;
+use App\Service\BankReferenceCategories;
 use App\Service\KidCareBankBridge;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
@@ -38,18 +40,19 @@ final class KidCareBankBridgeTest extends TestCase
 
         $categoryRepository = $this->createMock(BankCategoryRepository::class);
         $categoryRepository
-            ->method('findOneByName')
-            ->willReturn($category);
+            ->method('findActiveNamed')
+            ->willReturn([$category]);
 
         $entityManager = $this->createMock(EntityManagerInterface::class);
         $entityManager->expects(self::atLeastOnce())->method('persist');
 
         $bridge = new KidCareBankBridge(
             new BankEncryptionService(base64_encode(str_repeat('b', 32))),
-            $categoryRepository,
+            new BankReferenceCategories($categoryRepository),
             $transactionRepository,
             $entityManager,
             new BankAuditLogger($entityManager, new NullLogger()),
+            $this->createMock(BankTransactionSplitRepository::class),
         );
 
         // Un acompte de 100,00 sur un mois de 250,75: l'operation porte le montant verse, pas le du du mois.

@@ -8,7 +8,10 @@ use Symfony\Bundle\SecurityBundle\Security;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFunction;
 
-/** Nombre de propositions de Claude qui attendent l'accord de l'utilisateur connecte (bandeau du journal de Claude en haut des pages des Courses). */
+/**
+ * Nombre de propositions de Claude qui attendent l'accord de l'utilisateur connecte (bandeau du journal de Claude en
+ * haut des pages des Courses).
+ */
 final class CourseJournalExtension extends AbstractExtension
 {
     public function __construct(

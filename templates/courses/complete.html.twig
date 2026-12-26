@@ -4,85 +4,69 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-{% set unit_words = {kg: 'au kilo', l: 'au litre', piece: 'à la pièce', unit: 'à l\'unité'} %}
 {% embed 'components/_page_header.html.twig' with {title: 'Articles à compléter (' ~ total ~ ')'} %}
     {% block subtitle %}
-        <p class="mt-1 max-w-4xl text-sm text-slate-600">Pour comparer un prix d'une enseigne à l'autre, il faut pouvoir le ramener à la même unité. Il manque à ces articles leur contenance (ou leur nombre d'unités) : elle n'est écrite ni sur le ticket ni dans les bases ouvertes. Quand Claude a pu l'estimer, la case est déjà remplie : vérifiez, corrigez ou videz-la. Rien n'est utilisé dans les prix tant que vous n'avez pas enregistré. Les plus achetés sont en tête.</p>
-        {% set proposed = rows|filter(r => r.article.proposedContent or r.article.proposedCount)|length %}
-        {% if proposed > 0 %}<p class="mt-1 text-sm font-medium text-slate-700">Sur cette page, {{ proposed }} ligne{{ proposed > 1 ? 's' : '' }} sur {{ rows|length }} {{ proposed > 1 ? 'sont déjà remplies' : 'est déjà remplie' }} d'une proposition.</p>{% endif %}
+        {% set proposed = rows|filter(r => course_content_proposal(r.article.product))|length %}
+        {% set explained %}Pour comparer un prix d'une enseigne à l'autre, il faut pouvoir le ramener à la même unité. Il manque à ces articles le contenu de leur paquet (ou son nombre d'unités) : il n'est pas encore enregistré sur leur fiche. Quand Claude a une proposition, ou quand le libellé d'un ticket dit un contenu, elle est écrite à côté des cases, jamais dedans : « Reprendre » la recopie, et rien n'est enregistré sans ce clic ou une saisie. Les derniers articles achetés sont en tête.{% if proposed > 0 %} Sur cette page, il y a une proposition pour {{ proposed }} ligne{{ proposed > 1 ? 's' : '' }} sur {{ rows|length }} : à vérifier avant de la reprendre.{% endif %}{% endset %}
+        <p class="mt-1 max-w-4xl text-sm text-slate-600">Il manque à ces articles le contenu de leur paquet, ou son nombre d'unités, pour comparer leur prix d'une enseigne à l'autre. {{ include('components/_help.html.twig', {text: explained|trim, help_class: 'relative after:absolute after:-inset-2.5 after:content-[\'\']'}) }}</p>
     {% endblock %}
 {% endembed %}
-<div class="card">
+{{ include('courses/_complete_tabs.html.twig', {active: 'contenu', missing: total, checks: checks, deposits: deposits}, with_context = false) }}
+<div class="card" data-controller="row-search" data-row-search-place-value="a-completer" data-row-search-one-value="article" data-row-search-many-value="articles" data-row-search-rows-url-value="{{ path('app_courses_complete') }}" data-action="course:changed@window->row-search#changed">
     {% if rows|length %}
-        <form method="post" action="{{ path('app_courses_complete', {page: page}) }}">
+        <script type="application/json" data-row-search-target="index">{{ index|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+        <form role="search" data-action="submit->row-search#now" class="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-4">
+            <label class="field-label w-full sm:w-96">Chercher un article à compléter
+                <input type="search" data-row-search-target="input" data-action="input->row-search#typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Type, marque, libellé du ticket, code-barres" class="field mt-1 w-full">
+            </label>
+            <p class="hidden text-sm text-slate-600" role="status" data-row-search-target="count"></p>
+            {# Le filtre commun des Courses (family_tabs_controller.js): le nombre est celui des articles a
+               completer. #}
+            <div class="family-tabs basis-full" data-controller="family-tabs" data-family-tabs-panel-value="complete-articles">
+                <label class="family-select"><span>Famille :</span>
+                    <select data-row-search-target="family" data-family-tabs-target="select" data-action="row-search#filter" autocomplete="off">
+                        <option value="" data-name="Tout" data-count="{{ total }}">Tout ({{ total }})</option>
+                        {% for family in families %}<option value="{{ family.id }}"{% if family.icon %} data-icon="{{ family.icon }}"{% endif %} data-name="{{ family.name }}" data-count="{{ family.count }}">{{ family.name }} ({{ family.count }})</option>{% endfor %}
+                    </select>
+                </label>
+            </div>
+        </form>
+        <form method="post" action="{{ path('app_courses_complete', {page: page}) }}" data-action="input->row-search#edited change->row-search#edited submit->row-search#submitted"><input type="hidden" name="_form_start" value="1">
             <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
-            <div class="overflow-x-auto">
-                <table data-controller="table-sort" data-table-sort-select-value="true" class="block min-w-full text-left text-sm md:table">
-                    <thead class="hidden bg-slate-50 text-sm text-slate-600 md:table-header-group">
+            <div id="complete-articles" role="tabpanel" class="overflow-x-auto max-xl:[&>label]:px-4 max-xl:[&>label]:pt-3">
+                <table data-controller="table-sort" data-action="row-search:added->table-sort#again" data-table-sort-select-value="true" data-table-sort-select-hidden-value="xl:hidden" data-table-sort-url-value="true" class="block min-w-full text-left text-sm xl:table">
+                    <thead class="hidden bg-slate-50 text-sm text-slate-600 xl:table-header-group">
                         <tr>
-                            <th data-table-sort-target="header" data-sort="text" class="px-5 py-2 font-medium">Produit</th>
+                            <th data-table-sort-target="header" data-sort="text" class="px-5 py-2 font-medium">Type de produit</th>
                             <th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Article et libellé du ticket</th>
+                            <th data-table-sort-target="header" data-sort="date" class="px-3 py-2 font-medium">Dernier achat</th>
                             <th data-table-sort-target="header" data-sort="number" class="px-3 py-2 font-medium">Dernier prix</th>
                             <th class="px-3 py-2 font-medium">À renseigner</th>
                         </tr>
                     </thead>
-                    <tbody data-table-sort-target="body" class="block divide-y divide-slate-100 md:table-row-group">
+                    <tbody data-table-sort-target="body" data-row-search-target="body" class="block divide-y divide-slate-100 xl:table-row-group">
                         {% for row in rows %}
-                            {% set entry = row.entry %}
-                            {% set article = row.article %}
-                            <tr class="block px-4 py-3 align-top md:table-row md:px-0 md:py-0">
-                                <td class="block px-1 py-1 md:table-cell md:px-5 md:py-3">
-                                    <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="font-medium text-brand-700 hover:underline">{{ entry.name }}</a>
-                                    <p class="text-sm text-slate-600">{{ entry.familyName }}{% if entry.subName %} › {{ entry.subName }}{% endif %} · comparé {{ entry.unit == 'unit' ? 'par ' ~ entry.unitLabel : unit_words[entry.unit]|default('') }}</p>
-                                </td>
-                                <td class="block px-1 py-1 md:table-cell md:px-3 md:py-3">
-                                    <p>{{ article.brand ?: 'Sans marque connue' }}{% if article.contentText %} · {{ article.contentText }}{% endif %}</p>
-                                    <p class="text-sm text-slate-600">{{ article.name }} · {{ article.purchases }} achat{{ article.purchases > 1 ? 's' : '' }}</p>
-                                    {% if article.reason %}<p class="mt-1 text-sm font-medium text-amber-700">{{ article.reason }}</p>{% endif %}
-                                </td>
-                                <td class="block px-1 py-1 tabular-nums md:table-cell md:whitespace-nowrap md:px-3 md:py-3"><span class="text-sm text-slate-600 md:hidden">Dernier prix : </span>
-                                    {% if row.last %}
-                                        {{ row.last.unitPrice|course_unit_price(row.last.unit) }}
-                                        <p class="text-sm text-slate-600">{{ stores[row.last.storeId].name }}, le {{ row.last.date|date('d/m/Y') }}</p>
-                                    {% else %}<span class="text-slate-500">—</span>{% endif %}
-                                </td>
-                                <td class="course-fill-cell block rounded-md px-3 py-2 md:table-cell md:px-3 md:py-3">
-                                    {% set proposal = article.proposedContent %}
-                                    {% if entry.unit == 'unit' %}
-                                        <label class="flex items-center gap-2 text-sm text-slate-600">Nombre de {{ entry.unitLabel }}s par paquet
-                                            <input type="text" inputmode="decimal" name="rows[{{ article.id }}][count]" value="{{ article.proposedCount ?: '' }}" class="field w-24 py-1.5" aria-label="Nombre de {{ entry.unitLabel }}s par paquet pour {{ article.name }}">
-                                        </label>
-                                        {% if article.proposedCount %}<p class="mt-1 text-sm text-slate-600"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Proposé par Claude : à vérifier</p>{% endif %}
-                                    {% elseif entry.unit in ['kg', 'l'] %}
-                                        <div class="flex items-center gap-2">
-                                            <input type="text" inputmode="decimal" name="rows[{{ article.id }}][quantity]" value="{{ proposal ? proposal.quantity : '' }}" placeholder="Contenance" class="field w-32 py-1.5" aria-label="Contenance de {{ article.name }}">
-                                            <select name="rows[{{ article.id }}][unit]" class="field w-auto py-1.5" aria-label="Unité de la contenance de {{ article.name }}">
-                                                {% for u in (entry.unit == 'l' ? ['ml', 'l'] : ['g', 'kg']) %}<option value="{{ u }}" {{ proposal and proposal.unit == u ? 'selected' : '' }}>{{ u }}</option>{% endfor %}
-                                            </select>
-                                        </div>
-                                        {% if proposal %}<p class="mt-1 text-sm text-slate-600"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Proposé par Claude : à vérifier{% if row.last and proposal %} ({{ course_proposed_price(row.last.unitPrice, proposal, entry.unit) }}){% endif %}</p>{% endif %}
-                                    {% else %}
-                                        <p class="text-sm text-slate-600">Vendu au poids ici, à la pièce ailleurs : <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="font-medium text-brand-700 hover:underline">choisir l'unité de comparaison</a>.</p>
-                                    {% endif %}
-                                </td>
-                            </tr>
+                            {{ include('courses/_complete_row.html.twig', {row: row, stores: stores, typed: typed[row.article.id]|default(null)}, with_context = false) }}
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
+            <p class="hidden px-5 py-8 text-center text-sm text-slate-600" data-row-search-target="empty">Aucun article à compléter ne correspond à cette recherche.</p>
+            <div class="hidden px-5 py-3 text-center" data-row-search-target="more"><button type="button" data-action="row-search#more" class="btn btn-secondary min-h-[2.75rem]">Voir la suite</button></div>
             <div class="sticky bottom-16 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-slate-200 bg-white px-5 py-3 shadow-[0_-6px_14px_-8px_rgba(15,23,42,.25)] lg:bottom-0">
-                <p class="hidden min-w-0 flex-1 text-sm text-slate-600 sm:block">Les lignes laissées vides ne sont pas touchées ; une proposition que vous enregistrez telle quelle est tenue pour confirmée. Seules les lignes de cette page sont enregistrées.</p>
+                <p class="hidden min-w-0 flex-1 text-sm text-slate-600 sm:block">Les lignes laissées vides ne sont pas touchées, et une proposition que vous n'avez pas reprise n'est pas enregistrée. Seules les lignes montrées sur cette page sont enregistrées.</p>
                 <button type="submit" class="btn btn-primary btn-lg max-sm:w-full">Enregistrer ce que j'ai rempli</button>
             </div>
             {% if pages > 1 %}
-                <nav class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm" aria-label="Pages des articles à compléter">
+                <nav data-row-search-target="pager" class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm" aria-label="Pages des articles à compléter">
                     {% if page > 1 %}<a href="{{ path('app_courses_complete', {page: page - 1}) }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Précédents</a>{% else %}<span></span>{% endif %}
                     <span class="text-slate-600">Page {{ page }} sur {{ pages }} · articles {{ (page - 1) * perPage + 1 }} à {{ min(page * perPage, total) }} sur {{ total }}</span>
                     {% if page < pages %}<a href="{{ path('app_courses_complete', {page: page + 1}) }}" class="btn btn-secondary btn-sm">Suivants <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>{% else %}<span></span>{% endif %}
                 </nav>
             {% endif %}
-        </form>
+        <input type="hidden" name="_form_end" value="1"></form>
     {% else %}
+        <input type="hidden" data-row-search-target="input">
         <p class="px-5 py-10 text-center text-sm text-slate-600"><i class="fa-solid fa-circle-check text-brand-700" aria-hidden="true"></i> Rien à compléter : tous les prix se ramènent à leur unité de comparaison.</p>
     {% endif %}
 </div>

@@ -23,11 +23,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Verifie le chemin complet du module Courses sans dependre du binaire Tesseract : un
- * App\Entity\CourseReceipt "pending_review" est seede directement (comme le ferait
- * App\Service\Course\CourseReceiptImportService apres extraction), puis on passe par l'ecran de
- * relecture/confirmation HTTP pour verifier que la App\Entity\BankTransaction agregee (et sa
- * ventilation eventuelle) est correctement creee dans la Banque.
+ * Verifie le chemin complet du module Courses sans dependre du binaire Tesseract: un App\Entity\CourseReceipt
+ * "pending_review" est seede directement (comme le ferait App\Service\Course\CourseReceiptImportService apres
+ * extraction), puis l'essai passe par l'ecran de relecture/confirmation HTTP pour verifier que la
+ * App\Entity\BankTransaction agregee (et sa ventilation eventuelle) est creee dans la Banque.
  */
 final class CourseExperienceTest extends WebTestCase
 {
@@ -147,8 +146,8 @@ final class CourseExperienceTest extends WebTestCase
         $splits = $splitRepository->findForTransaction($transaction);
         self::assertCount(2, $splits);
 
-        // La somme des lignes doit etre strictement egale au montant de la transaction (regle deja
-        // imposee par BankTransactionSplitManager::replace(), on la reverifie ici bout en bout).
+        // La somme des lignes doit etre strictement egale au montant de la transaction (regle imposee par
+        // BankTransactionSplitManager::replace(), reverifiee ici de bout en bout).
         self::assertSame(-5.0, array_sum(array_map(static fn ($s) => $s->getAmount(), $splits)));
 
         $byCategory = [];
@@ -226,10 +225,11 @@ final class CourseExperienceTest extends WebTestCase
     }
 
     /**
-     * Sur un ticket DEJA confirme, on peut corriger le produit associe a une ligne (le libelle du ticket
-     * a ete associe au mauvais produit). L'alias magasin+libelle -> produit doit etre mis a jour, mais la
-     * App\Entity\BankTransaction et sa ventilation deja creees ne doivent surtout pas etre modifiees
-     * (memes montants, meme categorie) puisque seul le rattachement produit change.
+     * Sur un ticket deja confirme, le produit associe a une ligne se corrige (le libelle du ticket a ete associe au
+     * mauvais produit).
+     *
+     * L'alias magasin+libelle -> produit doit etre mis a jour, mais la App\Entity\BankTransaction et sa ventilation
+     * deja creees ne sont pas modifiees (memes montants, meme categorie) puisque seul le rattachement produit change.
      */
     public function testReassigningAProductOnAConfirmedLineUpdatesTheAliasWithoutTouchingTheBankTransaction(): void
     {
@@ -317,13 +317,13 @@ final class CourseExperienceTest extends WebTestCase
         $this->client->loginUser($user);
         $crawler = $this->client->request('GET', '/courses/receipts/' . $receipt->getPublicId() . '/review');
         self::assertResponseIsSuccessful();
-        self::assertSame('2.44', $crawler->filter('#review-total')->attr('value'));
-        self::assertStringContainsString('Total lu sur le ticket : 2,44 €', $crawler->filter('main')->text());
+        self::assertSame('2,44', $crawler->filter('#review-total')->attr('value'));
+        self::assertStringContainsString('Total lu sur le ticket : 2,44 €', $crawler->filter('main')->text());
         self::assertStringContainsString('Doublon possible', $crawler->filter('main')->text());
         self::assertCount(1, $crawler->filter('a[href$="/courses/receipts/' . $other->getPublicId() . '"]'));
         // Quantite et prix a l'unite lisibles sur le ticket confirme.
         $shown = $this->client->request('GET', '/courses/receipts/' . $other->getPublicId());
-        self::assertStringContainsString('0,98 € / pièce', $shown->filter('tbody tr')->text());
+        self::assertStringContainsString('0,98 € / pièce', $shown->filter('tbody tr')->text());
 
         // Ticket lu sans total: la comparaison ne s'affiche pas comme un ecart, et pas d'alerte de doublon.
         $crawler = $this->client->request('GET', '/courses/receipts/' . $plain->getPublicId() . '/review');
@@ -360,7 +360,7 @@ final class CourseExperienceTest extends WebTestCase
         // Sans date d'achat: refus, rien n'est ecrit, la saisie est conservee.
         $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $this->paid($payload));
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Indiquez la date d', (string) $crawler->filter('#flash-messages')->attr('data-flashes'));
+        self::assertStringContainsString('Indiquez la date d', $crawler->filter('#review-refusal [data-field="purchaseDate"]')->text());
         self::assertSame('Beurre doux', $crawler->filter('input[name="lines[1][newProductName]"]')->attr('value'));
         self::assertCount(0, static::getContainer()->get(BankTransactionRepository::class)->findRecentForUser($user, 10));
 
@@ -391,7 +391,7 @@ final class CourseExperienceTest extends WebTestCase
         self::assertResponseRedirects();
         $crawler = $this->client->followRedirect();
         self::assertSame(['Lait demi ecreme 1L', 'Bananes vrac'], $crawler->filter('[data-review-row] input[name$="[rawLabel]"]')->each(static fn ($input): string => (string) $input->attr('value')));
-        self::assertSame(['3', '0.845'], $crawler->filter('[data-review-row] input[name$="[quantity]"]')->each(static fn ($input): string => (string) $input->attr('value')));
+        self::assertSame(['3', '0,845'], $crawler->filter('[data-review-row] input[name$="[quantity]"]')->each(static fn ($input): string => (string) $input->attr('value')));
 
         // Le meme fichier envoye une seconde fois: rien n'est enregistre, l'ecran renvoie au premier ticket.
         $countReceipts = fn (): int => (int) static::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM course_receipt');
@@ -407,7 +407,7 @@ final class CourseExperienceTest extends WebTestCase
         self::assertCount(1, $crawler->filter('[data-duplicate-upload] a[href="/courses/receipts/' . $firstId . '"]'));
         self::assertSame(1, $countReceipts(), 'Aucun second ticket sans que l\'utilisateur le demande.');
 
-        // « Envoyer quand meme »: le fichier garde en attente est repris sans etre choisi a nouveau.
+        // « Envoyer quand même »: le fichier garde en attente est repris sans etre choisi a nouveau.
         $this->client->submit($crawler->filter('[data-duplicate-upload] form')->form());
         self::assertResponseRedirects();
         self::assertSame(2, $countReceipts());
@@ -423,8 +423,8 @@ final class CourseExperienceTest extends WebTestCase
         $crawler = $this->client->followRedirect();
         $flashes = json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true);
         self::assertArrayNotHasKey('success', $flashes);
-        self::assertStringContainsString('aucune ligne de produit', $flashes['warning'][0]);
-        self::assertStringContainsString('Aucune ligne de produit', $crawler->filter('main')->text());
+        self::assertStringContainsString('aucune ligne d\'article', $flashes['warning'][0]);
+        self::assertStringContainsString('Aucune ligne d\'article', $crawler->filter('main')->text());
 
         array_map('unlink', glob($directory . '/*') ?: []);
         rmdir($directory);
@@ -465,7 +465,7 @@ final class CourseExperienceTest extends WebTestCase
         // 5,65 - 1,16 + 2,78 + 0,50 - 0,77 = 7,00. Avec un total a payer de 7,50, le ticket est refuse.
         $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', ['totalToPay' => '7.50'] + $payload);
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('n\'est pas égale au total à payer', $this->flashes($crawler));
+        self::assertStringContainsString('n\'est pas égale au total à payer', $crawler->filter('#review-refusal')->text());
         self::assertCount(0, static::getContainer()->get(BankTransactionRepository::class)->findRecentForUser($user, 10));
 
         $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', ['totalToPay' => '7.00'] + $payload);
@@ -491,8 +491,10 @@ final class CourseExperienceTest extends WebTestCase
     }
 
     /**
-     * Paiement en deux parties: le bon d'achat reste hors Banque, la carte est rattachee a l'operation
-     * deja presente (verifiee), qui garde montant, date et libelle. Archiver le ticket lui rend sa categorie.
+     * Paiement en deux parties: le bon d'achat reste hors Banque, la carte est rattachee a l'operation deja presente
+     * (verifiee), qui garde montant, date et libelle.
+     *
+     * Archiver le ticket lui rend sa categorie.
      */
     public function testAVoucherStaysOutsideTheBankAndTheCardPartIsAttachedToTheExistingOperation(): void
     {
@@ -541,12 +543,12 @@ final class CourseExperienceTest extends WebTestCase
         // Sans choix entre rattacher et creer: refus.
         $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
         self::assertResponseIsSuccessful();
-        self::assertStringContainsString('choisissez l\'opération de la Banque à rattacher', $this->flashes($crawler));
+        self::assertStringContainsString('choisissez l\'opération de la Banque à rattacher', $crawler->filter('#review-refusal')->text());
 
         // Une operation d'un autre montant ne peut pas porter ce paiement.
         $payload['payments'][1]['operation'] = $otherAmount->getPublicId();
         $crawler = $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
-        self::assertStringContainsString('Les deux montants doivent être égaux', $this->flashes($crawler));
+        self::assertStringContainsString('Les deux montants doivent être égaux', $crawler->filter('#review-refusal')->text());
 
         $payload['payments'][1]['operation'] = $existing->getPublicId();
         $this->client->request('POST', '/courses/receipts/' . $receipt->getPublicId() . '/review', $payload);
@@ -590,8 +592,10 @@ final class CourseExperienceTest extends WebTestCase
     }
 
     /**
-     * Un ticket confirme se corrige: l'operation creee par le ticket suit le nouveau montant; archive,
-     * le ticket archive son operation dans la Banque. Un ticket se saisit aussi sans fichier.
+     * Un ticket confirme se corrige: l'operation creee par le ticket suit le nouveau montant; archive, le ticket
+     * archive son operation dans la Banque.
+     *
+     * Un ticket se saisit aussi sans fichier.
      */
     public function testAConfirmedReceiptCanBeCorrectedAndAManualReceiptNeedsNoFile(): void
     {
@@ -641,7 +645,7 @@ final class CourseExperienceTest extends WebTestCase
         self::assertCount(1, $offered);
         self::assertSame($created->getPublicId(), $offered[0]['id']);
         self::assertTrue($offered[0]['current']);
-        self::assertSame('−0,15', $offered[0]['difference']);
+        self::assertSame('-0,15', $offered[0]['difference']);
         self::assertTrue($offered[0]['editable'], 'Creee par le ticket et non figee: elle prendra le nouveau montant.');
         // Au meme montant, aucun ecart n'est annonce.
         $this->client->xmlHttpRequest('GET', '/courses/receipts/' . $publicId . '/bank-candidates', ['amount' => '1.20', 'date' => '2026-08-10', 'current' => $created->getPublicId()]);
@@ -676,10 +680,11 @@ final class CourseExperienceTest extends WebTestCase
     }
 
     /**
-     * app:courses:remap-categories rattache une categorie de Courses a sa categorie de la Banque: les
-     * operations des tickets deja confirmes doivent suivre, sinon tout le passe reste dans l'ancienne.
-     * Elle ne touche qu'une famille sans categorie de la Banque ou dont la categorie
-     * est archivee: un rattachement en service, meme different du defaut, est celui de l'utilisateur.
+     * app:courses:remap-categories rattache une categorie de Courses a sa categorie de la Banque: les operations des
+     * tickets deja confirmes doivent suivre, sinon tout le passe reste dans l'ancienne.
+     *
+     * Elle ne touche qu'une famille sans categorie de la Banque ou dont la categorie est archivee: un rattachement a
+     * une categorie active, meme different du defaut, est exclu.
      */
     public function testRemappingCourseCategoriesRedoesTheDistributionOfConfirmedReceipts(): void
     {
@@ -718,9 +723,11 @@ final class CourseExperienceTest extends WebTestCase
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertSame('Bêtes', $operation()->getCategory()?->getName());
 
-        // « Bêtes » est archivee dans la Banque: la famille n'a plus de categorie en service, elle reprend celle par defaut.
+        // « Bêtes » est archivee dans la Banque: la famille n'a plus de categorie en service, elle reprend celle par
+        // defaut.
         $manager = static::getContainer()->get(EntityManagerInterface::class);
         $manager->getRepository(BankCategory::class)->find($beasts->getId())->archive();
+        $manager->persist((new BankCategory())->setUser($manager->find(User::class, $user->getId()))->setName('Animaux')->setType(BankCategory::TYPE_EXPENSE));
         $manager->flush();
         self::assertSame(0, $tester->execute([]));
         self::assertStringContainsString('Animalerie : « Bêtes » -> « Animaux »', $tester->getDisplay());
@@ -774,7 +781,9 @@ final class CourseExperienceTest extends WebTestCase
         return $product;
     }
 
-    /** @param array<int,array{label:string,quantity:float|int,unit:string,unitPrice:?float,total:float,product:CourseProduct,category:CourseCategory}> $lines */
+    /**
+     * @param array<int,array{label:string,quantity:float|int,unit:string,unitPrice:?float,total:float,product:CourseProduct,category:CourseCategory}> $lines
+     */
     private function pendingReceipt(User $user, array $lines): CourseReceipt
     {
         $receipt = (new CourseReceipt())
@@ -822,14 +831,6 @@ final class CourseExperienceTest extends WebTestCase
         $amount = number_format($total, 2, '.', '');
 
         return $payload + ['totalToPay' => $amount, 'payments' => [['kind' => 'card', 'amount' => $amount, 'account' => $account, 'operation' => 'new']]];
-    }
-
-    /** Messages affiches apres une action, tous niveaux confondus. */
-    private function flashes(\Symfony\Component\DomCrawler\Crawler $crawler): string
-    {
-        $flashes = json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true);
-
-        return is_array($flashes) ? implode(' ', array_merge(...array_values($flashes))) : '';
     }
 
     private function transactionOf(?CourseReceipt $receipt): ?BankTransaction

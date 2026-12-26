@@ -125,8 +125,8 @@ class BankAttachment
     }
 
     /**
-     * Contenu tel qu'il est enregistre: chiffre (« v1:... », DOCUMENT_ENCRYPTION_KEY),
-     * ou en clair pour une piece enregistree sans chiffrement (voir app:bank:encrypt-attachments). Le fichier lisible s'obtient par
+     * Contenu tel qu'il est enregistre: chiffre (« v1:... », DOCUMENT_ENCRYPTION_KEY), ou en clair pour une piece
+     * enregistree sans chiffrement (voir app:bank:encrypt-attachments). Le fichier lisible s'obtient par
      * BankAttachmentManager::content().
      */
     public function getStoredContent(): string

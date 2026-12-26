@@ -70,7 +70,8 @@ final class KidCareAlertsTest extends KernelTestCase
         self::assertSame(0, $this->generator->generateCareNotificationsFor($this->user));
         self::assertSame([$this->line('09:00', true)], $this->alerts());
 
-        // Alerte lue, puis l'heure de debut change: l'alerte lue reste telle quelle, une nouvelle annonce le nouvel horaire.
+        // Alerte lue, puis l'heure de debut change: l'alerte lue reste telle quelle, une nouvelle annonce le nouvel
+        // horaire.
         $this->cares->replace($care, $this->moment('11:00'), $this->moment('12:00'), 0);
         self::assertSame([$this->line('09:00', true)], $this->alerts());
         self::assertSame(1, $this->generator->generateCareNotificationsFor($this->user));

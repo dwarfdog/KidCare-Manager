@@ -43,6 +43,28 @@ class CourseProductRepository extends ServiceEntityRepository
     }
 
     /**
+     * Les produits actifs qui portent ce code-barres, ou dont l'identifiant est donne; les plus recents d'abord.
+     *
+     * @param string $key empreinte du code (App\Service\Course\CourseTextKey::ofBarcode())
+     * @param int[]  $ids
+     *
+     * @return CourseProduct[]
+     */
+    public function findActiveByBarcode(User $user, string $key, array $ids): array
+    {
+        return $this->createQueryBuilder('p')
+            ->andWhere('p.user = :user')
+            ->andWhere('p.archivedAt IS NULL')
+            ->andWhere('p.textKey = :key OR p.id IN (:ids)')
+            ->setParameter('user', $user)
+            ->setParameter('key', $key)
+            ->setParameter('ids', $ids)
+            ->orderBy('p.createdAt', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Tous les produits de l'utilisateur, archives compris, avec leur nom usuel et leur famille, en une requete.
      *
      * @return CourseProduct[]

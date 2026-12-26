@@ -1,5 +1,6 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS, numberText, roundTo } from '../lib/money-text';
 
 /*
  * Formulaire de ventilation: lignes ajoutables et retirables, et reste a ventiler affiche en direct
@@ -26,15 +27,15 @@ export default class extends Controller {
         if (!this.hasRemainingTarget) {
             return;
         }
-        const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+        const money = EUROS;
         let assigned = 0;
         this.rowsTarget.querySelectorAll('input[name$="[amount]"]').forEach((input) => {
-            const value = parseFloat(String(input.value).replace(',', '.'));
+            const value = parseFloat(numberText(input.value));
             if (Number.isFinite(value)) {
                 assigned += value;
             }
         });
-        const remaining = Math.round((this.totalValue - assigned) * 100) / 100;
+        const remaining = roundTo(this.totalValue - assigned);
         this.assignedTarget.textContent = money.format(assigned);
         this.remainingTarget.textContent = money.format(Math.abs(remaining));
         if (this.hasRemainingLabelTarget) {

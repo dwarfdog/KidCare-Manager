@@ -5,8 +5,10 @@ namespace App\Controller;
 use App\Entity\CourseStore;
 use App\Form\CourseStoreType;
 use App\Repository\CourseStoreRepository;
+use App\Service\Course\CourseOrder;
 use App\Service\Course\CourseProductPriceAnalyticsService;
 use App\Service\Course\CourseStoreManager;
+use App\Service\FrenchCount;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -30,7 +32,7 @@ class CourseStoreController extends AbstractCourseController
         $storeChains = [];
         $chainStores = [];
         foreach ($stores as $store) {
-            $key = \App\Service\Course\CourseChains::fold(\App\Service\Course\CourseChains::of($store, $storeManager->name($store)));
+            $key = \App\Entity\CourseChain::keyOf(\App\Service\Course\CourseChains::of($store, $storeManager->name($store)));
             $storeChains[$store->getId()] = $chains[$key] ?? null;
             $chainStores[$key] = ($chainStores[$key] ?? 0) + 1;
         }
@@ -45,19 +47,31 @@ class CourseStoreController extends AbstractCourseController
         ]);
     }
 
-    /** Tout ce qui a ete achete dans un magasin: dernier prix de chaque produit, et comparaison avec les autres magasins. */
+    /**
+     * Tout ce dont le prix est connu dans un magasin (achat, prix vu en rayon, web, offre): dernier prix de chaque produit, et comparaison avec les autres
+     * magasins.
+     */
     #[Route('/stores/{publicId}', name: 'store_show', requirements: ['publicId' => '[0-9A-HJKMNP-TV-Z]{26}'], methods: ['GET'])]
-    public function storeShow(string $publicId, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, CourseProductPriceAnalyticsService $analytics, \App\Service\Course\CourseChainRegistry $chainRegistry): Response
+    public function storeShow(string $publicId, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, CourseProductPriceAnalyticsService $analytics, \App\Service\Course\CourseChainRegistry $chainRegistry, \App\Service\Course\CourseCatalog $catalog): Response
     {
         $store = $this->storeOr404($publicId, $storeRepository);
         $storeName = $storeManager->name($store);
+
+        $rows = $analytics->storeCatalog($this->getUser(), $store);
+        // Familles des articles de ce magasin, dans l'ordre du catalogue; « Sans famille » en dernier.
+        $families = CourseOrder::sort(array_filter(array_unique(array_column($rows, 'category'))), static fn (string $name): string => $name);
+        if (in_array(null, array_column($rows, 'category'), true)) {
+            $families[] = 'Sans famille';
+        }
 
         return $this->render('courses/store_show.html.twig', [
             'store' => $store,
             'storeName' => $storeName,
             // La meme enseigne que dans la liste des magasins ("Auchan" pour l'hypermarche comme pour son Drive).
-            'chain' => $chainRegistry->sync($this->getUser())[\App\Service\Course\CourseChains::fold(\App\Service\Course\CourseChains::of($store, $storeName))] ?? null,
-            'rows' => $analytics->storeCatalog($this->getUser(), $store),
+            'chain' => $chainRegistry->sync($this->getUser())[\App\Entity\CourseChain::keyOf(\App\Service\Course\CourseChains::of($store, $storeName))] ?? null,
+            'rows' => $rows,
+            'families' => $families,
+            'searchTexts' => $catalog->searchIndex($this->getUser()),
         ]);
     }
 
@@ -124,7 +138,7 @@ class CourseStoreController extends AbstractCourseController
         }
         $moved = $storeManager->merge($this->getUser(), $store, $target);
         $entityManager->flush();
-        $this->addFlash('success', sprintf('« %s » est fusionné dans « %s » : %d ticket(s) repris. Les prochains tickets portant cet en-tête iront au magasin gardé.', $storeManager->name($store), $storeManager->name($target), $moved));
+        $this->addFlash('success', FrenchCount::format('« %s » est fusionné dans « %s » : %d ticket(s) repris. Les prochains tickets portant cet en-tête iront au magasin gardé.', $storeManager->name($store), $storeManager->name($target), $moved));
 
         return $this->redirectToRoute('app_courses_store_show', ['publicId' => $target->getPublicId()]);
     }

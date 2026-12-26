@@ -32,7 +32,7 @@ class CourseSubcategory
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?CourseCategory $category = null;
 
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
 
     #[ORM\Column(options: ['default' => 0])]

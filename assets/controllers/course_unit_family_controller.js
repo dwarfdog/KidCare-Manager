@@ -2,12 +2,12 @@
 import { Controller } from '@hotwired/stimulus';
 
 /*
- * Fiche d'un article : prévient, sans bloquer, quand l'unité de comparaison et la contenance ne vont pas ensemble
+ * Fiche d'un article: previent, sans bloquer, quand l'unite de comparaison et la contenance ne vont pas ensemble
  * (comparaison au litre avec une contenance en grammes, au kilo avec des millilitres). Le prix ne peut alors pas
- * être ramené au kilo ou au litre.
+ * etre ramene au kilo ou au litre.
  *
- * Cibles : « compare » (unité de comparaison ; la valeur « keep » reprend l'unité du nom usuel, data-keep-unit)
- * et « content » (unité de la contenance). Le message est placé sous la contenance et lu par les lecteurs d'écran.
+ * Cibles: « compare » (unite de comparaison; la valeur « keep » reprend l'unite du nom usuel, data-keep-unit)
+ * et « content » (unite de la contenance). Le message est place sous la contenance et lu par les lecteurs d'ecran.
  */
 const FAMILY = { kg: 'mass', g: 'mass', l: 'volume', ml: 'volume' };
 const COMPARE_TEXT = { mass: 'Comparaison au kilo', volume: 'Comparaison au litre' };
@@ -40,7 +40,7 @@ export default class extends Controller {
         const mismatch = compareFamily && contentFamily && compareFamily !== contentFamily;
         this.message.hidden = !mismatch;
         this.message.textContent = mismatch
-            ? COMPARE_TEXT[compareFamily] + ' : une contenance ' + CONTENT_TEXT[content] + ' ne permet pas de ramener le prix.'
+            ? COMPARE_TEXT[compareFamily] + ' : un contenu ' + CONTENT_TEXT[content] + ' ne permet pas de ramener le prix.'
             : '';
     }
 }

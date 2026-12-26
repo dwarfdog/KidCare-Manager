@@ -33,6 +33,7 @@ final class BankCategoryRuleMatcher
     /**
      * Donne une categorie a l'operation si une regle correspond. La regle la plus precise l'emporte:
      * propre au compte, puis type de correspondance le plus strict, puis priorite la plus elevee.
+     * Une regle dont la categorie est archivee est sans effet.
      */
     public function apply(User $user, BankTransaction $transaction): ?BankCategoryRule
     {
@@ -44,6 +45,9 @@ final class BankCategoryRuleMatcher
         $amount = $transaction->getAbsoluteAmount();
         $matches = [];
         foreach ($this->rules->findActiveForUser($user) as $rule) {
+            if ($rule->getCategory()?->isArchived()) {
+                continue;
+            }
             if ($rule->getAccount() !== null && $rule->getAccount() !== $transaction->getAccount()) {
                 continue;
             }

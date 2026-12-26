@@ -1,0 +1,40 @@
+{# « Bonnes affaires » (assets/alpine/shop/deals.js, App\Service\Course\CourseDeals), dans le composant Alpine
+   courseShop. #}
+{% embed 'courses/_prepare_panel.html.twig' with {
+    id: 'deals',
+    title: 'Bonnes affaires',
+    icon: 'fa-tags',
+    rows: 'dealRows',
+    help: 'Vos types de produit habituels (achetés ' ~ usual_words ~ ') qui ont, dans un de vos magasins d\'habitude, une offre en cours ou à venir, ou un prix relevé depuis 30 jours au plus (ticket, rayon, web accepté le jour même) qui est à la fois le plus bas relevé en 12 mois et 10 % au moins sous votre dernier prix payé. Le dernier prix payé est le prix normal de votre dernier achat de ce type, quel que soit le magasin. « Ajouter » met dans la liste l\'article de l\'affaire (il se change ensuite sur sa ligne), ou le type quand aucun article précis n\'est connu.',
+} only %}
+    {% block row %}
+        <div>
+            <div class="flex items-start gap-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-50">
+                    <template x-if="row.image"><img :src="row.image" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-contain"></template>
+                    <template x-if="!row.image"><i class="fa-solid fa-basket-shopping text-slate-300" aria-hidden="true"></i></template>
+                </span>
+                <div class="min-w-0 flex-1 text-sm">
+                    <a :href="cardUrl(row.key)" :data-card-url="cardUrl(row.key)" class="tap font-semibold text-slate-900 hover:underline" x-text="row.name"></a>
+                    <ul class="space-y-1.5">
+                        <template x-for="deal in row.deals" :key="deal.key">
+                            <li data-deal class="sm:flex sm:items-center sm:gap-4">
+                                <div class="min-w-0 flex-1">
+                                <p><span class="font-semibold tabular-nums" :class="deal.percent > 0 ? 'text-brand-700' : 'text-slate-900'" x-text="deal.saving"></span><span x-show="deal.note" class="font-medium text-amber-800" x-text="deal.note ? ' · ' + deal.note : ''"></span></p>
+                                <p class="text-slate-600"><span class="font-medium text-slate-900" x-text="deal.store"></span> · <span x-text="deal.when"></span></p>
+                                <p x-show="deal.article" class="text-slate-600" x-text="deal.article"></p>
+                                <p x-show="deal.cheaper" class="text-slate-600" x-text="deal.cheaper"></p>
+                                </div>
+                                <div class="mt-2 sm:mt-0 sm:shrink-0">
+                                    <template x-if="!dealListed(row, deal)"><button type="button" @click="dealAdd(row, deal)" :disabled="busy" :aria-label="'Ajouter ' + deal.what + ' à la liste'" class="btn min-h-[2.75rem] border border-brand-700 text-brand-700 hover:bg-brand-50 sm:min-h-0"><i class="fa-solid fa-plus text-xs" aria-hidden="true"></i> Ajouter</button></template>
+                                    <template x-if="dealListed(row, deal)"><p class="text-sm font-medium text-slate-600"><i class="fa-solid fa-check text-brand-700" aria-hidden="true"></i> <span x-text="dealListed(row, deal)"></span></p></template>
+                                </div>
+                            </li>
+                        </template>
+                    </ul>
+                    <p class="mt-1 text-slate-500" x-text="row.last"></p>
+                </div>
+            </div>
+        </div>
+    {% endblock %}
+{% endembed %}

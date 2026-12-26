@@ -7,9 +7,9 @@ import { ask } from '../lib/confirm';
  * secondes avec un bouton "Annuler". Sans JavaScript, le formulaire s'envoie normalement.
  */
 const UNDO_DELAY = 7000;
-// Telephone (ecran tactile etroit): un doigt touche vite la pastille en faisant defiler la liste, on demande
-// donc confirmation. Sur ordinateur, le clic reste direct.
-const PHONE = '(max-width: 1023px) and (pointer: coarse)';
+// Telephone (ecran tactile etroit): la pastille peut etre touchee en faisant defiler la liste, une confirmation est
+// donc demandee. Sur ordinateur, le clic reste direct.
+const PHONE = '(max-width: 63.99em) and (pointer: coarse)';
 let toast = null;
 let toastTimer = null;
 

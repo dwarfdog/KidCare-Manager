@@ -10,12 +10,12 @@ use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\ItemInterface;
 
 /**
- * Le ticket sous les yeux pendant la relecture: l'image du fichier importe (photo, ou page d'un PDF), et
- * la position de chaque ligne du ticket sur cette image.
+ * Affichage du ticket pendant la relecture: l'image du fichier importe (photo, ou page d'un PDF), et la position de
+ * chaque ligne du ticket sur cette image.
  *
- * L'image servie et les positions viennent du meme fichier, dans le meme repere: l'image est rendue
- * telle que la lecture optique la voit (points bruts, sans tenir compte d'une orientation ecrite par
- * l'appareil photo), et les positions sont des fractions de sa largeur et de sa hauteur.
+ * L'image servie et les positions viennent du meme fichier, dans le meme repere: l'une et l'autre sont prises sur
+ * l'image remise a l'endroit (CourseReceiptFilePreparer::upright()), et les positions sont des fractions de sa
+ * largeur et de sa hauteur.
  *
  * Les positions sont retrouvees en relisant l'image (Tesseract), puis en rapprochant chaque libelle du
  * ticket de la ligne lue qui lui ressemble le plus, dans l'ordre du ticket. Le resultat est garde en cache
@@ -26,7 +26,10 @@ final class CourseReceiptViewer
     /** Largeur maximale de l'image servie, en points, et nombre maximal de points (2200 x 2200). */
     private const MAX_SIDE = 2200;
     private const MAX_PIXELS = 4840000;
-    /** Resolution d'une page de PDF montree a l'ecran: assez pour lire un ticket, bien plus rapide que celle de la lecture. */
+    /**
+     * Resolution d'une page de PDF montree a l'ecran: assez pour lire un ticket, bien plus rapide que celle de la
+     * lecture.
+     */
     private const DISPLAY_RESOLUTION = 150;
     /** Ressemblance minimale (en pour cent) entre un libelle et une ligne lue pour les rapprocher. */
     private const MIN_SCORE = 62.0;
@@ -51,7 +54,8 @@ final class CourseReceiptViewer
             return null;
         }
         foreach ($this->attachments->findActiveForReceipt($receipt) as $attachment) {
-            if (in_array($attachment->getMimeType(), self::IMAGE_TYPES, true) || $attachment->getMimeType() === 'application/pdf') {
+            // Un fichier absent du disque n'a rien a montrer: ni cadre vide, ni adresse d'image en erreur.
+            if ((in_array($attachment->getMimeType(), self::IMAGE_TYPES, true) || $attachment->getMimeType() === 'application/pdf') && $this->attachmentManager->isAvailable($attachment)) {
                 return $attachment;
             }
         }
@@ -60,8 +64,10 @@ final class CourseReceiptViewer
     }
 
     /**
-     * Pages et positions des lignes d'un ticket tel qu'il est en base. Appele par l'ecran de relecture, et a
-     * l'avance par la file (App\Message\Course\PrepareReceiptView): les deux tombent sur la meme entree du cache.
+     * Pages et positions des lignes d'un ticket tel qu'il est en base.
+     *
+     * Appele par l'ecran de relecture, et a l'avance par la file (App\Message\Course\PrepareReceiptView): les deux
+     * tombent sur la meme entree du cache.
      *
      * @return array{pages: int, boxes: list<array{page: int, x: float, y: float, w: float, h: float}|null>}
      */
@@ -77,6 +83,7 @@ final class CourseReceiptViewer
 
     /**
      * Nombre de pages qui se montrent, et position de chaque ligne (dans l'ordre des libelles donnes).
+     *
      * Ne leve jamais d'erreur: sans lecture optique, l'image reste montree sans surbrillance.
      *
      * @param list<string> $labels libelles des lignes du ticket, dans l'ordre
@@ -89,19 +96,21 @@ final class CourseReceiptViewer
         if ($attachment === null) {
             return $none;
         }
-        $key = 'course_viewer2_' . $attachment->getPublicId() . '_' . sha1($attachment->getContentHash() . '|' . implode("\n", $labels));
+        $key = 'course_viewer3_' . $attachment->getPublicId() . '_' . sha1($attachment->getContentHash() . '|' . implode("\n", $labels));
         try {
             return $this->cache->get($key, function (ItemInterface $item) use ($attachment, $labels, $none): array {
                 try {
                     $read = $this->read($attachment);
                 } catch (\Throwable) {
-                    // Fichier illisible, ou PDF sans Ghostscript: rien a montrer. On ne reessaie pas a chaque affichage.
+                    // Fichier illisible, ou PDF sans Ghostscript: rien a montrer. Pas de nouvel essai a chaque
+                    // affichage.
                     $item->expiresAfter(self::RETRY_AFTER);
 
                     return ['pages' => $attachment->getMimeType() === 'application/pdf' ? 0 : 1, 'boxes' => $none['boxes']];
                 }
                 if (!$read['located']) {
-                    // Lecture optique indisponible: l'image est montree sans surbrillance, et on reessaiera plus tard.
+                    // Lecture optique indisponible: l'image est montree sans surbrillance, et la lecture est retentee
+                    // plus tard.
                     $item->expiresAfter(self::RETRY_AFTER);
                 }
 
@@ -112,18 +121,24 @@ final class CourseReceiptViewer
         }
     }
 
-    /** La page demandee en JPEG, ou null (page inconnue, image illisible, PDF sans Ghostscript). */
+    /**
+     * La page demandee en JPEG, ou null (page inconnue, image illisible, PDF sans Ghostscript). Une image trop grande pour
+     * etre reduite en memoire est rendue telle qu'elle est gardee.
+     */
     public function image(CourseReceipt $receipt, int $page): ?string
     {
         $attachment = $this->attachment($receipt);
         if ($attachment === null || $page < 1) {
             return null;
         }
-        if ($attachment->getMimeType() !== 'application/pdf') {
-            return $page === 1 ? self::jpeg($this->attachmentManager->content($attachment)) : null;
-        }
-        $path = $this->attachmentManager->temporaryCopy($attachment);
+        $path = null;
         try {
+            if ($attachment->getMimeType() !== 'application/pdf') {
+                $content = $page === 1 ? $this->attachmentManager->content($attachment) : '';
+
+                return $content === '' || (!CourseReceiptFilePreparer::fitsInMemory($content) && CourseReceiptFilePreparer::isKnownImage($content)) ? ($content ?: null) : self::jpeg($content);
+            }
+            $path = $this->attachmentManager->temporaryCopy($attachment);
             // Seule la page demandee est convertie, a la resolution de l'ecran. Une page tres grande (long ticket
             // numerique mis en page sur une feuille immense) est reconvertie une fois, a la resolution qui la fait
             // tenir dans les bornes de l'image servie: elle ne serait sinon pas ouvrable en memoire.
@@ -153,7 +168,9 @@ final class CourseReceiptViewer
         } catch (\Throwable) {
             return null;
         } finally {
-            @unlink($path);
+            if ($path !== null) {
+                @unlink($path);
+            }
         }
     }
 
@@ -276,9 +293,11 @@ final class CourseReceiptViewer
     }
 
     /**
-     * Ressemblance, en pour cent, entre un libelle du ticket et une ligne lue sur l'image (tous deux reduits
-     * a leurs lettres et chiffres). Le libelle ouvre la ligne: ce qui suit (quantite, prix, code de TVA) ne
-     * compte pas. Un libelle long ecrit sur deux lignes est reconnu a sa premiere ligne.
+     * Ressemblance, en pour cent, entre un libelle du ticket et une ligne lue sur l'image (tous deux reduits a leurs
+     * lettres et chiffres).
+     *
+     * Le libelle ouvre la ligne: ce qui suit (quantite, prix, code de TVA) ne compte pas. Un libelle long ecrit sur
+     * deux lignes est reconnu a sa premiere ligne.
      */
     private static function score(string $needle, string $hay): float
     {
@@ -297,13 +316,14 @@ final class CourseReceiptViewer
         return similar_text($needle, $head) / $short * 100;
     }
 
-    /** L'image en JPEG, reduite si besoin, dans son repere brut (aucune orientation appliquee). */
+    /** L'image en JPEG, a l'endroit et reduite si besoin. */
     private static function jpeg(string $content): ?string
     {
         $image = CourseReceiptFilePreparer::fitsInMemory($content) ? @imagecreatefromstring($content) : false;
         if ($image === false) {
             return null;
         }
+        $image = CourseReceiptFilePreparer::upright($image, $content);
         try {
             // Largeur et nombre de points bornes, pas le plus long cote: un long ticket numerique garde une
             // largeur lisible au lieu d'etre reduit a une bande etroite.
@@ -320,7 +340,7 @@ final class CourseReceiptViewer
             if ($flat === false) {
                 return null;
             }
-            imagefill($flat, 0, 0, (int) imagecolorallocate($flat, 255, 255, 255));
+            imagefilledrectangle($flat, 0, 0, imagesx($flat) - 1, imagesy($flat) - 1, (int) imagecolorallocate($flat, 255, 255, 255));
             imagecopy($flat, $image, 0, 0, 0, 0, imagesx($image), imagesy($image));
             ob_start();
             imagejpeg($flat, null, 85);

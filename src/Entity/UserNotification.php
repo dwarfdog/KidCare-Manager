@@ -23,9 +23,9 @@ class UserNotification
     private ?User $user = null;
     #[ORM\Column(length: 40)]
     private string $kind = 'information';
-    #[ORM\Column(length: 180)]
+    #[ORM\Column(name: 'encrypted_title', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $title = '';
-    #[ORM\Column(type: Types::TEXT)]
+    #[ORM\Column(name: 'encrypted_message', type: 'encrypted_name', nullable: true)]
     private string $message = '';
     #[ORM\Column(length: 500, nullable: true)]
     private ?string $link = null;

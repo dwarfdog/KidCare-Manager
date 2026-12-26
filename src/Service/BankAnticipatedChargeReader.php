@@ -81,8 +81,8 @@ final class BankAnticipatedChargeReader
     }
 
     /**
-     * La charge est-elle attendue dans cette periode? Annuelle: seulement la periode du mois choisi. Dates de debut et
-     * de fin: la periode doit les chevaucher.
+     * Vrai quand la charge est attendue dans cette periode. Annuelle: seulement la periode du mois choisi. Dates de
+     * debut et de fin: la periode doit les chevaucher.
      *
      * @param array{key: string, start: \DateTimeImmutable, end: \DateTimeImmutable} $period
      */
@@ -163,7 +163,8 @@ final class BankAnticipatedChargeReader
                     }
                 }
             }
-            // Meme regle que la capacite d'emprunt (monthlyEquivalent): une charge dont la date de fin est passee ne compte plus.
+            // Meme regle que la capacite d'emprunt (monthlyEquivalent): une charge dont la date de fin est passee ne
+            // compte plus.
             if ($charge->getEndDate() === null || $charge->getEndDate()->format('Y-m-d') >= $today->format('Y-m-d')) {
                 $totals['monthly'] += $charge->isYearly() ? $charge->getAmount() / 12 : $charge->getAmount();
             }
@@ -182,7 +183,7 @@ final class BankAnticipatedChargeReader
 
     /**
      * Charges auxquelles une depense pourrait etre rattachee: meme categorie ou libelle proche, charge attendue dans la
-     * periode de la depense et sans depense deja rattachee. L'utilisateur confirme toujours.
+     * periode de la depense et sans depense deja rattachee. Le rattachement demande toujours une confirmation.
      *
      * @param array<string, mixed>|null $cache rempli au premier appel et reutilise ensuite (apercu d'un import)
      *
@@ -193,7 +194,8 @@ final class BankAnticipatedChargeReader
         if ($account !== null && $account->getType() !== BankAccount::TYPE_CURRENT) {
             return [];
         }
-        // $cache: passe par l'apercu d'un import, pour ne lire les charges, leurs libelles et chaque periode qu'une fois.
+        // $cache: passe par l'apercu d'un import, pour ne lire les charges, leurs libelles et chaque periode qu'une
+        // fois.
         $cache ??= [];
         $period = $this->periods->forDate($user, $date);
         $linked = $cache['linked'][$period['key']] ??= $this->linkedByCharge($user, $period['key'], $period['key']);
@@ -240,8 +242,8 @@ final class BankAnticipatedChargeReader
     /**
      * Montant des charges anticipees par mois du graphique « Évolution » (comptes donnes), compte dans le mois de la
      * periode (mois ou elle se termine). Mois passes: depenses rattachees reelles. Mois en cours: rattachees et
-     * reservations. Mois a venir: l'operation liee si elle existe, sinon le montant de la charge si elle est attendue et
-     * pas ecartee.
+     * reservations. Mois a venir: l'operation liee si elle existe, sinon le montant de la charge si elle est attendue
+     * et pas ecartee.
      *
      * @param list<string> $months     mois AAAA-MM du graphique
      * @param list<int>    $accountIds comptes courants
@@ -315,7 +317,7 @@ final class BankAnticipatedChargeReader
 
     /**
      * Reservations encore en attente dont la date est passee ou aujourd'hui (dernier jour de la periode, ou date
-     * avancee a la main): elles comptent toujours, par compte.
+     * avancee manuellement): elles comptent toujours, par compte.
      *
      * @return list<BankTransaction>
      */
@@ -371,7 +373,8 @@ final class BankAnticipatedChargeReader
 
     /**
      * Libelles proches: un mot d'au moins trois lettres en commun, ou deux mots d'au moins quatre lettres qui
-     * commencent pareil sur cinq lettres (ou sur toute la longueur du plus court): « Coiffeur » et « COIFFURE MARIE ».
+     * commencent pareil sur cinq lettres (ou sur toute la longueur du plus court): « Coiffeur » et
+     * « COIFFURE DU CENTRE ».
      */
     public static function labelsClose(string $chargeLabel, string $label): bool
     {

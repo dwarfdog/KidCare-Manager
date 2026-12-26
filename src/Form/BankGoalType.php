@@ -11,6 +11,7 @@ use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\GreaterThan;
+use Symfony\Component\Validator\Constraints\GreaterThanOrEqual;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
 final class BankGoalType extends AbstractType
@@ -20,13 +21,16 @@ final class BankGoalType extends AbstractType
         $builder
             ->add('name', TextType::class, [
                 'label' => 'Objectif',
+                'empty_data' => '',
                 'constraints' => [new NotBlank()],
                 'attr' => ['placeholder' => 'Vacances, matelas de sécurité…'],
             ])
             ->add('targetAmount', NumberType::class, [
                 'label' => 'Montant cible (€)',
                 'scale' => 2,
-                'constraints' => [new GreaterThan(0)],
+                // Vide: le message de la contrainte, sans toucher au montant deja porte.
+                'setter' => static fn (BankGoal $goal, ?float $value): ?BankGoal => $value !== null ? $goal->setTargetAmount($value) : null,
+                'constraints' => [new NotBlank(['message' => 'Indiquez le montant cible.']), new GreaterThan(0)],
             ])
             ->add('linkedAccount', ChoiceType::class, [
                 'label' => 'Compte lié (facultatif)',
@@ -48,6 +52,7 @@ final class BankGoalType extends AbstractType
                 'scale' => 2,
                 'required' => false,
                 'empty_data' => '0',
+                'constraints' => [new GreaterThanOrEqual(0, message: 'Le montant de départ ne peut pas être négatif.')],
             ])
             ->add('targetDate', DateType::class, [
                 'label' => 'Date cible (facultative)',

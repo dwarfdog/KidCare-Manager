@@ -72,9 +72,11 @@ final class CourseReceiptParserTest extends TestCase
     }
 
     /**
-     * Un mot du pied de ticket peut aussi se trouver dans le nom d'un article: « total » dans « COLGATE
-     * TOTAL », « ouvert » dans « COUVERTS », « caisse » dans « CAISSETTE », « merci » la marque,
-     * « promo » sur un article vendu en promotion. Aucun ne doit couper la lecture ni perdre l'article.
+     * Un mot du pied de ticket peut aussi se trouver dans le nom d'un article: « total » dans « COLGATE TOTAL »,
+     * « ouvert » dans « COUVERTS », « caisse » dans « CAISSETTE », « merci » la marque, « promo » sur un article vendu
+     * en promotion.
+     *
+     * Aucun ne doit couper la lecture ni perdre l'article.
      */
     public function testAWordOfTheFooterInsideAnItemNameNeitherCutsTheBasketNorLosesTheItem(): void
     {
@@ -114,9 +116,11 @@ final class CourseReceiptParserTest extends TestCase
     }
 
     /**
-     * Reproduit le format reel d'un ticket Systeme U (OmniPOS) : libelle+prix+code TVA sur une ligne,
-     * confirmation "N x prix" sur la ligne suivante. Le "11"/"13" en fin de ligne libelle est un code
-     * de taux de TVA, pas une quantite : il ne doit pas polluer le libelle ni etre pris pour un prix.
+     * Reproduit le format reel d'un ticket Systeme U (OmniPOS): libelle+prix+code TVA sur une ligne, confirmation "N x
+     * prix" sur la ligne suivante.
+     *
+     * Le "11"/"13" en fin de ligne libelle est un code de taux de TVA, pas une quantite: il ne doit pas polluer le
+     * libelle ni etre pris pour un prix.
      */
     public function testParsesTwoLineLabelPriceWithTrailingVatCodeAndQuantityConfirmation(): void
     {
@@ -133,8 +137,8 @@ final class CourseReceiptParserTest extends TestCase
     }
 
     /**
-     * Reproduit le format "pesee manuelle" sur 3 lignes de ce meme ticket : libelle+prix+code TVA,
-     * marqueur "Pesée manuelle", puis le detail poids x prix/kg.
+     * Reproduit le format "pesee manuelle" sur 3 lignes de ce meme ticket: libelle+prix+code TVA, marqueur "Pesee
+     * manuelle", puis le detail poids x prix/kg.
      */
     public function testParsesThreeLineWeighedItemAcrossLabelMarkerAndWeightDetail(): void
     {
@@ -152,8 +156,8 @@ final class CourseReceiptParserTest extends TestCase
     }
 
     /**
-     * Le pied de ticket (detail TVA, carte de fidelite, solde carte U...) ne doit jamais produire de
-     * fausses lignes produit : la detection s'arrete au premier marqueur de fin de panier.
+     * Le pied de ticket (detail TVA, carte de fidelite, solde carte U...) ne doit jamais produire de fausses lignes
+     * produit: la detection s'arrete au premier marqueur de fin de panier.
      */
     public function testStopsProductDetectionAtTheFirstEndOfBasketMarker(): void
     {
@@ -193,5 +197,49 @@ final class CourseReceiptParserTest extends TestCase
         ]));
 
         self::assertSame('2026-07-27', $result->date?->format('Y-m-d'));
+    }
+
+    /**
+     * @dataProvider vatCodes
+     */
+    public function testReadsTheItemWhateverVatCodeFollowsItsPrice(string $code): void
+    {
+        $parser = new CourseReceiptParser();
+        $result = $parser->parse("EPICERIE EXEMPLE\nPAIN 1,07$code\nYAOURT 2 X 0,89 1,78$code\nTOMATES 0,450 KG X 2,99 1,35$code\nFROMAGE 3,00$code\nFIDELE PRIX -0,50$code\nREMISE 0,20$code\nTELEVISEUR 1 299,00$code\nTOTAL 1305,50");
+
+        self::assertSame('EPICERIE EXEMPLE', $result->storeNameGuess);
+        self::assertSame(
+            [['PAIN', 1.0, 1.07, 0.0], ['YAOURT', 2.0, 1.78, 0.0], ['TOMATES', 0.45, 1.35, 0.0], ['FROMAGE', 1.0, 3.0, 0.7], ['TELEVISEUR', 1.0, 1299.0, 0.0]],
+            array_map(static fn ($line): array => [$line->rawLabel, $line->quantity, $line->lineTotal, $line->discount], $result->lines),
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function vatCodes(): iterable
+    {
+        foreach (['', ' €', ' EUR', ' 1', ' 11', ' A', ' € A', ' EUR B', 'B', '€B', ' AT', ' BT', ' À', ' (A)', ' (1)', ' € (A)', ' T1', ' 20%', ' 5,5%', ' 20 %', ' (20%)', ' *', ' A*'] as $code) {
+            yield 'apres le prix: «' . $code . ' »' => [$code];
+        }
+    }
+
+    /**
+     * @dataProvider measures
+     */
+    public function testAMeasureIsNotAVatCode(string $line): void
+    {
+        self::assertSame([], (new CourseReceiptParser())->parse("EPICERIE EXEMPLE\n$line\nTOTAL 1,00")->lines);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function measures(): iterable
+    {
+        foreach (['LESSIVE 1,50 KG', 'JUS 0,75 CL', 'AMPOULE 4,50 W', 'PILES 1,50 V', 'LUNDI 8.30 H', 'CORDE 2,50 M', 'BISCUITS 1,25 X2', 'YAOURT 3,20 % MG'] as $line) {
+            yield $line => [$line];
+        }
+    }
+
+    public function testAnItemWithAVatCodeIsNotTheStoreName(): void
+    {
+        self::assertSame('EPICERIE EXEMPLE', (new CourseReceiptParser())->parse("PAIN 1,07 A\nEPICERIE EXEMPLE\nTOTAL 1,07")->storeNameGuess);
     }
 }

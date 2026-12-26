@@ -18,7 +18,11 @@ class CourseImportProfileRepository extends ServiceEntityRepository
     /** @return CourseImportProfile[] */
     public function findAllForUser(User $user): array
     {
-        return $this->findBy(['user' => $user], ['name' => 'ASC']);
+        // Le nom est chiffre: le tri se fait ici.
+        $profiles = $this->findBy(['user' => $user]);
+        usort($profiles, static fn (CourseImportProfile $a, CourseImportProfile $b): int => \App\Service\Course\CourseOrder::compare($a->getName(), $b->getName()));
+
+        return $profiles;
     }
 
     public function findOneForUserByPublicId(User $user, string $publicId): ?CourseImportProfile

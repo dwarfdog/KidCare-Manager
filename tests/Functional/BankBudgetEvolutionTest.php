@@ -105,7 +105,8 @@ final class BankBudgetEvolutionTest extends WebTestCase
         self::assertSame([2000.0, 100.0, 650.0, 1250.0, 5.0], $row($at($previous)));
         // Mois en cours: revenu prevu 500, depense ponctuelle prevue 40; la depense courante reelle ne compte pas.
         self::assertSame([500.0, 0.0, 40.0, 460.0, 0.0], $row($at($this->today)));
-        // Dans deux mois: revenu 2000 (le revenu ponctuel prevu ne compte pas); charges 500 + 50 + 100 lisses + 80 + 25.
+        // Dans deux mois: revenu 2000 (le revenu ponctuel prevu ne compte pas); charges 500 + 50 + 100 lisses + 80 +
+        // 25.
         self::assertSame([2000.0, 100.0, 755.0, 1145.0, 5.0], $row($at($inTwo)));
         // Le loyer s'arrete apres sa date de fin.
         self::assertSame(150.0, $total['charges'][$at($this->today->modify('first day of +4 months'))]);

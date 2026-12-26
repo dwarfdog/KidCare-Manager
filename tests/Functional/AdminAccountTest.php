@@ -11,8 +11,10 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Statut administrateur d'un compte: il suit ADMIN_ACCOUNT a chaque connexion, dans les deux sens, et la
- * session ouverte porte tout de suite les bons roles. Tout est invente.
+ * Statut administrateur d'un compte: il suit ADMIN_ACCOUNT a chaque connexion, dans les deux sens, et la session
+ * ouverte porte tout de suite les bons roles.
+ *
+ * Tout est invente.
  */
 final class AdminAccountTest extends WebTestCase
 {

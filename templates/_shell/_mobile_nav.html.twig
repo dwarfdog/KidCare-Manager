@@ -1,6 +1,6 @@
 {# Telephone et tablette (moins de 1024 px).
    - Pastilles: les rubriques principales de l'espace ouvert, sur une seule ligne qui defile (plus la rubrique
-     courante si elle est rangee dans un groupe).
+     courante si elle est rangee dans un groupe); le script qui suit la rangee amene la rubrique courante a l'ecran.
    - Barre du bas: les quatre espaces et « Menu », qui ouvre toutes les rubriques de l'espace (sur l'Accueil et les
      pages hors espace: les raccourcis, premier groupe de chaque espace), avec les compteurs « a faire ».
    En mode « en magasin » (Courses), pastilles et barre s'effacent pour laisser l'ecran a la liste. #}
@@ -17,6 +17,25 @@
             <li class="shrink-0"><button type="button" onclick="document.getElementById('app-menu-sheet').showModal()" aria-haspopup="dialog" class="app-chip inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-300 px-3.5 text-sm font-medium text-slate-700"><i class="fa-solid fa-ellipsis text-xs" aria-hidden="true"></i> Tout</button></li>
         </ul>
     </nav>
+    {# Defilement horizontal jusqu'a la pastille courante, sans defilement de la page. Script en ligne: execute avant
+       le premier affichage, sans attendre le script principal. Recalcule quand la largeur de la rangee ou d'une
+       pastille change (police chargee, rangee affichee de nouveau, rotation), uniquement si la pastille est hors de
+       la rangee. #}
+    <script>
+        (() => {
+            const chip = document.querySelector('.app-chips [aria-current="page"]');
+            const row = chip && chip.closest('ul');
+            if (!row) return;
+            const show = () => {
+                const [box, frame] = [chip.getBoundingClientRect(), row.getBoundingClientRect()];
+                if (!frame.width || (box.left >= frame.left && box.right <= frame.right)) return;
+                row.scrollLeft += box.left + box.width / 2 - frame.left - frame.width / 2;
+            };
+            show();
+            const sizes = new ResizeObserver(show);
+            [row, ...row.children].forEach((one) => sizes.observe(one));
+        })();
+    </script>
 {% endif %}
 
 <div class="lg:hidden print:hidden">

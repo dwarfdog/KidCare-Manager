@@ -42,7 +42,7 @@ final class CourseProductResearchSubscriber implements EventSubscriberInterface
         try {
             $this->launcher->launchIfDue($user);
         } catch (\Throwable) {
-            // La recherche des produits est un confort: son lancement ne doit jamais faire echouer une page.
+            // La recherche des produits est facultative: son lancement ne doit jamais faire echouer une page.
         }
     }
 }

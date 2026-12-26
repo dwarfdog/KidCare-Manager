@@ -6,6 +6,7 @@ use App\Entity\CareSlotPreset;
 use App\Entity\Nanny;
 use App\Repository\CareSlotPresetRepository;
 use App\Repository\NannyRepository;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -13,9 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
-/**
- * Vignettes: creneaux prets a l'emploi que l'on glisse sur un jour du planning.
- */
+/** Vignettes: creneaux prets a l'emploi a glisser sur un jour du planning. */
 #[Route('/care/presets', name: 'app_care_preset_')]
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 final class CarePresetController extends AbstractController
@@ -103,14 +102,14 @@ final class CarePresetController extends AbstractController
         }
 
         foreach ($request->request->all('new') as $row) {
-            if (!is_array($row) || (trim((string) ($row['start_time'] ?? '')) === '' && trim((string) ($row['end_time'] ?? '')) === '')) {
+            if (!is_array($row) || (trim(RequestText::of($row['start_time'] ?? null)) === '' && trim(RequestText::of($row['end_time'] ?? null)) === '')) {
                 continue;
             }
             $preset = (new CareSlotPreset())->setUser($user);
             try {
                 $this->fill($preset, $row, $nannies, true);
             } catch (\InvalidArgumentException $exception) {
-                $errors[] = sprintf('nouvelle ligne « %s - %s » : %s', trim((string) ($row['start_time'] ?? '')), trim((string) ($row['end_time'] ?? '')), $exception->getMessage());
+                $errors[] = sprintf('nouvelle ligne « %s - %s » : %s', trim(RequestText::of($row['start_time'] ?? null)), trim(RequestText::of($row['end_time'] ?? null)), $exception->getMessage());
                 continue;
             }
             $this->entityManager->persist($preset);
@@ -164,16 +163,16 @@ final class CarePresetController extends AbstractController
     {
         $nanny = $isNew ? null : $preset->getNanny();
         if (array_key_exists('nanny', $row)) {
-            $key = trim((string) $row['nanny']);
+            $key = trim(RequestText::of($row['nanny']));
             if ($key !== '' && !isset($nannies[$key])) {
                 throw new \InvalidArgumentException('Nounou inconnue.');
             }
             $nanny = $key !== '' ? $nannies[$key] : null;
         }
         $preset
-            ->setTimes(self::time((string) ($row['start_time'] ?? '')), self::time((string) ($row['end_time'] ?? '')))
+            ->setTimes(self::time(RequestText::of($row['start_time'] ?? null)), self::time(RequestText::of($row['end_time'] ?? null)))
             ->setMealsCount((int) ($row['meals'] ?? 0))
-            ->setLabel(isset($row['label']) ? (string) $row['label'] : null)
+            ->setLabel(isset($row['label']) ? RequestText::of($row['label']) : null)
             ->setNanny($nanny);
     }
 

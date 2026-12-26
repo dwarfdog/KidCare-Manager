@@ -1,4 +1,5 @@
-{# Recherche rapide (Ctrl+K). Les pages et actions sont connues ici; les elements du compte arrivent a la premiere ouverture. #}
+{# Recherche rapide (Ctrl+K). Les pages et actions sont connues ici; les elements du compte arrivent a la premiere
+   ouverture. #}
 {% set palette_entries = [] %}
 {% for action in quick_actions %}
     {% set palette_entries = palette_entries|merge([{label: action.label, hint: action.hint, group: 'Créer', icon: action.icon, url: action.url, suggested: true, weight: 1, keywords: 'nouveau nouvelle ajouter créer saisir'}]) %}
@@ -32,7 +33,7 @@
         <input type="text" data-command-palette-target="input" data-action="input->command-palette#filter keydown->command-palette#navigate"
                role="combobox" aria-expanded="true" aria-controls="app-palette-results" aria-autocomplete="list" aria-label="Rechercher"
                autocomplete="off" spellcheck="false"
-               placeholder="Page, action, compte, nounou, magasin, produit…"
+               placeholder="Page, action, compte, nounou, magasin, article…"
                class="app-palette-input h-14 flex-1 border-0 border-transparent bg-transparent px-0 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0">
         <kbd class="hidden rounded border border-slate-200 px-1.5 py-0.5 font-sans text-[11px] font-medium text-slate-500 sm:inline">Échap</kbd>
     </div>

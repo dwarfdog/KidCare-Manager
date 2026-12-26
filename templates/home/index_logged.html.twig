@@ -21,7 +21,7 @@
             {% if eyebrow %}<p class="text-xs font-semibold uppercase tracking-wide text-brand-700">{{ eyebrow }}</p>{% endif %}
             <h2 class="card-title capitalize-first">{{ title }}</h2>
         </div>
-        {% if link_url %}<a href="{{ link_url }}" class="inline-flex min-h-[36px] shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-900">{{ link_label }} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i></a>{% endif %}
+        {% if link_url %}<a href="{{ link_url }}" class="tap-box inline-flex min-h-[36px] shrink-0 items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-900">{{ link_label }} <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i></a>{% endif %}
     </div>
 {% endmacro %}
 {% import _self as ui %}
@@ -29,7 +29,7 @@
 {% block body %}
 {% set w = {} %}
 
-{# ---------- À retenir ---------- #}
+{# A retenir. #}
 {% set overdueCount = kidcare|reduce((sum, block) => sum + block.overdue|length, 0) %}
 {% set overdueAmount = kidcare|reduce((sum, block) => sum + block.overdueAmount, 0) %}
 {% set budgetAlerts = attentionBudgetCount|default(attentionBudgets|length) %}
@@ -47,7 +47,7 @@
         </a>
         <a href="{{ path('app_monthly_payment_index') }}" class="home-tile rounded-lg border p-4 transition hover:shadow-card {{ overdueCount > 0 ? 'border-amber-300 bg-amber-50 hover:border-amber-400' : 'border-slate-200 bg-white hover:border-brand-300' }}">
             <p class="flex items-center gap-2 text-sm font-medium {{ overdueCount > 0 ? 'text-amber-900' : 'text-slate-500' }}"><i class="fa-solid fa-euro-sign {{ overdueCount > 0 ? 'text-amber-700' : 'text-slate-400' }}" aria-hidden="true"></i>Nounou : reste à verser sur les mois terminés</p>
-            <p class="mt-2 text-2xl font-semibold text-slate-900">{{ overdueAmount|number_format(2, ',', ' ') }} {{ currency }}</p>
+            <p class="mt-2 text-2xl font-semibold text-slate-900">{{ overdueAmount|money(2, currency) }}</p>
             <p class="text-sm {{ overdueCount > 0 ? 'text-amber-900' : 'text-slate-600' }}">{{ overdueCount > 0 ? overdueCount ~ ' mois terminé' ~ (overdueCount > 1 ? 's' : '') ~ ' à solder' : 'Tous les mois terminés sont soldés.' }}</p>
         </a>
         <a href="{{ path('app_bank_budgets') }}" class="home-tile rounded-lg border p-4 transition hover:shadow-card {{ budgetAlerts > 0 ? 'border-rose-200 bg-rose-50 hover:border-rose-300' : 'border-slate-200 bg-white hover:border-brand-300' }}">
@@ -64,20 +64,20 @@
 {% endset %}
 {% set w = w|merge({attention: html}) %}
 
-{# ---------- Situation financière ---------- #}
+{# Situation financiere. #}
 {% set html %}
     <div class="card">
         {{ ui.widget_head('Banque', 'Situation financière', path('app_bank_index'), 'Tableau de bord') }}
         <div class="grid grid-cols-2 gap-px overflow-hidden rounded-b-lg bg-slate-100 xl:grid-cols-4">
-            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Solde des comptes courants</p><p class="mt-1.5 text-xl font-semibold text-slate-900 sm:text-2xl">{{ bank.real_balance|number_format(2, ',', ' ') }} €</p></div>
-            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Reste à vivre avant le salaire</p><p class="mt-1.5 text-xl font-semibold sm:text-2xl {{ bank.reste_a_vivre < 0 ? 'text-rose-700' : 'text-brand-800' }}">{{ bank.reste_a_vivre|number_format(2, ',', ' ') }} €</p></div>
-            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Solde prévu en fin de mois</p><p class="mt-1.5 text-xl font-semibold sm:text-2xl {{ bank.projected_month_end < 0 ? 'text-rose-700' : 'text-slate-900' }}">{{ bank.projected_month_end|number_format(2, ',', ' ') }} €</p></div>
+            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Solde des comptes courants</p><p class="mt-1.5 text-xl font-semibold text-slate-900 sm:text-2xl">{{ bank.real_balance|money }}</p></div>
+            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Reste à vivre avant le salaire</p><p class="mt-1.5 text-xl font-semibold sm:text-2xl {{ bank.reste_a_vivre < 0 ? 'text-rose-700' : 'text-brand-800' }}">{{ bank.reste_a_vivre|money }}</p></div>
+            <div class="home-stat bg-white p-4 sm:p-5"><p class="text-sm text-slate-500">Solde prévu en fin de mois</p><p class="mt-1.5 text-xl font-semibold sm:text-2xl {{ bank.projected_month_end < 0 ? 'text-rose-700' : 'text-slate-900' }}">{{ bank.projected_month_end|money }}</p></div>
             <div class="home-stat bg-white p-4 sm:p-5">
                 <p class="text-sm text-slate-500">Mois en cours (réalisé + prévu)</p>
                 <dl class="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 text-sm">
-                    <dt class="text-slate-500">Entrées</dt><dd class="text-right font-semibold text-emerald-700">+{{ bank.income_month|number_format(2, ',', ' ') }} €</dd>
-                    <dt class="text-slate-500">Sorties</dt><dd class="text-right font-semibold text-rose-700">−{{ bank.expense_month|number_format(2, ',', ' ') }} €</dd>
-                    <dt class="font-medium text-slate-700">Résultat</dt><dd class="text-right font-semibold text-slate-900">{{ bank.available_month|number_format(2, ',', ' ') }} €</dd>
+                    <dt class="text-slate-500">Entrées</dt><dd class="text-right font-semibold text-emerald-700">+{{ bank.income_month|money }}</dd>
+                    <dt class="text-slate-500">Sorties</dt><dd class="text-right font-semibold text-rose-700">-{{ bank.expense_month|money }}</dd>
+                    <dt class="font-medium text-slate-700">Résultat</dt><dd class="text-right font-semibold text-slate-900">{{ bank.available_month|money }}</dd>
                 </dl>
             </div>
         </div>
@@ -85,7 +85,7 @@
 {% endset %}
 {% set w = w|merge({bank: html}) %}
 
-{# ---------- Nounou + dernières opérations ---------- #}
+{# Nounou + dernieres operations. #}
 {% set html %}
     <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
         <section class="card">
@@ -95,17 +95,17 @@
                     {% set month = row.current %}
                     <div class="px-5 py-4">
                         <div class="flex items-center justify-between gap-3">
-                            <a href="{{ path('app_care_index', {publicId: row.nanny.publicId}) }}" class="inline-flex min-h-[32px] items-center font-semibold text-slate-900 hover:text-brand-700">{{ row.nanny.fullName }}</a>
-                            {% if month.payment %}<a href="{{ path('app_monthly_payment_show', {publicId: month.payment.publicId}) }}" class="inline-flex min-h-[32px] items-center text-sm font-medium text-brand-700 hover:text-brand-900">Paiement du mois</a>{% endif %}
+                            <a href="{{ path('app_care_index', {publicId: row.nanny.publicId}) }}" class="tap-box inline-flex min-h-[32px] items-center font-semibold text-slate-900 hover:text-brand-700">{{ row.nanny.fullName }}</a>
+                            {% if month.payment %}<a href="{{ path('app_monthly_payment_show', {publicId: month.payment.publicId}) }}" class="tap-box inline-flex min-h-[32px] items-center text-sm font-medium text-brand-700 hover:text-brand-900">Paiement du mois</a>{% endif %}
                         </div>
                         <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">
-                            <div><dt class="text-xs text-slate-500">Gardes réalisées</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.realized.amount|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.realized.hours|number_format(2, ',', ' ') }} h</dd></div>
-                            <div><dt class="text-xs text-slate-500">Gardes encore prévues</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.planned.amount|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.planned.count }} garde{{ month.planned.count > 1 ? 's' : '' }} · {{ month.planned.hours|number_format(2, ',', ' ') }} h</dd></div>
-                            <div><dt class="text-xs text-slate-500">Attendu pour le mois</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.expected|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.adjustment != 0 ? 'dont reliquats ' ~ month.adjustment|number_format(2, ',', ' ') ~ ' ' ~ currency : 'réalisé et prévu' }}</dd></div>
-                            <div><dt class="text-xs text-slate-500">Déjà versé</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.paid|number_format(2, ',', ' ') }} {{ currency }}</dd><dd class="text-xs text-slate-500">{{ month.settled ? 'mois soldé' : 'mois en cours' }}</dd></div>
+                            <div><dt class="text-xs text-slate-500">Gardes réalisées</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.realized.amount|money(2, currency) }}</dd><dd class="text-xs text-slate-500">{{ month.realized.hours|decimal }} h</dd></div>
+                            <div><dt class="text-xs text-slate-500">Gardes encore prévues</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.planned.amount|money(2, currency) }}</dd><dd class="text-xs text-slate-500">{{ month.planned.count }} garde{{ month.planned.count > 1 ? 's' : '' }} · {{ month.planned.hours|decimal }} h</dd></div>
+                            <div><dt class="text-xs text-slate-500">Attendu pour le mois</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.expected|money(2, currency) }}</dd><dd class="text-xs text-slate-500">{{ month.adjustment != 0 ? 'dont reliquats ' ~ month.adjustment|money(2, currency) : 'réalisé et prévu' }}</dd></div>
+                            <div><dt class="text-xs text-slate-500">Déjà versé</dt><dd class="mt-0.5 font-semibold text-slate-900">{{ month.paid|money(2, currency) }}</dd><dd class="text-xs text-slate-500">{{ month.settled ? 'mois soldé' : 'mois en cours' }}</dd></div>
                         </dl>
                         {% if row.overdue|length > 0 %}
-                            <p class="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i>À solder : {% for item in row.overdue %}<a href="{{ item.figures.payment ? path('app_monthly_payment_show', {publicId: item.figures.payment.publicId}) : path('app_monthly_payment_index') }}" class="font-medium underline">{{ item.month|month_label }} ({{ item.amount|number_format(2, ',', ' ') }} {{ currency }})</a>{{ loop.last ? '' : ', ' }}{% endfor %}</p>
+                            <p class="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i>À solder : {% for item in row.overdue %}<a href="{{ item.figures.payment ? path('app_monthly_payment_show', {publicId: item.figures.payment.publicId}) : path('app_monthly_payment_index') }}" class="font-medium underline">{{ item.month|month_label }} ({{ item.amount|money(2, currency) }})</a>{{ loop.last ? '' : ', ' }}{% endfor %}</p>
                         {% endif %}
                     </div>
                 {% else %}
@@ -119,11 +119,11 @@
                 {% for transaction in recentTransactions %}
                     <li class="flex items-center justify-between gap-3 px-5 py-2.5">
                         <div class="min-w-0">
-                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate text-sm font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="tap-line block truncate text-sm font-medium text-slate-900 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
                             <p class="text-xs text-slate-500">{{ transaction.date|date('d/m/Y') }} · {{ accountManager.displayName(transaction.account) }}</p>
                         </div>
                         <div class="flex shrink-0 items-center gap-2">
-                            <p class="text-sm font-semibold {{ transaction.amount < 0 ? 'text-rose-700' : 'text-emerald-700' }}">{{ transaction.amount|number_format(2, ',', ' ') }} €</p>
+                            <p class="text-sm font-semibold {{ transaction.amount < 0 ? 'text-rose-700' : 'text-emerald-700' }}">{{ transaction.amount|money }}</p>
                             {% if transaction.real %}{{ include('bank/_transaction_verification_badge.html.twig', {transaction: transaction}) }}{% endif %}
                         </div>
                     </li>
@@ -136,20 +136,25 @@
 {% endset %}
 {% set w = w|merge({activity: html}) %}
 
-{# ---------- Courses ---------- #}
+{# Courses. #}
 {% set html %}
     <section class="card">
         {{ ui.widget_head('Courses', courses.periodLabel, path('app_courses_index'), 'Mes courses') }}
         <div class="grid grid-cols-1 gap-px overflow-hidden rounded-b-lg bg-slate-100 sm:grid-cols-3">
             <div class="home-stat bg-white p-5">
                 <p class="text-sm text-slate-500">Dépense de la période</p>
-                <p class="mt-1.5 text-2xl font-semibold text-slate-900">{{ courses.periodSpend|number_format(2, ',', ' ') }} €</p>
-                {% if courses.periodOutsideBank|default(0) > 0 %}<p class="mt-1 text-xs text-slate-500">dont {{ courses.periodOutsideBank|number_format(2, ',', ' ') }} € hors Banque (espèces, titres-restaurant, bons d'achat)</p>{% endif %}
+                <p class="mt-1.5 text-2xl font-semibold text-slate-900">{{ courses.periodSpend|money }}</p>
+                {% if courses.periodOutsideBank|default(0) > 0 %}<p class="mt-1 text-xs text-slate-500">dont {{ courses.periodOutsideBank|money }} hors Banque (espèces, titres-restaurant, bons d'achat, cagnotte de fidélité)</p>{% endif %}
+                {% if courseBudget|default(null) %}
+                    {# « Budget courses » (CourseBudgetStatus): rien sans objectif. #}
+                    <p class="mt-2 text-sm text-slate-700" data-home-course-budget><a href="{{ path('app_courses_dashboard') }}#budget-courses" class="font-medium text-brand-700 hover:underline">Budget courses</a> : {% if courseBudget.remaining >= 0 %}reste {{ (courseBudget.remaining / 100)|money }} sur {{ (courseBudget.target / 100)|money }}{% else %}objectif de {{ (courseBudget.target / 100)|money }}{% endif %}{% if courseBudget.outside != 0 %} <span class="text-xs text-slate-500">({{ (courseBudget.outside / 100)|money }} hors budget)</span>{% endif %}</p>
+                    {% for signal in courseBudget.signals %}<p class="mt-1 text-sm {{ signal.over ? 'text-rose-700' : 'text-amber-800' }}">{{ signal.family ? signal.family ~ ' : ' }}{{ signal.message }}</p>{% endfor %}
+                {% endif %}
             </div>
             <div class="home-stat bg-white p-5">
                 <p class="text-sm text-slate-500">Tickets à relire</p>
                 <p class="mt-1.5 text-2xl font-semibold text-slate-900">{{ courses.pendingReviewCount }}</p>
-                {% if courses.pendingReviewCount > 0 %}<a href="{{ path('app_courses_receipts') }}" class="mt-1 inline-flex text-sm font-medium text-brand-700 hover:underline">Relire les tickets</a>{% endif %}
+                {% if courses.pendingReviewCount > 0 %}<a href="{{ path('app_courses_receipts') }}" class="tap mt-1 inline-flex text-sm font-medium text-brand-700 hover:underline">Relire les tickets</a>{% endif %}
             </div>
             <div class="home-stat flex flex-col justify-center gap-2 bg-white p-5">
                 <a href="{{ path('app_courses_receipt_upload') }}" class="btn btn-secondary"><i class="fa-solid fa-receipt" aria-hidden="true"></i>Importer un ticket</a>
@@ -160,19 +165,19 @@
 {% endset %}
 {% set w = w|merge({courses: html}) %}
 
-{# ---------- Budgets, objectifs, paiements ---------- #}
+{# Budgets, objectifs, paiements. #}
 {% set html %}
     <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-3">
         <section class="card lg:col-span-2">
             <div class="card-header">
                 <h2 class="card-title">Budgets et objectifs</h2>
-                <div class="flex gap-4 text-sm font-medium"><a href="{{ path('app_bank_budgets') }}" class="inline-flex min-h-[36px] items-center text-brand-700 hover:text-brand-900">Budgets</a><a href="{{ path('app_bank_goals') }}" class="inline-flex min-h-[36px] items-center text-brand-700 hover:text-brand-900">Objectifs</a></div>
+                <div class="flex gap-4 text-sm font-medium"><a href="{{ path('app_bank_budgets') }}" class="tap-box inline-flex min-h-[36px] items-center text-brand-700 hover:text-brand-900">Budgets</a><a href="{{ path('app_bank_goals') }}" class="tap-box inline-flex min-h-[36px] items-center text-brand-700 hover:text-brand-900">Objectifs</a></div>
             </div>
             <div class="grid grid-cols-1 divide-y divide-slate-100 md:grid-cols-2 md:divide-x md:divide-y-0">
                 <ul class="divide-y divide-slate-100">
                     {% for row in budgetRows %}
                         <li class="px-5 py-3 text-sm">
-                            <div class="flex justify-between gap-2"><span class="font-medium text-slate-900">{{ row.budget.category.name }}</span><span class="text-slate-700">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</span></div>
+                            <div class="flex justify-between gap-2"><span class="font-medium text-slate-900">{{ row.budget.category.name }}</span><span class="text-slate-700">{{ row.spent|decimal }} / {{ row.budget.amount|money }}</span></div>
                             <div class="mt-2 h-2 rounded-full bg-slate-100" role="presentation"><div class="h-2 rounded-full {{ row.status == 'over' ? 'bg-rose-600' : (row.status == 'risk' ? 'bg-amber-500' : 'bg-brand-600') }}" style="width: {{ min(row.rate, 100) }}%"></div></div>
                         </li>
                     {% else %}
@@ -195,7 +200,7 @@
             {{ ui.widget_head(null, 'Derniers paiements de garde', path('app_monthly_payment_index'), 'Tous') }}
             <ul class="divide-y divide-slate-100">
                 {% for payment in recentPayments|slice(0, 6) %}
-                    <li><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50"><span><span class="block font-medium text-slate-900">{{ payment.nannyDisplayName }}</span><span class="text-xs text-slate-500 capitalize-first">{{ payment.month|month_label }}</span></span><span class="font-semibold text-slate-900">{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</span></a></li>
+                    <li><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="flex justify-between gap-3 px-5 py-3 text-sm hover:bg-slate-50"><span><span class="block font-medium text-slate-900">{{ payment.nannyDisplayName }}</span><span class="text-xs text-slate-500 capitalize-first">{{ payment.month|month_label }}</span></span><span class="font-semibold text-slate-900">{{ payment.totalAmount|money(2, currency) }}</span></a></li>
                 {% else %}
                     <li>{{ include('components/_empty_state.html.twig', {compact: true, icon: 'euro-sign', title: 'Aucun paiement passé'}) }}</li>
                 {% endfor %}

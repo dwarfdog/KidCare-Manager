@@ -224,8 +224,8 @@ final class BankExperienceTest extends WebTestCase
             'delay' => '999',
             'active' => '1',
         ]);
-        $crawler = $this->client->followRedirect();
-        self::assertSame('5', $crawler->filter('form[action="/bank/alerts/save"]')->first()->filter('input[name="delay"]')->attr('value'));
+        self::assertResponseIsSuccessful();
+        self::assertSame('5', $this->client->request('GET', '/bank/alerts')->filter('form[action="/bank/alerts/save"]')->first()->filter('input[name="delay"]')->attr('value'));
     }
 
     public function testAnArchivedOperationCanNoLongerBeEdited(): void
@@ -382,10 +382,32 @@ final class BankExperienceTest extends WebTestCase
             self::assertTrue($transaction->isVerified());
         }
 
+        // Le reglage de lecture du fichier est garde sans le nom du compte, qui est chiffre ailleurs.
+        $settings = $this->entityManager->getConnection()->fetchAllAssociative('SELECT * FROM bank_import_profile');
+        self::assertCount(1, $settings);
+        self::assertStringNotContainsString('Compte test', (string) json_encode($settings));
+
         // Le meme fichier, importe de nouveau, ne propose plus rien.
         $crawler = $upload();
         self::assertCount(0, $crawler->filter('select[name^="action["]'));
         self::assertCount(2, $crawler->filter('tbody tr.bg-slate-50'), 'Les deux lignes sont reconnues comme deja integrees.');
+
+        // Import annule: la ligne qu'il avait creee est de nouveau proposee, celle qu'il avait rapprochee reste integree.
+        $crawler = $this->client->request('GET', '/bank/import');
+        self::assertStringContainsString('sauf si son import a été annulé', $crawler->filter('main')->text());
+        $form = $crawler->filter('form[action$="/undo"]');
+        self::assertStringContainsString('pourront être importées de nouveau', (string) $form->attr('data-confirm-text-value'));
+        $this->client->submit($form->form());
+        $crawler = $upload();
+        self::assertSame(['create'], $crawler->filter('select[name^="action["]')->each(static fn ($select): string => (string) $select->filter('option')->first()->attr('value')));
+        self::assertCount(1, $crawler->filter('tbody tr.bg-slate-50'));
+        $this->client->request('POST', $this->client->getRequest()->getPathInfo(), [
+            '_token' => $crawler->filter('input[name="step"][value="apply"]')->closest('form')->filter('input[name="_token"]')->attr('value'),
+            'step' => 'apply',
+        ]);
+        self::assertResponseRedirects('/bank/accounts/' . $account->getPublicId());
+        $this->entityManager->clear();
+        self::assertSame(2, $this->entityManager->getRepository(BankTransaction::class)->count(['archivedAt' => null]));
     }
 
     public function testQuickEntryReopensTheFormWithTheSameAccountAndDate(): void

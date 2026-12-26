@@ -6,12 +6,12 @@ use App\Entity\CourseStore;
 
 /**
  * Enseignes et noms de magasins, compares sans tenir compte des accents, des tirets, des espaces ni des
- * majuscules: "Super U Evreux" et "Super U Évreux" sont le meme magasin, "AuchanDrive" et "Auchan Drive"
+ * majuscules: « Carrefour Marche » et « Carrefour Marché » sont le meme magasin, "AuchanDrive" et "Auchan Drive"
  * la meme chaine.
  *
  * Deux notions a ne pas confondre:
- *  - le MAGASIN: l'hypermarche Auchan et son Drive sont deux magasins (leurs prix peuvent differer);
- *  - l'ENSEIGNE, celle que l'on compare et qui porte le logo: "Auchan" pour les deux.
+ *  - le magasin: l'hypermarche Auchan et son Drive sont deux magasins (leurs prix peuvent differer);
+ *  - l'enseigne, qui sert aux comparaisons et porte le logo: "Auchan" pour les deux.
  */
 final class CourseChains
 {
@@ -56,8 +56,8 @@ final class CourseChains
     }
 
     /**
-     * Commune d'un magasin d'apres son nom: ce qui suit le nom de la chaine ("Super U Evreux" donne
-     * "Evreux"). Chaine vide quand le nom ne commence pas par la chaine, ou ne dit rien de plus.
+     * Commune d'un magasin d'apres son nom: ce qui suit le nom de la chaine (« Super U Commune » donne « Commune »).
+     * Chaine vide quand le nom ne commence pas par la chaine, ou ne dit rien de plus.
      */
     public static function commune(string $storeName, ?string $chain): string
     {
@@ -66,7 +66,7 @@ final class CourseChains
         if ($chainKey === '' || !str_starts_with(self::fold($storeName), $chainKey)) {
             return '';
         }
-        // On avance dans le nom jusqu'a avoir passe toutes les lettres de la chaine.
+        // Parcours du nom jusqu'a la derniere lettre de la chaine.
         $length = mb_strlen($storeName);
         for ($position = 1; $position <= $length; ++$position) {
             if (self::fold(mb_substr($storeName, 0, $position)) === $chainKey) {
@@ -78,21 +78,23 @@ final class CourseChains
     }
 
     /**
-     * Vrai quand deux noms designent surement le meme magasin: memes lettres, ou meme chaine suivie de
-     * la meme commune, l'une pouvant etre ecrite en plus court ("Chalons" pour
-     * "Chalons-en-Champagne").
+     * Vrai quand deux noms sont les memes, accents, majuscules, tirets et espaces mis a part. Un nom qui en prolonge un
+     * autre (« Lidl Commune » et « Lidl Commune Nord ») peut etre un second magasin: il n'est que propose
+     * (lookAlike()).
      */
-    public static function sameShop(string $nameA, ?string $chainA, string $nameB, ?string $chainB): bool
+    public static function sameShop(string $nameA, string $nameB): bool
     {
         $a = self::fold($nameA);
-        $b = self::fold($nameB);
-        if ($a === '' || $b === '') {
-            return false;
-        }
-        if ($a === $b) {
-            return true;
-        }
-        $rests = self::rests($a, $b, $chainA, $chainB);
+
+        return $a !== '' && $a === self::fold($nameB);
+    }
+
+    /**
+     * Vrai quand l'un des deux noms prolonge l'autre, dans la meme chaine: une piste a confirmer, jamais une certitude.
+     */
+    public static function extends(string $nameA, ?string $chainA, string $nameB, ?string $chainB): bool
+    {
+        $rests = self::rests(self::fold($nameA), self::fold($nameB), $chainA, $chainB);
         if ($rests === null) {
             return false;
         }
@@ -101,7 +103,7 @@ final class CourseChains
         return strlen($short) >= 5 && str_starts_with($long, $short);
     }
 
-    /** Vrai quand deux noms se ressemblent sans que ce soit sûr: meme chaine et communes a deux lettres pres. */
+    /** Vrai quand deux noms se ressemblent sans certitude: meme chaine et communes a deux lettres pres. */
     public static function lookAlike(string $nameA, ?string $chainA, string $nameB, ?string $chainB): bool
     {
         $rests = self::rests(self::fold($nameA), self::fold($nameB), $chainA, $chainB);
@@ -114,8 +116,8 @@ final class CourseChains
 
     /**
      * Ce qui suit le nom de la chaine dans deux noms de magasin (leur commune). La chaine retenue est la
-     * plus longue des deux chaines declarees par laquelle les DEUX noms commencent: un magasin range
-     * sous "Auchan" mais nomme "AuchanDrive Chalons" se compare ainsi a un "Auchan Drive".
+     * plus longue des deux chaines declarees par laquelle les deux noms commencent: un magasin range
+     * sous "Auchan" mais nomme "AuchanDrive Commune" se compare ainsi a un "Auchan Drive".
      * Null quand les noms ne partagent pas de chaine, ou quand un seul des deux est un Drive.
      *
      * @return array{0: string, 1: string}|null

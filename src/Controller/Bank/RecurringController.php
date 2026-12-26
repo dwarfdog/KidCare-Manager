@@ -8,8 +8,10 @@ use App\Form\BankRecurringRuleType;
 use App\Repository\BankRecurringRuleRepository;
 use App\Service\BankChoiceProvider;
 use App\Service\BankFixedChargesService;
+use App\Service\BankOperationsWrite;
 use App\Service\BankRecurringRuleManager;
 use App\Service\BankRequestResolver;
+use App\Service\FrenchCount;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -34,6 +36,7 @@ final class RecurringController extends AbstractController
     }
 
     #[Route('/recurring', name: 'recurring', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function recurring(Request $request, BankFixedChargesService $fixedCharges): Response
     {
         $user = $this->currentUser();
@@ -54,7 +57,7 @@ final class RecurringController extends AbstractController
             $data = $form->getData();
             try {
                 $result = $this->ruleManager->create($user, $data, (bool) ($data['catchUp'] ?? false));
-                $this->addFlash('success', sprintf('Récurrence créée : %d opération(s) générée(s).', $result['created']));
+                $this->addFlash('success', FrenchCount::format('Récurrence créée : %d opération(s) générée(s).', $result['created']));
 
                 return $this->redirectToRoute('app_bank_recurring');
             } catch (\InvalidArgumentException $exception) {
@@ -85,6 +88,7 @@ final class RecurringController extends AbstractController
     }
 
     #[Route('/recurring/{publicId}/edit', name: 'recurring_edit', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function recurringEdit(string $publicId, Request $request): Response
     {
         $user = $this->currentUser();
@@ -105,6 +109,7 @@ final class RecurringController extends AbstractController
         ], [
             'account_choices' => $this->choices->accounts($user, $rule->getAccount()),
             'category_choices' => $this->choices->categories($user, null, $rule->getCategory()),
+            'keeps_initial_category' => true,
             'member_choices' => $this->choices->members($user),
         ]);
         $form->handleRequest($request);
@@ -112,11 +117,11 @@ final class RecurringController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             try {
                 $result = $this->ruleManager->update($user, $rule, $form->getData());
-                $this->addFlash('success', sprintf(
+                $this->addFlash('success', FrenchCount::format(
                     'Récurrence modifiée : %d prévision(s) remplacée(s), %d générée(s)%s. Les opérations déjà réalisées ne changent pas.',
                     $result['replaced'],
                     $result['created'],
-                    $result['kept'] > 0 ? sprintf(', %d prévision(s) retouchée(s) à la main conservée(s)', $result['kept']) : '',
+                    $result['kept'] > 0 ? FrenchCount::format(', %d prévision(s) retouchée(s) à la main conservée(s)', $result['kept']) : '',
                 ));
 
                 return $this->redirectToRoute('app_bank_recurring');
@@ -130,12 +135,13 @@ final class RecurringController extends AbstractController
     }
 
     #[Route('/recurring/{publicId}/deactivate', name: 'recurring_deactivate', methods: ['POST'])]
+    #[BankOperationsWrite]
     public function recurringDeactivate(string $publicId, Request $request): Response
     {
         $this->requireCsrf($request, 'bank_recurring_deactivate_' . $publicId);
         $removed = $this->ruleManager->deactivate($this->currentUser(), $this->rule($publicId));
         $this->entityManager->flush();
-        $this->addFlash('warning', sprintf('Récurrence désactivée : %d opération(s) prévue(s) retirée(s). Les opérations réalisées sont conservées ; la récurrence est dans les Archives.', $removed));
+        $this->addFlash('warning', FrenchCount::format('Récurrence désactivée : %d opération(s) prévue(s) retirée(s). Les opérations réalisées sont conservées ; la récurrence est dans les Archives.', $removed));
 
         return $this->redirectToRoute('app_bank_recurring');
     }

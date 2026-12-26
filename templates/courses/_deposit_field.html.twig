@@ -1,0 +1,24 @@
+{# Consigne d'un article, saisie de la meme facon sur sa page et dans « Consignes à valider »: un montant pour un
+   article achete (le paquet entier), 0 = pas de consigne, vide = pas encore dit. Ce que les tickets proposent
+   (course_deposit_proposal) n'est jamais mis dans le champ: « Reprendre » le recopie.
+
+   Variables: name, value (nombre, texte ou null), proposal (ou null), subject (pour les lecteurs d'ecran,
+   facultatif). #}
+{% set of = subject|default('') ? ' ' ~ course_of(subject) : '' %}
+<div data-controller="course-deposit" class="space-y-1.5 text-sm">
+    <div class="flex flex-wrap items-end gap-2">
+        <label class="block w-40 text-xs font-medium text-slate-600">Consigne d'un article acheté, en €
+            <input type="text" inputmode="decimal" name="{{ name }}" value="{{ value|default(null)|course_input_number }}" placeholder="ex. 0,25" autocomplete="off" class="field mt-1 block w-full px-2.5" data-course-deposit-target="amount" aria-label="Consigne en euros pour un article acheté{{ of }}">
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm min-h-[2.75rem] sm:min-h-[2.5rem]" data-action="course-deposit#take" data-amount="0" aria-label="Pas de consigne{{ of }}">Pas de consigne</button>
+    </div>
+    {% if proposal|default(null) %}
+        <div class="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+            <p>Ticket du <a href="{{ path('app_courses_receipt_show', {publicId: proposal.receipt}) }}" class="font-medium text-brand-700 hover:underline">{{ proposal.date|date('d/m/Y') }}, {{ proposal.store }}</a> : une ligne « {{ proposal.line }} » suit cet article. Consigne possible : <strong class="font-semibold">{{ proposal.amount|money }}</strong> pour un article payé {{ proposal.paid|money }}.</p>
+            {% if proposal.same > 1 %}<p>Même montant sur {{ proposal.same }} lignes de vos tickets.</p>{% endif %}
+            {% if proposal.other > 0 %}<p class="text-amber-800">Un autre montant sur {{ proposal.other }} ligne{{ proposal.other > 1 ? 's' }} de vos tickets.</p>{% endif %}
+            {% if proposal.amount > proposal.paid %}<p class="text-amber-800">Cette consigne est plus élevée que le prix de l'article : vérifiez le ticket.</p>{% endif %}
+            <button type="button" class="btn btn-secondary btn-sm mt-1.5 touch:min-h-[2.75rem]" data-action="course-deposit#take" data-amount="{{ proposal.amount|course_input_number }}" aria-label="Reprendre la consigne du ticket{{ of }} : {{ proposal.amount|money }}">Reprendre</button>
+        </div>
+    {% endif %}
+</div>

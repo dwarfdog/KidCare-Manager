@@ -2,6 +2,8 @@
 
 namespace App\Controller;
 
+use App\Service\FrenchNumber;
+use App\Service\RequestText;
 use Psr\Log\LoggerInterface;
 use App\Twig\KidCareExtension;
 use App\Service\KidCarePaymentLedger;
@@ -198,7 +200,7 @@ class CareController extends AbstractController
         $this->assertValidCareCsrf($request);
         $payload = $this->jsonPayload($request);
 
-        $nanny = $nannyRepository->findOneByPublicId((string) ($payload['nanny'] ?? ''));
+        $nanny = $nannyRepository->findOneByPublicId(RequestText::of($payload['nanny'] ?? null));
         if (!$nanny instanceof Nanny || !$nanny->isAssignedTo($this->getUser())) {
             return $this->json(['error' => 'La nounou n\'est pas valide.'], 400);
         }
@@ -294,10 +296,10 @@ class CareController extends AbstractController
         try {
             $careManager->changeStatus(
                 $care,
-                (string) ($payload['status'] ?? Care::STATUS_PLANNED),
-                isset($payload['reason']) ? (string) $payload['reason'] : null,
+                RequestText::of($payload['status'] ?? null, Care::STATUS_PLANNED),
+                isset($payload['reason']) ? RequestText::of($payload['reason']) : null,
                 (bool) ($payload['remunerated'] ?? false),
-                isset($payload['notes']) ? (string) $payload['notes'] : null,
+                isset($payload['notes']) ? RequestText::of($payload['notes']) : null,
                 $this->confirmedFromPayload($payload),
             );
         } catch (\Throwable $exception) {
@@ -335,7 +337,7 @@ class CareController extends AbstractController
 
         return [
             'id' => $care->getPublicId(),
-            'title' => number_format($care->getHoursCount(), 2, ',', ' ') . ' h',
+            'title' => FrenchNumber::decimal($care->getHoursCount()) . ' h',
             'hours' => $care->getHoursCount(),
             'start' => $this->formatCalendarDateTime($care->getStartDateTime()),
             'end' => $this->formatCalendarDateTime($care->getEndDateTime()),
@@ -366,7 +368,7 @@ class CareController extends AbstractController
 
     private function localDateTimeFromPayload(array $payload, string $key): \DateTimeImmutable
     {
-        $value = trim((string) ($payload[$key] ?? ''));
+        $value = trim(RequestText::of($payload[$key] ?? null));
         if (preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $value) === 1) {
             $value .= ':00';
         }
@@ -406,12 +408,12 @@ class CareController extends AbstractController
     /** @return list<string> accords deja donnes par l'utilisateur pour cette modification */
     private function confirmedFromPayload(array $payload): array
     {
-        return array_values(array_intersect([CareConfirmationRequired::OVERLAP, CareConfirmationRequired::SETTLED], array_map('strval', (array) ($payload['confirm'] ?? []))));
+        return array_values(array_intersect([CareConfirmationRequired::OVERLAP, CareConfirmationRequired::SETTLED], RequestText::all((array) ($payload['confirm'] ?? []))));
     }
 
     private function childFromPayload(array $payload): ?BankHouseholdMember
     {
-        $publicId = trim((string) ($payload['member'] ?? ''));
+        $publicId = trim(RequestText::of($payload['member'] ?? null));
         if ($publicId === '' || $this->members === null) {
             return null;
         }

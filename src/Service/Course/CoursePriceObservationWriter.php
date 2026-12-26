@@ -3,6 +3,7 @@
 namespace App\Service\Course;
 
 use App\Entity\CoursePriceObservation;
+use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
 use App\Entity\CourseReceiptLine;
 use Doctrine\DBAL\ArrayParameterType;
@@ -13,17 +14,23 @@ use Doctrine\DBAL\Connection;
  * donnees: les prix « ticket » (une ligne par ligne de ticket confirme) et les prix « offer » (une ligne
  * par offre saisie non archivee).
  *
- * Personne ne l'appelle a la main dans le fil normal: App\EventListener\CoursePriceObservationListener le
- * declenche a chaque enregistrement d'un ticket, d'une ligne ou d'une offre. Il ecrit directement en SQL
- * (jamais par Doctrine), pour pouvoir tourner juste apres un enregistrement.
+ * Aucun appel direct n'est necessaire: App\EventListener\CoursePriceObservationListener le declenche a chaque
+ * enregistrement d'un ticket, d'une ligne ou d'une offre. Il ecrit directement en SQL (jamais par Doctrine), pour
+ * pouvoir tourner juste apres un enregistrement.
  *
  * Un prix « ticket » existe quand: le ticket est confirme, non archive et date; la ligne est un article
  * (ni consigne, ni remise), rattachee a un produit, de quantite et de prix positifs.
+ *
+ * Le contenu saisi sur une ligne de ticket (poids, volume ou nombre de pieces de cet achat) suit le prix:
+ * un poids ou un volume dans content_quantity / content_unit, un nombre de pieces dans unit_count. Sans poids ni volume
+ * saisi, content_quantity porte celui garde sur la ligne a la reunion de deux articles (kept_quantity); sans nombre de
+ * pieces saisi, unit_count porte le nombre d'unites garde de meme. Le
+ * lecteur (CoursePriceBook) le fait passer devant le contenu lu sur le libelle et celui de l'article.
  */
 final class CoursePriceObservationWriter
 {
     /** Colonnes comparees par verification(): tout ce qui se deduit du ticket ou de l'offre. */
-    private const DERIVED = ['user_id', 'product_id', 'store_id', 'receipt_id', 'observed_on', 'valid_until', 'unit', 'unit_price', 'paid_unit_price', 'discounted', 'quantity', 'total_amount', 'paid_amount', 'encrypted_label'];
+    private const DERIVED = ['user_id', 'product_id', 'store_id', 'receipt_id', 'observed_on', 'valid_until', 'unit', 'unit_price', 'paid_unit_price', 'discounted', 'quantity', 'total_amount', 'paid_amount', 'encrypted_label', 'content_quantity', 'content_unit', 'unit_count'];
 
     /** Change a chaque ecriture: les lecteurs s'en servent pour oublier ce qu'ils ont garde en memoire. */
     private int $generation = 0;
@@ -173,7 +180,7 @@ final class CoursePriceObservationWriter
         if ($receiptIds === []) {
             return [];
         }
-        $sql = 'SELECT l.id AS line_id, l.user_id, l.product_id, l.quantity, l.unit, l.unit_price, l.line_total, l.discount_amount, l.encrypted_raw_label, r.id AS receipt_id, r.store_id, r.purchase_date'
+        $sql = 'SELECT l.id AS line_id, l.user_id, l.product_id, l.quantity, l.unit, l.unit_price, l.line_total, l.discount_amount, l.encrypted_raw_label, l.content_quantity, l.content_unit, l.kept_quantity, l.kept_unit, l.unit_count, r.id AS receipt_id, r.store_id, r.purchase_date'
             . ' FROM course_receipt_line l INNER JOIN course_receipt r ON r.id = l.receipt_id'
             . ' WHERE r.status = ? AND r.archived_at IS NULL AND r.purchase_date IS NOT NULL AND l.kind = ? AND l.product_id IS NOT NULL';
         $params = [CourseReceipt::STATUS_CONFIRMED, CourseReceiptLine::KIND_PRODUCT];
@@ -195,6 +202,10 @@ final class CoursePriceObservationWriter
             if ($price === null) {
                 continue;
             }
+            $typed = $line['content_quantity'] !== null && $line['content_unit'] !== null && (float) $line['content_quantity'] > 0 ? number_format((float) $line['content_quantity'], 3, '.', '') : null;
+            $pieces = $typed !== null && $line['content_unit'] === CourseProduct::UNIT_PIECE;
+            // Le poids ou le volume saisi, sinon celui garde a la reunion de deux articles.
+            $weight = $typed !== null && !$pieces ? [$typed, (string) $line['content_unit']] : ($line['kept_quantity'] !== null && $line['kept_unit'] !== null ? [number_format((float) $line['kept_quantity'], 3, '.', ''), (string) $line['kept_unit']] : [null, null]);
             $rows[] = [
                 'user_id' => (int) $line['user_id'],
                 'product_id' => (int) $line['product_id'],
@@ -211,6 +222,9 @@ final class CoursePriceObservationWriter
                 'total_amount' => number_format($price['total'], 2, '.', ''),
                 'paid_amount' => number_format($price['paid'], 2, '.', ''),
                 'encrypted_label' => (string) $line['encrypted_raw_label'],
+                'content_quantity' => $weight[0],
+                'content_unit' => $weight[1],
+                'unit_count' => $pieces ? $typed : $line['unit_count'],
                 'currency' => 'EUR',
                 'recorded_at' => $now,
             ];
@@ -255,7 +269,7 @@ final class CoursePriceObservationWriter
         if ($offerIds === []) {
             return [];
         }
-        $sql = 'SELECT id, user_id, product_id, store_id, unit_price, unit, starts_on, ends_on FROM course_offer WHERE archived_at IS NULL';
+        $sql = 'SELECT id, user_id, product_id, store_id, unit_price, unit, starts_on, ends_on, content_quantity, content_unit, unit_count FROM course_offer WHERE archived_at IS NULL';
         $params = [];
         $types = [];
         if ($offerIds !== null) {
@@ -282,6 +296,9 @@ final class CoursePriceObservationWriter
                 'unit' => (string) $offer['unit'],
                 'unit_price' => number_format((float) $offer['unit_price'], 4, '.', ''),
                 'discounted' => 0,
+                'content_quantity' => $offer['content_quantity'],
+                'content_unit' => $offer['content_unit'],
+                'unit_count' => $offer['unit_count'],
                 'currency' => 'EUR',
                 'recorded_at' => $now,
             ];

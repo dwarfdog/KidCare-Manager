@@ -11,6 +11,7 @@ use App\Service\BankAnalyticsService;
 use App\Service\BankCategoryKeywords;
 use App\Service\BankChoiceProvider;
 use App\Service\BankRequestResolver;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -130,12 +131,12 @@ final class AnalyticsController extends AbstractController
 
         // Comptes: tous par defaut; une selection explicite restreint l'analyse.
         $accounts = $this->choices->sortedAccounts($user);
-        $requestedAccounts = array_map('strval', (array) ($request->query->all()['accounts'] ?? []));
+        $requestedAccounts = RequestText::all((array) ($request->query->all()['accounts'] ?? []));
         $selectedAccounts = $requestedAccounts === [] ? $accounts : array_values(array_filter($accounts, static fn ($account): bool => in_array($account->getPublicId(), $requestedAccounts, true)));
         $accountIds = count($selectedAccounts) === count($accounts) ? null : array_map(static fn ($account): int => (int) $account->getId(), $selectedAccounts);
 
         $categories = $this->analytics->categoriesWithData($user);
-        $requestedCategories = array_map('strval', (array) ($request->query->all()['categories'] ?? []));
+        $requestedCategories = RequestText::all((array) ($request->query->all()['categories'] ?? []));
         $selectedCategories = array_values(array_filter($categories, static fn (BankCategory $category): bool => in_array($category->getPublicId(), $requestedCategories, true)));
         $categoryIds = array_map(static fn (BankCategory $category): int => (int) $category->getId(), $selectedCategories);
         $direction = $request->query->get('direction') === 'income' ? 'income' : 'expense';

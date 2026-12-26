@@ -52,8 +52,16 @@ class CourseAttachment
     #[ORM\Column(options: ['default' => false])]
     private bool $encrypted = false;
 
+    /** Vrai quand l'image a ete envoyee « Sans retouche »: aucune version legere ne la remplace. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $keptAsSent = false;
+
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
+
+    /** Perte du fichier acceptee (app:courses:ticket-files --accept-missing): son absence n'est pas une erreur. */
+    #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
+    private ?\DateTimeInterface $missingAcceptedAt = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
@@ -151,6 +159,18 @@ class CourseAttachment
         return $this;
     }
 
+    public function isKeptAsSent(): bool
+    {
+        return $this->keptAsSent;
+    }
+
+    public function setKeptAsSent(bool $keptAsSent): static
+    {
+        $this->keptAsSent = $keptAsSent;
+
+        return $this;
+    }
+
     public function getArchivedAt(): ?\DateTimeInterface
     {
         return $this->archivedAt;
@@ -166,6 +186,18 @@ class CourseAttachment
     public function isArchived(): bool
     {
         return $this->archivedAt !== null;
+    }
+
+    public function getMissingAcceptedAt(): ?\DateTimeInterface
+    {
+        return $this->missingAcceptedAt;
+    }
+
+    public function setMissingAcceptedAt(?\DateTimeInterface $missingAcceptedAt): static
+    {
+        $this->missingAcceptedAt = $missingAcceptedAt;
+
+        return $this;
     }
 
     public function getCreatedAt(): \DateTimeInterface

@@ -26,7 +26,6 @@ final class Version20261130153938 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        // this up() migration is auto-generated, please modify it to your needs
         $this->addSql('CREATE TABLE course_receipt_payment (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, receipt_id INTEGER NOT NULL, user_id INTEGER NOT NULL, account_id INTEGER DEFAULT NULL, bank_transaction_id INTEGER DEFAULT NULL, public_id VARCHAR(26) NOT NULL, kind VARCHAR(16) NOT NULL, amount NUMERIC(12, 2) NOT NULL, attached_existing BOOLEAN DEFAULT 0 NOT NULL, previous_state CLOB DEFAULT NULL --(DC2Type:json)
         , position INTEGER DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT FK_5F2919A12B5CA896 FOREIGN KEY (receipt_id) REFERENCES course_receipt (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_5F2919A1A76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_5F2919A19B6B5FBA FOREIGN KEY (account_id) REFERENCES bank_account (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_5F2919A1B898B7D6 FOREIGN KEY (bank_transaction_id) REFERENCES bank_transaction (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE)');
         $this->addSql('CREATE UNIQUE INDEX UNIQ_5F2919A1B5B48B91 ON course_receipt_payment (public_id)');
@@ -62,7 +61,6 @@ final class Version20261130153938 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        // this down() migration is auto-generated, please modify it to your needs
         $this->addSql('DROP TABLE course_receipt_payment');
         $this->addSql('CREATE TEMPORARY TABLE __temp__course_product AS SELECT id, user_id, category_id, public_id, encrypted_name, default_unit, package_quantity, archived_at, created_at FROM course_product');
         $this->addSql('DROP TABLE course_product');

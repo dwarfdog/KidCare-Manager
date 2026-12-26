@@ -10,6 +10,13 @@ export default class extends Controller {
 
     connect() {
         this.confirmed = false;
+        // Un envoi arrete ne vaut plus confirmation (templates/_early_submit.html.twig).
+        this.release = () => { this.confirmed = false; };
+        window.addEventListener('submit:released', this.release);
+    }
+
+    disconnect() {
+        window.removeEventListener('submit:released', this.release);
     }
 
     async submit(event) {

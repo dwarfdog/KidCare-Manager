@@ -13,15 +13,15 @@ use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 
 /**
- * Seconde etape de connexion, facultative: chacun l'active dans son compte.
+ * Seconde etape de connexion, facultative, activable par chaque utilisateur dans son compte.
  *
- *  - Un code a six chiffres d'une application d'authentification (TOTP), demande apres le mot de passe a
- *    chaque connexion par mot de passe; pas au retour par « se souvenir de moi » (config/packages/scheb_2fa.yaml).
+ *  - Un code a six chiffres d'une application d'authentification (TOTP), demande apres le mot de passe a chaque
+ *    connexion par mot de passe; pas au retour par « se souvenir de moi » (config/packages/scheb_2fa.yaml).
  *  - Dix codes de secours a usage unique, montres une seule fois, regenerables.
- *  - Le secret est chiffre dans la base (cle des donnees bancaires); des codes de secours, la base ne garde
- *    qu'une empreinte calculee avec le secret de l'application.
- *  - Les codes faux sont comptes par compte: au-dela de la limite (framework.rate_limiter.second_step),
- *    plus aucun code n'est accepte jusqu'a la fin du delai, a la connexion comme dans l'ecran du compte.
+ *  - Le secret est chiffre dans la base (cle des donnees bancaires); des codes de secours, la base ne garde qu'une
+ *    empreinte calculee avec le secret de l'application.
+ *  - Les codes faux sont comptes par compte: au-dela de la limite (framework.rate_limiter.second_step), plus aucun code
+ *    n'est accepte jusqu'a la fin du delai, a la connexion comme dans l'ecran du compte.
  */
 final class SecondStep
 {

@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\FrenchCount;
 use App\Service\KidCareContext;
 use App\Service\CareCycleGenerator;
 use App\Service\BankAccountManager;
@@ -21,6 +22,7 @@ use App\Service\ActivityLogger;
 use App\Service\ApplicationSettings;
 use App\Service\NannyManager;
 use App\Service\NannyRateManager;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -210,7 +212,7 @@ class NannyController extends AbstractController
         }
         $weeks = [];
         foreach ($request->request->all('cycle') as $week) {
-            $ids = array_values(array_filter(array_map('strval', (array) $week), static fn (string $id): bool => isset($allowed[$id])));
+            $ids = array_values(array_filter(RequestText::all((array) $week), static fn (string $id): bool => isset($allowed[$id])));
             if ($ids !== []) {
                 $weeks[] = $ids;
             }
@@ -238,7 +240,7 @@ class NannyController extends AbstractController
         } catch (\DomainException $exception) {
             $this->addFlash('error', $exception->getMessage());
         }
-        $this->addFlash('success', $created > 0 ? sprintf('Réglages enregistrés. %d garde(s) créée(s) par le cycle.', $created) : 'Réglages enregistrés.');
+        $this->addFlash('success', $created > 0 ? FrenchCount::format('Réglages enregistrés. %d garde(s) créée(s) par le cycle.', $created) : 'Réglages enregistrés.');
 
         return $this->redirectToRoute('app_nanny_show', ['publicId' => $publicId]);
     }

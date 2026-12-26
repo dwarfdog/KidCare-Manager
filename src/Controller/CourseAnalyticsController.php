@@ -5,11 +5,14 @@ namespace App\Controller;
 use App\Entity\CourseProduct;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductRepository;
+use App\Service\Course\CourseArticles;
 use App\Service\Course\CourseCatalog;
+use App\Service\Course\CourseOrder;
 use App\Service\Course\CoursePriceAlerts;
 use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductOrganizer;
 use App\Service\Course\CourseProductPriceAnalyticsService;
+use App\Service\RequestText;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,9 +29,9 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class CourseAnalyticsController extends AbstractController
 {
     #[Route('', name: '', methods: ['GET'])]
-    public function index(Request $request, CourseProductRepository $productRepository, CourseProductGroupRepository $groupRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseProductPriceAnalyticsService $analytics, CourseCatalog $catalog, CoursePriceAlerts $alerts): Response
+    public function index(Request $request, CourseProductRepository $productRepository, CourseProductGroupRepository $groupRepository, CourseProductManager $productManager, CourseProductOrganizer $organizer, CourseProductPriceAnalyticsService $analytics, CourseCatalog $catalog, CoursePriceAlerts $alerts, CourseArticles $articles): Response
     {
-        $context = $this->context($request, $productRepository, $productManager, $analytics);
+        $context = $this->context($request, $productRepository, $productManager, $analytics, $articles);
         // Ce qui a bouge sur les produits d'habitude, sur la vue d'ensemble seulement.
         $context['alerts'] = $context['selectedProduct'] === null && trim((string) $request->query->get('group', '')) === '' ? $alerts->forUser($this->getUser()) : [];
         $context['alertRule'] = $alerts->rule();
@@ -40,11 +43,14 @@ final class CourseAnalyticsController extends AbstractController
         if ($group !== null && !$group->isArchived()) {
             $members = array_values(array_filter($context['products'], static fn (CourseProduct $product): bool => $product->getGroup() === $group));
             $catalogue = $analytics->catalogue($this->getUser(), $members);
+            $entry = $catalog->entry($this->getUser(), 'g' . $group->getPublicId());
 
             return $this->render('courses/analytics.html.twig', [
                 'selectedProduct' => null,
-                'selectedGroup' => $catalogue['groups'][0] ?? ['group' => $group, 'name' => $organizer->groupName($group), 'articles' => [], 'chains' => [], 'image' => null, 'category' => ''],
-                'chart' => $analytics->evolutionByChain($this->getUser(), $members),
+                'selectedGroup' => $catalogue['groups'][0] ?? ['group' => $group, 'name' => $organizer->groupName($group), 'articles' => [], 'image' => null, 'category' => ''],
+                // Les memes lignes que la fiche du type.
+                'typePrices' => $entry !== null ? $catalog->chainPrices($this->getUser(), $entry) : [],
+                'chart' => $analytics->evolutionByChain($this->getUser(), $members, $entry),
                 'changes' => [],
                 'basket' => ['stores' => [], 'products' => []],
             ] + $context);
@@ -72,84 +78,65 @@ final class CourseAnalyticsController extends AbstractController
         $user = $this->getUser();
         $built = $catalog->build($user);
         $entries = [];
-        foreach (array_slice(array_unique(array_map('strval', (array) $request->query->all('k'))), 0, 4) as $key) {
+        foreach (array_slice(array_unique(RequestText::all((array) $request->query->all('k'))), 0, 4) as $key) {
             $entry = $catalog->entry($user, $key);
             if ($entry !== null) {
                 $entries[$key] = $entry;
             }
         }
 
-        // Une ligne par enseigne, une colonne par produit; le moins cher de chaque colonne est marque.
+        // Une ligne par enseigne, une colonne par produit; le moins cher de chaque colonne est marque (« cheapest »).
         $cells = [];
-        $best = [];
-        // Un prix ancien n'est « le moins cher » que si aucune enseigne n'a de prix recent.
-        $bestOld = [];
-        // Nombre d'enseignes ou le prix du produit se compare: « le moins cher » n'a de sens qu'a partir de deux.
-        $rivals = [];
         foreach ($entries as $key => $entry) {
             foreach ($catalog->chainPrices($user, $entry) as $row) {
                 $cells[$row['chain']['key']][$key] = $row;
-                if ($row['comparable']) {
-                    $rivals[$key] = ($rivals[$key] ?? 0) + 1;
-                    if (!isset($best[$key]) || [$row['old'], $row['value']] < [$bestOld[$key], $best[$key]]) {
-                        $best[$key] = $row['value'];
-                        $bestOld[$key] = $row['old'];
-                    }
-                }
             }
         }
         $chains = array_values(array_filter($built['chains'], static fn (array $chain): bool => isset($cells[$chain['key']])));
-        usort($chains, static fn (array $a, array $b): int => [!$a['usual'], $a['name']] <=> [!$b['usual'], $b['name']]);
+        usort($chains, static fn (array $a, array $b): int => [!$a['usual']] <=> [!$b['usual']] ?: CourseOrder::compare($a['name'], $b['name']));
 
-        // Une courbe par produit, tous achats confondus; seuls les produits compares dans la meme unite partagent le graphique.
-        $series = [];
-        $unitLabel = null;
+        // Une courbe par produit, tous achats confondus; un graphique par unite de comparaison (kilo, litre, oeuf...).
+        // Un produit garde sa couleur d'un graphique a l'autre. Sans aucun prix a dessiner, il est cite avec sa raison.
+        $charts = [];
         $apart = [];
         $slot = 0;
         foreach ($entries as $entry) {
-            $unitLabel ??= $entry['unitLabel'];
             $index = $slot++;
-            if ($entry['unitLabel'] !== $unitLabel) {
-                $apart[] = $entry['name'];
-                continue;
-            }
+            $history = $catalog->history($user, $entry);
             $points = [];
-            foreach ($catalog->history($user, $entry)['series'] as $one) {
+            foreach ($history['series'] as $one) {
                 foreach ($one['points'] as $point) {
                     $points[] = ['label' => $one['chain']] + $point;
                 }
             }
             usort($points, static fn (array $a, array $b): int => $a['t'] <=> $b['t']);
-            if ($points !== []) {
-                $series[] = ['chain' => $entry['name'], 'slot' => $index, 'points' => $points];
+            if ($points === []) {
+                $apart[] = ['name' => $entry['name'], 'unitLabel' => $entry['unitLabel'], 'purchases' => count($history['rows'])];
+                continue;
             }
+            $charts[$entry['unitLabel']] ??= ['hasData' => true, 'unitLabel' => $entry['unitLabel'], 'series' => []];
+            $charts[$entry['unitLabel']]['series'][] = ['chain' => $entry['name'], 'slot' => $index, 'points' => $points];
         }
 
         return $this->render('courses/_compare.html.twig', [
             'entries' => $entries,
             'chains' => $chains,
             'cells' => $cells,
-            'best' => $best,
-            'bestOld' => $bestOld,
-            'rivals' => $rivals,
-            'chart' => ['hasData' => $series !== [], 'unitLabel' => (string) $unitLabel, 'series' => $series],
-            'points' => array_sum(array_map(static fn (array $one): int => count($one['points']), $series)),
+            'charts' => array_values($charts),
             'apart' => $apart,
         ]);
     }
 
     /** @return array<string, mixed> */
-    private function context(Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseProductPriceAnalyticsService $analytics): array
+    private function context(Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseProductPriceAnalyticsService $analytics, CourseArticles $articles): array
     {
         $user = $this->getUser();
-        $products = $productRepository->findActiveForUser($user);
-        // Par ordre alphabetique: la liste compte vite des centaines de produits.
-        usort($products, static fn (CourseProduct $a, CourseProduct $b): int => strcasecmp($productManager->name($a), $productManager->name($b)));
+        // Par ordre alphabetique du nom montre: la liste compte vite des centaines d'articles.
+        $products = CourseOrder::sort($productRepository->findActiveForUser($user), $articles->label(...));
         $selected = $this->selectedProduct($request, $products);
 
         return [
             'products' => $products,
-            'productManager' => $productManager,
             'selectedProduct' => $selected,
             'evolution' => $selected !== null ? $analytics->evolution($user, $selected) : null,
             'comparison' => $selected !== null ? $analytics->latestPricesByStore($user, $selected) : [],

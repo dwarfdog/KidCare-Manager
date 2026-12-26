@@ -8,7 +8,7 @@ use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Lecteur d'une forme de ticket decrite par l'utilisateur (App\Entity\CourseReceiptFormat).
+ * Lecteur d'une forme de ticket decrite dans les reglages du compte (App\Entity\CourseReceiptFormat).
  *
  * La description dit:
  *  - a quel texte reconnaitre le ticket, ou commencent et ou finissent les articles;
@@ -174,7 +174,7 @@ final class ConfigurableReader extends AbstractReceiptReader
         for ($index = $start; $index < $end && $hasTotal; ++$index) {
             $line = $lines[$index];
 
-            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')\s*\S{0,3}$/u', $line, $m) === 1 && $items !== []) {
+            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')\s*(?:\S{0,3}|(?:€|EUR|E)?' . self::VAT_CODE . ')$/u', $line, $m) === 1 && $items !== []) {
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 $openLabel = null;
                 continue;
@@ -252,7 +252,7 @@ final class ConfigurableReader extends AbstractReceiptReader
             $fallback = null;
             foreach ($lines as $number => $line) {
                 $folded = $this->fold($line);
-                if (!str_contains($folded, $word) || preg_match('/(' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu', $line, $m) !== 1) {
+                if (!str_contains($folded, $word) || preg_match('/(' . self::THOUSANDS . '|' . self::M . ')\s*(?:€|EUR|E)?\s*$/iu', $line, $m) !== 1) {
                     continue;
                 }
                 if (!$wantsSubtotal && preg_match($subtotal, $folded) === 1) {
@@ -268,7 +268,7 @@ final class ConfigurableReader extends AbstractReceiptReader
         // Remises imprimees entre la fin des articles (un sous-total, souvent) et le total: elles font
         // partie de la somme payee, et sont gardees comme lignes d'ajustement.
         for ($index = $end + 1; $totalLine !== null && $index < $totalLine; ++$index) {
-            if (preg_match('/^(?<label>\p{L}.*?)\s+-\s?(?<amount>' . self::M . ')\s*\S{0,3}$/u', $lines[$index], $m) === 1 && preg_match(self::PAYMENT, $lines[$index]) !== 1) {
+            if (preg_match('/^(?<label>\p{L}.*?)\s+-\s?(?<amount>' . self::M . ')\s*(?:\S{0,3}|(?:€|EUR|E)?' . self::VAT_CODE . ')$/u', $lines[$index], $m) === 1 && preg_match(self::PAYMENT, $lines[$index]) !== 1) {
                 $items[] = $this->adjustment($this->label($m['label']), -$this->money($m['amount']));
             }
         }
@@ -299,9 +299,10 @@ final class ConfigurableReader extends AbstractReceiptReader
     }
 
     /**
-     * Expression qui lit une ligne d'article d'apres les colonnes decrites. Sans libelle sur la ligne
-     * (libelle au-dessus ou en dessous), la ligne est lue precedee d'un espace: chaque valeur est alors
-     * attendue apres un espace, la premiere comprise.
+     * Expression qui lit une ligne d'article d'apres les colonnes decrites.
+     *
+     * Sans libelle sur la ligne (libelle au-dessus ou en dessous), la ligne est lue precedee d'un espace: chaque valeur
+     * est alors attendue apres un espace, la premiere comprise. Un code de TVA en fin de ligne est admis sans etre decrit.
      */
     private function pattern(bool $withLabel): string
     {
@@ -322,14 +323,14 @@ final class ConfigurableReader extends AbstractReceiptReader
         };
 
         if (!$withLabel) {
-            return '/^' . $trailing([...$this->config['before'], ...$this->config['after']]) . '\s*$/u';
+            return '/^' . $trailing([...$this->config['before'], ...$this->config['after']]) . self::VAT_CODE . '\s*$/u';
         }
         $before = '';
         foreach ($this->config['before'] as $column) {
             $before .= $column === self::COLUMN_SKIP_OPTIONAL ? '(?:\S+\s+)?' : $token($column) . '\s+';
         }
 
-        return '/^\s*' . $before . '(?<label>.+?)' . $trailing($this->config['after']) . '\s*$/u';
+        return '/^\s*' . $before . '(?<label>.+?)' . $trailing($this->config['after']) . self::VAT_CODE . '\s*$/u';
     }
 
     /**
@@ -346,18 +347,22 @@ final class ConfigurableReader extends AbstractReceiptReader
         }
         $quantity = 1.0;
         $unit = CourseProduct::UNIT_PIECE;
+        $unsure = false;
         if (($m['qty'] ?? '') !== '') {
             $quantity = $this->money($m['qty']);
             if ($quantity <= 0) {
                 $quantity = 1.0;
+                $unsure = true;
             } elseif (preg_match('/[.,]/', $m['qty']) === 1) {
                 $unit = CourseProduct::UNIT_KG;
             }
         }
         $unitPrice = ($m['unit'] ?? '') !== '' ? $this->money($m['unit']) : round($total / $quantity, 4);
+        // Un prix a l'unite calcule d'apres la quantite est a verifier; a l'unite, c'est le montant lui-meme.
+        $unsure = $unsure || (($m['unit'] ?? '') === '' && abs($quantity - 1.0) >= 0.0005);
         $barcode = ($m['barcode'] ?? '') !== '' ? $m['barcode'] : null;
 
-        return $this->product($label, $quantity, $unit, $unitPrice, $total, null, 0.0, $barcode);
+        return $this->product($label, $quantity, $unit, $unitPrice, $total, $unsure ? CourseReceiptLine::CONFIDENCE_MEDIUM : null, 0.0, $barcode);
     }
 
     /**

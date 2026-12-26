@@ -56,7 +56,7 @@ final class BankLifecycleTest extends KernelTestCase
         $this->entityManager->flush();
     }
 
-    // ---------------------------------------------------------------- Recurrences
+    // Recurrences.
 
     public function testGenerationIsIdempotent(): void
     {
@@ -166,9 +166,11 @@ final class BankLifecycleTest extends KernelTestCase
     }
 
     /**
-     * Une recurrence « virement » cree deux jambes par occurrence: la sortie sur le compte de la regle et
-     * l'entree sur le compte cible. Modifier ou desactiver la regle doit retirer les deux, sinon l'entree
-     * reste seule sur le compte cible, fausse sa prevision et pointe vers une operation disparue.
+     * Une recurrence « virement » cree deux jambes par occurrence: la sortie sur le compte de la regle et l'entree sur
+     * le compte cible.
+     *
+     * Modifier ou desactiver la regle doit retirer les deux, sinon l'entree reste seule sur le compte cible, fausse sa
+     * prevision et pointe vers une operation disparue.
      */
     public function testEditingOrDeactivatingATransferRuleLeavesNoOrphanLeg(): void
     {
@@ -226,7 +228,7 @@ final class BankLifecycleTest extends KernelTestCase
         self::assertSame($this->today->modify('+7 days')->format('Y-m-d'), $statistics->nextSalaryDate($this->user, $this->today)?->format('Y-m-d'));
     }
 
-    // ---------------------------------------------------------------------- Prets
+    // Prets.
 
     public function testRemainingCapitalFollowsTheInstallments(): void
     {
@@ -401,7 +403,7 @@ final class BankLifecycleTest extends KernelTestCase
         self::assertNotNull($simulation['feasible_from'], 'Supportable une fois le pret en cours termine.');
     }
 
-    // --------------------------------------------------------------------- Alertes
+    // Alertes.
 
     public function testOneNotificationPerUnverifiedOperationAndItClosesOnVerification(): void
     {
@@ -426,7 +428,7 @@ final class BankLifecycleTest extends KernelTestCase
         self::assertSame(0, $notifications->generateBankAlertsFor($this->user));
     }
 
-    // -------------------------------------------------------------------- Garde-fous
+    // Garde-fous.
 
     public function testARealOperationCannotBeDatedInTheFuture(): void
     {
@@ -447,7 +449,7 @@ final class BankLifecycleTest extends KernelTestCase
         ]);
     }
 
-    // ----------------------------------------------------------------------- Outils
+    // Outils.
 
     private function rule(float $amount, \DateTimeImmutable $start, bool $catchUp = false): BankRecurringRule
     {

@@ -70,17 +70,17 @@ class BankCategoryRepository extends ServiceEntityRepository
             ->getSingleScalarResult();
     }
 
-    public function findOneByName(User $user, string $name): ?BankCategory
+    /**
+     * Categories actives portant ce nom, sans distinction de majuscules. Le nom ne designe une categorie que si la
+     * liste n'en contient qu'une.
+     *
+     * @return list<BankCategory>
+     */
+    public function findActiveNamed(User $user, string $name): array
     {
-        return $this->createQueryBuilder('c')
-            ->andWhere('c.user = :user')
-            ->andWhere('LOWER(c.name) = LOWER(:name)')
-            ->andWhere('c.archivedAt IS NULL')
-            ->setParameter('user', $user)
-            ->setParameter('name', $name)
-            ->setMaxResults(1)
-            ->getQuery()
-            ->getOneOrNullResult();
+        $name = mb_strtolower($name);
+
+        return array_values(array_filter($this->findActiveForUser($user), static fn (BankCategory $category): bool => mb_strtolower($category->getName()) === $name));
     }
 
     /** @return BankCategory[] */

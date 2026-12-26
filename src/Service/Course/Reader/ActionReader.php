@@ -5,10 +5,7 @@ namespace App\Service\Course\Reader;
 use App\Entity\CourseProduct;
 use App\Model\CourseParsedReceipt;
 
-/**
- * Ticket Action: "numero d'article  prix  quantite  code de TVA  montant", puis le libelle sur une
- * ou deux lignes.
- */
+/** Ticket Action: "numero d'article  prix  quantite  code de TVA  montant", puis le libelle sur une ou deux lignes. */
 final class ActionReader extends AbstractReceiptReader
 {
     public function name(): string
@@ -23,8 +20,8 @@ final class ActionReader extends AbstractReceiptReader
 
     public function read(array $lines): CourseParsedReceipt
     {
-        $end = $this->indexOf($lines, '/^TOTAL\s+T[TI][CI]\b/i') ?? count($lines);
-        $head = '/^(?<code>\d{5,9})\s+(?<unit>' . self::M . ')\s+(?<qty>\d{1,3})\s+\d\s+(?<total>-?' . self::M . ')$/';
+        $end = $this->indexOf($lines, '/^' . self::TOTAL_WORD . '\s+T[TI][CI]\b/i') ?? count($lines);
+        $head = '/^(?<code>\d{5,9})\s+(?<unit>' . self::M . ')\s+(?<qty>\d{1,3})\s+\d\s+(?<total>-?' . self::M . ')' . self::VAT_CODE . '$/u';
 
         $items = [];
         $current = null;
@@ -45,7 +42,7 @@ final class ActionReader extends AbstractReceiptReader
             if ($current === null) {
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $flush();
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 continue;
@@ -54,7 +51,7 @@ final class ActionReader extends AbstractReceiptReader
         }
         $flush();
 
-        $total = isset($lines[$end]) && preg_match('/(' . self::M . ')/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($lines[$end]) ? $this->amountIn($lines[$end]) : null;
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 6); $index < $stop; ++$index) {
             if (preg_match('/^(?<label>Carte|CB|Esp[eè]ces|Ch[eè]que|Bon|Avoir)[^\d]*\s+(?<amount>' . self::M . ')$/iu', $lines[$index], $m) === 1) {

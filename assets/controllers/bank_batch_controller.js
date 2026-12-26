@@ -1,5 +1,6 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS } from '../lib/money-text';
 
 /*
  * Actions par lot sur une liste d'operations: cases a cocher, barre d'actions avec le nombre et le
@@ -69,6 +70,6 @@ export default class extends Controller {
     }
 
     money(amount) {
-        return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(amount);
+        return EUROS.format(amount);
     }
 }

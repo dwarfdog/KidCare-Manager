@@ -9,19 +9,38 @@ use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
 use App\Entity\MonthlyPayment;
 use App\Entity\User;
-use App\Repository\BankCategoryRepository;
 use App\Repository\BankTransactionRepository;
+use App\Repository\BankTransactionSplitRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 final class KidCareBankBridge
 {
     public function __construct(
         private readonly BankEncryptionService $encryption,
-        private readonly BankCategoryRepository $categoryRepository,
+        private readonly BankReferenceCategories $referenceCategories,
         private readonly BankTransactionRepository $transactionRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly BankTransactionSplitRepository $splits,
     ) {
+    }
+
+    /**
+     * Categorie de l'operation d'un versement: celle choisie, sinon celle prise d'office pour les versements de garde.
+     *
+     * @throws \InvalidArgumentException si la categorie choisie est archivee ou n'est pas une categorie de depense, ou si aucune n'est active a defaut de choix
+     */
+    public function expenseCategory(User $user, ?BankCategory $chosen): BankCategory
+    {
+        if ($chosen?->isArchived()) {
+            throw new \InvalidArgumentException(sprintf('La catégorie « %s » de la Banque est archivée. Rien n\'a été enregistré : choisissez une catégorie en service.', $chosen->getName()));
+        }
+
+        if ($chosen !== null && $chosen->getType() !== BankCategory::TYPE_EXPENSE) {
+            throw new \InvalidArgumentException(sprintf('La catégorie « %s » de la Banque n\'est pas une catégorie de dépense. Rien n\'a été enregistré : choisissez une catégorie de dépense.', $chosen->getName()));
+        }
+
+        return $chosen ?? $this->referenceCategories->retain($user, BankReferenceCategories::NANNY);
     }
 
     /**
@@ -43,7 +62,7 @@ final class KidCareBankBridge
         if ($installment->getAmount() <= 0) {
             throw new \InvalidArgumentException('Seul un versement positif peut être reporté dans la banque.');
         }
-        $category ??= $this->categoryRepository->findOneByName($user, 'Nounou');
+        $category = $this->expenseCategory($user, $category);
         $label ??= sprintf('Garde - %s - %s', $payment->getNannyDisplayName(), KidCareExtension::monthLabel($payment->getMonth()));
         $date = $installment->getPaidOn();
         $transaction = (new BankTransaction())
@@ -55,7 +74,8 @@ final class KidCareBankBridge
             ->setSignedAmount($installment->getAmount(), BankTransaction::TYPE_EXPENSE)
             ->setStatus(\DateTimeImmutable::createFromInterface($date)->setTime(0, 0) > new \DateTimeImmutable('today') ? BankTransaction::STATUS_PLANNED : BankTransaction::STATUS_REAL)
             ->setSource(BankTransaction::SOURCE_KIDCARE)
-            ->setMonthlyPayment($payment);
+            ->setMonthlyPayment($payment)
+            ->setMember($account->getDefaultMember());
         $this->entityManager->persist($transaction);
         $installment->setBankTransaction($transaction);
         $this->auditLogger->record($user, 'bank.kidcare.create_payment_transaction', 'bank_transaction', $transaction->getPublicId(), [
@@ -67,20 +87,45 @@ final class KidCareBankBridge
         return $transaction;
     }
 
-    /** Supprime l'operation de banque d'un versement que l'on retire. */
+    /**
+     * Operations de la Banque portees par un versement: la sienne et, si elle est devenue un virement interne,
+     * l'operation miroir.
+     *
+     * @return list<BankTransaction>
+     */
+    public function installmentTransactions(MonthlyPaymentInstallment $installment): array
+    {
+        $transaction = $installment->getBankTransaction();
+        if ($transaction === null) {
+            return [];
+        }
+        $mirror = $transaction->getMirrorTransaction();
+
+        return $mirror === null ? [$transaction] : [$transaction, $mirror];
+    }
+
+    /**
+     * Supprime l'operation de banque d'un versement retire, son miroir s'il s'agit d'un virement interne, et leurs
+     * ventilations (SQLite n'applique pas ON DELETE CASCADE).
+     */
     public function deleteInstallmentTransaction(User $user, MonthlyPaymentInstallment $installment): bool
     {
         $transaction = $installment->getBankTransaction();
         if ($transaction === null || $transaction->getUser() !== $user) {
             return false;
         }
-        $publicId = $transaction->getPublicId();
+        $transactions = $this->installmentTransactions($installment);
         $installment->setBankTransaction(null);
-        $this->entityManager->remove($transaction);
-        $this->auditLogger->record($user, 'bank.kidcare.delete_payment_transaction', 'bank_transaction', $publicId, [
-            'payment' => $installment->getPayment()?->getPublicId(),
-            'installment' => $installment->getPublicId(),
-        ]);
+        foreach ($transactions as $removed) {
+            foreach ($this->splits->findForTransaction($removed) as $split) {
+                $this->entityManager->remove($split);
+            }
+            $this->entityManager->remove($removed);
+            $this->auditLogger->record($user, 'bank.kidcare.delete_payment_transaction', 'bank_transaction', $removed->getPublicId(), [
+                'payment' => $installment->getPayment()?->getPublicId(),
+                'installment' => $installment->getPublicId(),
+            ]);
+        }
 
         return true;
     }

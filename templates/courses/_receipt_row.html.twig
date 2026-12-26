@@ -1,0 +1,18 @@
+{# Un ticket confirme dans l'historique (CourseReceiptController::receipts): `receipt`, `storeManager`, `period` (cle
+   de sa periode, absente hors de sa page). Aussi rendu seul, pour une recherche qui trouve un ticket d'une autre
+   page. #}
+<tr class="tap-row relative hover:bg-slate-50" data-row-search-target="row" data-row-key="{{ receipt.publicId }}" data-period="{{ period|default('') }}">
+    {% set bank_note = receipt.bankedAmount > 0 ? '' : (receipt.hasLostBankOperation ? 'plus d\'opération dans la Banque' : 'hors Banque') %}
+    {% set by_you %}{% if not receipt.autoConfirmed %}<span class="relative z-10 inline-flex text-brand-700" role="img" tabindex="0" aria-label="Confirmé par vous" data-tippy-content="Confirmé par vous : vous avez relu ce ticket avant de le confirmer."><i class="fa-solid fa-user-check" aria-hidden="true"></i></span>{% endif %}{% endset %}
+    <td class="whitespace-nowrap px-5 py-3 font-medium max-sm:h-12"><a href="{{ path('app_courses_receipt_show', {publicId: receipt.publicId}) }}" class="after:absolute after:inset-0 after:content-[''] hover:underline">{{ receipt.purchaseDate|date('d/m/Y') }}</a></td>
+    <td class="px-3 py-3 text-slate-700">{% if receipt.store %}{{ storeManager.name(receipt.store) }}{% else %}<span class="text-slate-500">Magasin inconnu</span>{% endif %}
+        <span class="ml-1 inline-flex flex-wrap items-center gap-1 align-middle sm:hidden">
+        {{ by_you }}
+        {% if bank_note %}<span class="badge bg-slate-100 text-slate-700 ring-slate-500/20">{{ bank_note }}</span>{% endif %}
+        </span></td>
+    <td class="hidden px-3 py-3 sm:table-cell" data-sort-value="{{ [receipt.autoConfirmed ? '' : 'Confirmé par vous', bank_note]|join(' ')|trim }}">
+        {{ by_you }}
+        {% if bank_note %}<span class="badge bg-slate-100 text-slate-700 ring-slate-500/20" data-tippy-content="{{ receipt.hasLostBankOperation ? 'L\'opération de ce ticket a été archivée ou supprimée dans la Banque : elle n\'y compte plus.' : 'Rien n\'a été écrit dans la Banque pour ce ticket.' }}">{{ bank_note }}</span>{% endif %}
+    </td>
+    <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums">{{ receipt.totalAmount|money }}</td>
+</tr>

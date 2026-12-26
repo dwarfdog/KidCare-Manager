@@ -41,9 +41,9 @@ final class Version20261203150000 extends AbstractMigration
     }
 
     /**
-     * Prix des tickets confirmes: une ligne par ligne d'article rattachee a un produit. Le calcul est celui
-     * de App\Service\Course\CoursePriceObservationWriter::ticketPrice(), recopie ici pour que la migration
-     * reste rejouable telle quelle meme si ce service change un jour.
+     * Prix des tickets confirmes: une ligne par ligne d'article rattachee a un produit. Le calcul est celui de
+     * App\Service\Course\CoursePriceObservationWriter::ticketPrice(), recopie ici pour que la migration reste rejouable
+     * telle quelle independamment des evolutions de ce service.
      */
     public function postUp(Schema $schema): void
     {

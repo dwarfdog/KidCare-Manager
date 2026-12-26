@@ -4,9 +4,9 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="mx-auto max-w-xl">
+{{ include('components/_page_header.html.twig', {title: 'Nouvelle liste de courses', back: {url: path('app_courses_shopping_lists'), label: 'Listes de courses'}}) }}
+<div class="max-w-xl">
     <div class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 class="mb-6 text-lg font-semibold">Nouvelle liste de courses</h1>
         {{ form_start(form) }}
             {{ form_widget(form) }}
             <div class="mt-4 flex flex-wrap gap-3">

@@ -45,6 +45,39 @@ class BankAttachmentRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('a')->andWhere('a.user=:user')->andWhere('a.archivedAt IS NOT NULL')->setParameter('user', $user)->orderBy('a.archivedAt', 'DESC')->getQuery()->getResult();
     }
 
+    /** Nombre de pieces jointes d'une operation, archivees comprises: toutes la designent encore. */
+    public function countAllForTransaction(BankTransaction $transaction): int
+    {
+        return $transaction->getId() === null ? 0 : $this->count(['transaction' => $transaction]);
+    }
+
+    /**
+     * Pieces jointes actives de plusieurs operations, sans leur contenu.
+     *
+     * @param list<BankTransaction> $transactions
+     *
+     * @return array<string, list<array{publicId: string, encryptedName: string}>> par identifiant public d'operation
+     */
+    public function namesByTransaction(User $user, array $transactions): array
+    {
+        if ($transactions === []) {
+            return [];
+        }
+        $rows = $this->createQueryBuilder('a')
+            ->select('t.publicId AS transactionId', 'a.publicId AS publicId', 'a.encryptedOriginalName AS encryptedName')
+            ->join('a.transaction', 't')
+            ->andWhere('a.user = :user')->andWhere('a.archivedAt IS NULL')->andWhere('t IN (:transactions)')
+            ->setParameter('user', $user)->setParameter('transactions', $transactions)
+            ->orderBy('a.id', 'ASC')
+            ->getQuery()->getArrayResult();
+        $names = [];
+        foreach ($rows as $row) {
+            $names[(string) $row['transactionId']][] = ['publicId' => (string) $row['publicId'], 'encryptedName' => (string) $row['encryptedName']];
+        }
+
+        return $names;
+    }
+
     /** @return array<int, int> identifiant d'operation => nombre de pieces jointes actives */
     public function countsByTransaction(User $user): array
     {

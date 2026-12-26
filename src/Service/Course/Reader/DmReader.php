@@ -35,11 +35,11 @@ final class DmReader extends AbstractReceiptReader
         $items = [];
         for ($index = $start; $index < $end; ++$index) {
             $line = $lines[$index];
-            if (preg_match('/^(?<qty>\d{1,3})\s?x\s+(?<unit>' . self::M . ')\s+(?<label>.+?)\s+(?<total>' . self::M . ')[\s.,|\]\[\dIlAÀ]{0,5}$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<qty>\d{1,3})\s?x\s+(?<unit>' . self::M . ')\s+(?<label>.+?)\s+(?<total>' . self::M . ')(?:[\s.,|\]\[\dIlAÀ]{0,5}|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 $items[] = $this->product($this->label($m['label']), (float) $m['qty'], CourseProduct::UNIT_PIECE, $this->money($m['unit']), $this->money($m['total']));
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+(?<sign>-)?(?<total>' . self::M . ')[\s.,|\]\[\dIlAÀ]{0,5}$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<sign>-)?(?<total>' . self::M . ')(?:[\s.,|\]\[\dIlAÀ]{0,5}|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 if (($m['sign'] ?? '') === '-') {
                     $this->discount($items, $this->money($m['total']), $this->label($m['label']));
                 } else {
@@ -57,7 +57,7 @@ final class DmReader extends AbstractReceiptReader
             }
         }
 
-        $total = isset($lines[$end]) && preg_match('/(' . self::M . ')/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($lines[$end]) ? $this->amountIn($lines[$end]) : null;
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 5); $index < $stop; ++$index) {
             if (preg_match('/^(?<label>[\p{L} .-]{2,24}?)\s+EUR\s+-?\s?(?<amount>' . self::M . ')$/u', $lines[$index], $m) === 1 && preg_match('/^(MwSt|Summe|R[uü]ckgeld)/iu', $m['label']) !== 1) {

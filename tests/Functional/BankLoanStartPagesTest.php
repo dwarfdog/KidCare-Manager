@@ -126,13 +126,13 @@ final class BankLoanStartPagesTest extends WebTestCase
         }
         self::assertSame(3.6, (float) $deferral->getLoanAnnualRate());
 
-        // 0 % reste possible: un prêt sans intérêts.
+        // 0 % reste possible: un pret sans interets.
         self::assertSame(1, static::getContainer()->get(BankLoanManager::class)->updateTerms($this->user, [$deferral], [$deferral->getPublicId() => ['rate' => '0', 'insurance' => '', 'end_date' => '']]));
     }
 
     public function testTheForecastSkipsDeferralMonthsWithoutPaymentAndNamesTheOthers(): void
     {
-        // Différés de 12 mois: au-delà des trois mois enregistrés, l'échéancier est projeté par la trésorerie à venir.
+        // Differes de 12 mois: au-dela des trois mois enregistres, l'echeancier est projete par la tresorerie a venir.
         $this->save(['name' => 'Travaux', 'loanStart' => BankAccountType::START_DEFERRAL, 'loanInitialCapital' => 10000, 'loanFundsDate' => $this->today->modify('-20 days'), 'loanDeferralMonths' => 12, 'loanPaymentDay' => 1, 'loanAnnualRate' => 3.6, 'loanMonthlyPayment' => 200, 'loanDeferralInterestPaid' => false, 'loanDeferralInsurancePaid' => false, 'loanDeferralInsuranceToCapital' => 'none']);
         $this->save(['name' => 'Atelier', 'loanStart' => BankAccountType::START_DEFERRAL, 'loanInitialCapital' => 6000, 'loanFundsDate' => $this->today->modify('-20 days'), 'loanDeferralMonths' => 12, 'loanPaymentDay' => 1, 'loanAnnualRate' => 3.6, 'loanMonthlyPayment' => 150, 'loanDeferralInterestPaid' => true, 'loanDeferralInsurancePaid' => false, 'loanDeferralInsuranceToCapital' => 'none', 'loanDeferralPayment' => 18]);
 
@@ -140,7 +140,7 @@ final class BankLoanStartPagesTest extends WebTestCase
         $projected = array_values(array_filter($events, static fn (array $event): bool => $event['projected'] && $event['loan'] !== null));
         $labels = array_unique(array_map(static fn (array $event): string => $event['label'], $projected));
         self::assertContains('Échéance prêt Atelier (différé)', $labels, 'Prélèvement de différé: nommé comme tel.');
-        self::assertSame([], array_values(array_filter($projected, static fn (array $event): bool => abs((float) $event['amount']) <= 0.005)), 'Différé total: rien n\'est prélevé, aucune ligne à 0 €.');
+        self::assertSame([], array_values(array_filter($projected, static fn (array $event): bool => abs((float) $event['amount']) <= 0.005)), 'Différé total: rien n\'est prélevé, aucune ligne à 0 €.');
         self::assertNotContains('Échéance prêt Travaux (différé)', $labels);
     }
 
@@ -171,8 +171,8 @@ final class BankLoanStartPagesTest extends WebTestCase
 
     public function testATotalDeferralCountsTheFullMonthlyOnlyFromTheFirstCapitalMonth(): void
     {
-        // Fonds le 10 d'il y a deux mois, deux mois de differe total, prelevements le 1er: le dernier prelevement du differe
-        // est le 1er de ce mois, la premiere echeance de capital le 1er du mois prochain.
+        // Fonds le 10 d'il y a deux mois, deux mois de differe total, prelevements le 1er: le dernier prelevement du
+        // differe est le 1er de ce mois, la premiere echeance de capital le 1er du mois prochain.
         $loan = $this->save(['name' => 'Travaux', 'loanStart' => BankAccountType::START_DEFERRAL, 'loanInitialCapital' => 10000,
             'loanFundsDate' => $this->today->modify('first day of -2 months')->modify('+9 days'), 'loanDeferralMonths' => 2, 'loanPaymentDay' => 1,
             'loanAnnualRate' => 3.6, 'loanMonthlyPayment' => 200, 'loanDeferralInterestPaid' => false, 'loanDeferralInsurancePaid' => false,
@@ -180,7 +180,7 @@ final class BankLoanStartPagesTest extends WebTestCase
         $row = static::getContainer()->get(BankLoanCalculator::class)->describe($loan);
 
         self::assertSame($this->today->modify('first day of next month')->format('Y-m'), $row['first_capital_date']?->format('Y-m'), 'Precondition: premiere echeance de capital le mois prochain.');
-        self::assertSame(0.0, $row['current_monthly'], 'Ce mois-ci, rien a payer de plus: la mensualite de 200 € compte a partir du mois prochain.');
+        self::assertSame(0.0, $row['current_monthly'], 'Ce mois-ci, rien a payer de plus: la mensualite de 200 € compte a partir du mois prochain.');
     }
 
     public function testTheTermsPageCountsThePostponements(): void

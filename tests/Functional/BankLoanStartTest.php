@@ -5,6 +5,8 @@ namespace App\Tests\Functional;
 use App\Entity\BankAccount;
 use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
+use App\Entity\CourseReceipt;
+use App\Entity\CourseReceiptPayment;
 use App\Entity\User;
 use App\Form\BankAccountType;
 use App\Repository\BankLoanPostponementRepository;
@@ -52,7 +54,7 @@ final class BankLoanStartTest extends KernelTestCase
         $this->entityManager->flush();
     }
 
-    // ---------------------------------------------------------------- Pret qui commence plus tard
+    // Pret qui commence plus tard.
 
     public function testLoanStartingLaterCountsItsCapitalButNotItsMonthlyPayment(): void
     {
@@ -97,7 +99,23 @@ final class BankLoanStartTest extends KernelTestCase
         self::assertStringContainsString('dans le futur', $messages[0]);
     }
 
-    // ---------------------------------------------------------------- Differe
+    /** Une echeance qui paie un ticket ne descend pas sous son montant quand la mensualite baisse; les autres suivent. */
+    public function testAnInstallmentThatPaysAReceiptIsNotLoweredUnderIt(): void
+    {
+        $loan = $this->loan('Cuisine');
+        $first = $this->installments($loan)[0];
+        $receipt = (new CourseReceipt())->setUser($this->user)->setSourceFormat(CourseReceipt::SOURCE_MANUAL)->setStatus(CourseReceipt::STATUS_CONFIRMED)->setPurchaseDate($first->getDate())->setTotalAmount(100);
+        $receipt->addPayment((new CourseReceiptPayment())->setUser($this->user)->setAmount(100)->setAccount($this->account)->setBankTransaction($first));
+        $this->entityManager->persist($receipt);
+        $this->entityManager->flush();
+        $loan->setLoanMonthlyPayment(80);
+        $this->entityManager->flush();
+        $this->synchronize();
+        $amounts = array_map(static fn (BankTransaction $installment): float => $installment->getAmount(), $this->installments($loan));
+        self::assertSame([-100.0, -80.0], array_slice($amounts, 0, 2));
+    }
+
+    // Differe.
 
     public function testTotalDeferralAddsInterestToCapitalAndDebitsNothing(): void
     {
@@ -169,7 +187,7 @@ final class BankLoanStartTest extends KernelTestCase
         self::assertStringContainsString('taux annuel', $messages[0]);
     }
 
-    // ---------------------------------------------------------------- Report en fin de pret
+    // Report en fin de pret.
 
     public function testPostponingAnInstallmentKeepsTheCapitalAndEndsTheLoanOneMonthLater(): void
     {
@@ -259,7 +277,7 @@ final class BankLoanStartTest extends KernelTestCase
         self::assertSame(0, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM bank_transaction WHERE loan_account_id = ?', [$loanId]));
     }
 
-    // ---------------------------------------------------------------- Outils
+    // Outils.
 
     private function loan(string $name): BankAccount
     {

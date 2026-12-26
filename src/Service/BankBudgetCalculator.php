@@ -71,7 +71,7 @@ final class BankBudgetCalculator
             ];
         }
 
-        // Ordre alphabetique des categories: un budget permanent n'a pas de date qui fasse sens pour le tri.
+        // Ordre alphabetique des categories: un budget permanent n'a pas de date utilisable pour le tri.
         usort($rows, static fn (array $left, array $right): int => strnatcasecmp(
             (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $left['budget']->getCategory()->getName()),
             (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $right['budget']->getCategory()->getName()),

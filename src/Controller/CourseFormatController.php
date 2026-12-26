@@ -8,6 +8,7 @@ use App\Repository\CourseReceiptRepository;
 use App\Service\Course\CourseReceiptFormatManager;
 use App\Service\Course\CourseReceiptImportService;
 use App\Service\Course\CourseReceiptParser;
+use App\Service\Course\CourseReceiptWrite;
 use App\Service\Course\Reader\ConfigurableReader;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -26,6 +27,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class CourseFormatController extends AbstractController
 {
     #[Route('/receipts/{publicId}/format', name: 'receipt_format', methods: ['GET', 'POST'])]
+    #[CourseReceiptWrite(keepsForm: true)]
     public function format(
         string $publicId,
         Request $request,
@@ -37,6 +39,11 @@ class CourseFormatController extends AbstractController
         EntityManagerInterface $entityManager,
     ): Response {
         $receipt = $this->receiptOr404($publicId, $receipts);
+        if ($receipt->isArchived()) {
+            $this->addFlash('warning', 'Ce ticket est archivé : il n\'est plus modifiable. Un format se règle depuis un ticket qui ne l\'est pas.');
+
+            return $this->redirectToRoute('app_courses_receipts');
+        }
         $rawText = $manager->rawText($receipt);
         if (trim($rawText) === '') {
             $this->addFlash('warning', 'Ce ticket n\'a pas de texte lu : il n\'y a rien sur quoi régler un format.');
@@ -63,6 +70,10 @@ class CourseFormatController extends AbstractController
             }
             $input = (array) $request->request->all('format') + $input;
             try {
+                $busy = $request->attributes->get(CourseReceiptWrite::BUSY);
+                if (is_string($busy)) {
+                    throw new \InvalidArgumentException($busy);
+                }
                 $saved = $manager->save($this->getUser(), $format, $input);
                 $entityManager->flush();
                 $reread = $importService->reread($this->getUser(), $receipt);
@@ -105,6 +116,7 @@ class CourseFormatController extends AbstractController
     }
 
     #[Route('/formats/{publicId}/delete', name: 'format_delete', methods: ['POST'])]
+    #[CourseReceiptWrite(receipt: 'receipt')]
     public function delete(
         string $publicId,
         Request $request,
@@ -124,13 +136,13 @@ class CourseFormatController extends AbstractController
         $manager->delete($this->getUser(), $format);
         $entityManager->flush();
 
-        // Le ticket d'ou l'on vient est relu sans ce format: la lecture integree reprend la main.
+        // Le ticket d'origine est relu sans ce format: la lecture integree reprend la main.
         $receipt = $receipts->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('receipt'));
         $reread = $receipt !== null && $importService->reread($this->getUser(), $receipt);
         $entityManager->flush();
         $this->addFlash('warning', sprintf('Le format « %s » est supprimé : la lecture intégrée reprend pour cette enseigne.%s', $format->getName(), $reread ? ' Ce ticket a été relu.' : ''));
 
-        return $receipt !== null
+        return $receipt !== null && !$receipt->isArchived()
             ? $this->redirectToRoute($receipt->isConfirmed() ? 'app_courses_receipt_show' : 'app_courses_receipt_review', ['publicId' => $receipt->getPublicId()])
             : $this->redirectToRoute('app_courses_receipts');
     }

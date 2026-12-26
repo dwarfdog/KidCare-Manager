@@ -8,8 +8,8 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Ecrite a la main: SQLite n'ajoute une cle etrangere a une table existante que
- * par ADD COLUMN ... REFERENCES.
+ * Migration ecrite manuellement: SQLite n'ajoute une cle etrangere a une table existante que par ADD COLUMN ...
+ * REFERENCES.
  */
 final class Version20261202203000 extends AbstractMigration
 {

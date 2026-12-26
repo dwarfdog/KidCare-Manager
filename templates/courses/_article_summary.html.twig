@@ -1,0 +1,73 @@
+{# L'article d'une ligne de ticket, dit en clair: le type de produit, l'article (« Marque · précision · contenu »),
+   le suivi de prix que la ligne nourrit, pourquoi cet article est propose, et les autres candidats.
+   Ecrit par le serveur, puis tenu a jour par course_article_picker_controller.js apres chaque choix.
+
+   Variables:
+     view         {article, trust, candidates, hints} (App\Service\Course\CourseReceiptLineView), ou null pour une
+                  ligne vide
+     label        libelle de la ligne sur le ticket
+     new_name     nom du nouvel article quand aucun article n'est choisi
+     new_article  ce que le choix de l'article a dit du nouvel article (newTypeLabel, newTypeName, newBrand,
+                  newPrecision, newCount, newEach, newContentUnit)
+     refused      {id, name}: article archive que la ligne ne peut pas prendre; un autre reste a choisir
+     can_change   faux: lecture seule (ticket archive)
+     show_suggestions  faux: les autres candidats ne sont jamais ecrits sous la ligne (ils restent en tete du choix). #}
+{% set a = view ? view.article : null %}
+{% set na = new_article|default({}) %}
+{% set details = [na.newBrand|default(''), na.newPrecision|default(''), (na.newEach|default('') != '' ? (na.newCount|default('') != '' ? na.newCount ~ ' × ' : '') ~ na.newEach ~ ' ' ~ na.newContentUnit|default('') : (na.newCount|default('') != '' ? na.newCount ~ ' unité(s)' : ''))]|filter(v => v != '') %}
+{% set new_type = na.newTypeLabel|default('') ?: (na.newTypeName|default('') != '' ? na.newTypeName ~ ' (nouveau type)' : '') %}
+<div class="flex items-start gap-2">
+    <div class="min-w-0 flex-1 space-y-0.5">
+        <p class="text-sm"><span class="text-xs text-slate-600">Type de produit :</span> <strong class="font-semibold text-slate-900" data-article-type>{{ a ? (a.type ?? 'aucun') : (new_type ?: 'aucun pour l\'instant') }}</strong></p>
+        <p class="text-sm"><span class="text-xs text-slate-600">Article :</span> <span class="text-slate-900" data-article-name>{% if a %}{{ a.article }}{% if a.archived|default(false) %} (archivé){% endif %}{% elseif refused|default(null) %}« {{ refused.name }} » est archivé : choisissez un autre article{% elseif details|length %}Nouvel article : {{ details|join(' · ') }}{% else %}Nouvel article, nommé d'après le libellé du ticket{% endif %}</span></p>
+        <p class="text-xs text-slate-600" data-article-tracking>{% if a %}{{ a.tracking }}{% elseif refused|default(null) %}Le ticket ne peut pas être enregistré avec cet article.{% else %}Créé à la confirmation du ticket : son prix sera suivi à part des autres articles. S'il est déjà au catalogue, choisissez-le.{% endif %}</p>
+    </div>
+    {% if can_change|default(true) %}
+        {# « relative »: le texte pour lecteurs d'ecran reste dans le bouton, meme dans un tableau qui defile de
+           cote. #}
+        <button type="button" class="btn btn-secondary btn-sm relative shrink-0 touch:min-h-[2.75rem]" data-action="course-article-picker#open" aria-haspopup="dialog"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> <span data-article-open-text>{{ a ? 'Changer' : 'Choisir' }}</span><span class="sr-only"> l'article{% if label|default('') != '' %} de la ligne « {{ label }} »{% endif %}</span></button>
+    {% endif %}
+</div>
+{# Pourquoi cet article est preselectionne: sur, ou a verifier. Retire des que l'article est choisi a la main. #}
+{% set trust = view ? view.trust : null %}
+{% if trust %}<p class="mt-1 text-xs {{ trust.level == 'check' ? 'font-medium text-amber-800' : 'text-emerald-800' }}" data-article-trust {% if trust.level == 'check' %}data-review-approximate{% endif %}><i class="fa-solid {{ trust.level == 'check' ? 'fa-circle-question' : 'fa-circle-check' }}" aria-hidden="true"></i> {{ trust.level == 'check' ? 'À vérifier' : 'Reconnu' }} : {{ trust.reason }}.</p>{% endif %}
+{% if a and a.pack %}{{ include('courses/_article_pack.html.twig', {pack: a.pack, can_change: can_change|default(true)}, with_context = false) }}{% endif %}
+{# Les autres candidats, quand la ligne n'a pas d'article ou que le sien est a verifier: proposes a cote, jamais
+   choisis d'office. Un article reconnu a coup sur n'en montre pas (ils restent en tete du choix de l'article). #}
+{% if can_change|default(true) and show_suggestions|default(true) and (not a or (trust and trust.level == 'check')) %}
+    {# Sans article, les deux meilleurs candidats quels qu'ils soient (pour eviter la creation d'un doublon); avec un
+       article a verifier, seulement ceux qui lui ressemblent vraiment. #}
+    {% set others = (view ? view.candidates : [])|filter(c => not a or (c.id != a.id and c.strength >= 0.6))|slice(0, 2) %}
+    {% if others|length %}
+        <ul class="mt-1 space-y-1 text-xs text-slate-700" data-article-suggestions>
+            {% for candidate in others %}
+                <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span><i class="fa-regular fa-lightbulb" aria-hidden="true"></i> Proposé : <strong class="font-semibold">{{ candidate.type ? candidate.type ~ ' — ' : '' }}{{ candidate.name }}</strong> ({{ candidate.reason }})</span>
+                    <button type="button" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" data-action="course-article-picker#take" data-id="{{ candidate.id }}" aria-label="Choisir {{ candidate.name }}{% if label|default('') != '' %} pour la ligne « {{ label }} »{% endif %}">Choisir</button>
+                </li>
+            {% endfor %}
+        </ul>
+    {% endif %}
+{% endif %}
+{# Ce que Claude a propose pour une ligne sans article (App\Service\Course\Recognition\CourseHintLineRecognizer):
+   ecrit a cote, jamais applique d'office. « Reprendre » decrit le nouvel article de la ligne avec cette proposition. #}
+{% if can_change|default(true) and show_suggestions|default(true) and not a %}
+    {% for hint in (view ? view.hints : []) %}
+        {% if hint.source == 'claude' %}
+            {% set hint_type = hint.type is defined ? hint.type.name : (hint.typeName|default('') ~ ' (nouveau type)') %}
+            {% set hint_details = [hint.brand|default(''), hint.precision|default(''), hint.content is defined ? hint.content.text : '']|filter(v => v != '') %}
+            <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700" data-article-hint>
+                <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Proposé par Claude d'après le libellé : <strong class="font-semibold">{{ hint_type }}</strong>{% if hint_details|length %} — {{ hint_details|join(' · ') }}{% endif %}{% if hint.family is defined %} · famille « {{ hint.family.name }} »{% endif %}</span>
+                <button type="button" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" data-action="course-article-picker#takeHint" data-hint="{{ loop.index0 }}" aria-label="Reprendre la proposition de Claude{% if label|default('') != '' %} pour la ligne « {{ label }} »{% endif %}">Reprendre</button>
+            </p>
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{# Un libelle que Claude n'a pas su identifier: mention affichee avec le jour, et possibilite de redemander ce seul
+   libelle (le formulaire est celui de la page: #review-reask-claude). #}
+{% if can_change|default(true) and not a and unknown_since|default(null) %}
+    <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700" data-article-unknown>
+        <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Claude n'avait pas reconnu ce libellé le {{ unknown_since|date('d/m/Y') }}.</span>
+        <button type="button" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" data-action="course-article-picker#reask" data-label="{{ label|default('') }}" aria-label="Redemander à Claude le libellé « {{ label|default('') }} »">Redemander à Claude</button>
+    </p>
+{% endif %}

@@ -14,11 +14,13 @@
     <section class="rounded-lg border border-slate-200 bg-white p-5">
         <h2 class="text-lg font-semibold">Réglage général</h2>
         <p class="text-sm text-slate-500">S'applique à toutes les récurrences et à tous les prêts qui n'ont pas de réglage individuel.</p>
-        <form method="post" action="{{ path('app_bank_alert_save') }}" class="mt-4 flex flex-wrap items-end gap-4">
+        {# Un reglage refuse revient dans son formulaire: general, individuel, ou ajout (champ « new »). #}
+        {% set general = typed.target_type|default('') == 'global' ? typed : null %}
+        <form method="post"{{ general ? ' data-refused' }} action="{{ path('app_bank_alert_save') }}" class="mt-4 flex flex-wrap items-end gap-4">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
             <input type="hidden" name="target_type" value="global">
-            <label class="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" name="active" value="1" {{ globalActive ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerte activée</label>
-            <label class="text-sm font-medium text-slate-700">Me prévenir après <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ globalDelay }}" class="mx-1 w-20 rounded-md border border-slate-300 px-2 py-1.5 text-center"> jour(s) sans vérification</label>
+            <label class="flex items-center gap-2 text-sm font-medium text-slate-700"><input type="checkbox" name="active" value="1" {{ (general ? general.active is defined : globalActive) ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerte activée</label>
+            <label class="text-sm font-medium text-slate-700">Nombre de jours sans vérification avant de me prévenir <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ general.delay ?? globalDelay }}" class="mx-1 w-20 rounded-md border border-slate-300 px-2 py-1.5 text-center"></label>
             <button class="btn btn-primary">Enregistrer</button>
         </form>
     </section>
@@ -31,18 +33,19 @@
         <div class="divide-y divide-slate-100">
             {% for row in overrides %}
                 {% set setting = row.setting %}
+                {% set changed = typed.new is not defined and typed.target_public_id|default('') == setting.targetPublicId ? typed : null %}
                 <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                     <div class="min-w-0">
                         <p class="truncate font-medium">{{ row.label ?? 'Élément désactivé ou archivé' }}</p>
                         <p class="text-xs text-slate-500">{{ scope_labels[setting.targetType]|default(setting.targetType) }}</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-3">
-                        <form method="post" action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-center gap-3 text-sm">
+                        <form method="post"{{ changed ? ' data-refused' }} action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-center gap-3 text-sm">
                             <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
                             <input type="hidden" name="target_type" value="{{ setting.targetType }}">
                             <input type="hidden" name="target_public_id" value="{{ setting.targetPublicId }}">
-                            <label class="flex items-center gap-1.5"><input type="checkbox" name="active" value="1" {{ setting.active ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerter</label>
-                            <label>après <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ setting.delayDays }}" class="mx-1 w-16 rounded-md border border-slate-300 px-2 py-1 text-center" aria-label="Délai en jours pour {{ row.label }}"> j</label>
+                            <label class="flex items-center gap-1.5"><input type="checkbox" name="active" value="1" {{ (changed ? changed.active is defined : setting.active) ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerter</label>
+                            <label>après <input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ changed.delay ?? setting.delayDays }}" class="mx-1 w-16 rounded-md border border-slate-300 px-2 py-1 text-center" aria-label="Délai en jours pour {{ row.label }}"> j</label>
                             <button class="rounded-md border border-brand-300 px-3 py-1.5 font-medium text-brand-700 hover:bg-brand-50">Enregistrer</button>
                         </form>
                         {{ ui.confirm_button(
@@ -61,23 +64,25 @@
                 <p class="px-5 py-6 text-sm text-slate-500">Aucun réglage individuel : le réglage général s'applique partout.</p>
             {% endfor %}
         </div>
-        <form method="post" action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-end gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4" x-data="{ scope: 'recurring' }">
+        {% set added = typed.new is defined ? typed : null %}
+        <form method="post"{{ added ? ' data-refused' }} action="{{ path('app_bank_alert_save') }}" class="flex flex-wrap items-end gap-3 border-t border-slate-200 bg-slate-50 px-5 py-4" x-data="{ scope: '{{ added.target_type|default('') == 'loan' ? 'loan' : 'recurring' }}' }">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_alert_save') }}">
+            <input type="hidden" name="new" value="1">
             <label class="text-xs font-medium text-slate-600">Pour
                 <select name="target_type" x-model="scope" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm">
                     <option value="recurring">une récurrence</option>
-                    <option value="loan">un prêt</option>
+                    <option value="loan" {{ added.target_type|default('') == 'loan' ? 'selected' }}>un prêt</option>
                 </select>
             </label>
             {% for scope, items in targets %}
-                <label class="text-xs font-medium text-slate-600" x-show="scope === '{{ scope }}'" x-cloak>{{ scope_labels[scope] }}
-                    <select name="target_public_id" :disabled="scope !== '{{ scope }}'" class="mt-1 block max-w-xs rounded-md border border-slate-300 px-2 py-1.5 text-sm">
-                        {% for publicId, label in items %}<option value="{{ publicId }}">{{ label }}</option>{% else %}<option value="">Aucun élément</option>{% endfor %}
+                <label class="min-w-0 max-w-full text-xs font-medium text-slate-600" x-show="scope === '{{ scope }}'" x-cloak>{{ scope_labels[scope] }}
+                    <select name="target_public_id" :disabled="scope !== '{{ scope }}'" class="mt-1 block max-w-[min(20rem,100%)] rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                        {% for publicId, label in items %}<option value="{{ publicId }}" {{ added.target_public_id|default('') == publicId ? 'selected' }}>{{ label }}</option>{% else %}<option value="">Aucun élément</option>{% endfor %}
                     </select>
                 </label>
             {% endfor %}
-            <label class="text-xs font-medium text-slate-600">Délai (jours)<input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ globalDelay }}" class="mt-1 block w-20 rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
-            <label class="flex items-center gap-1.5 pb-2 text-sm"><input type="checkbox" name="active" value="1" checked class="h-4 w-4 rounded border-slate-300"> Alerter</label>
+            <label class="text-xs font-medium text-slate-600">Délai (jours)<input type="number" name="delay" min="0" max="{{ maxDelay }}" value="{{ added.delay ?? globalDelay }}" class="mt-1 block w-20 rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+            <label class="flex items-center gap-1.5 pb-2 text-sm"><input type="checkbox" name="active" value="1" {{ added is null or added.active is defined ? 'checked' }} class="h-4 w-4 rounded border-slate-300"> Alerter</label>
             <button class="btn btn-primary">Ajouter</button>
         </form>
     </section>
@@ -91,7 +96,7 @@
             {% for transaction in pending %}
                 <div class="flex items-center justify-between gap-3 px-5 py-2.5 text-sm">
                     <div class="min-w-0">
-                        <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                        <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="tap-line block truncate font-medium hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
                         <p class="text-xs text-slate-500">{{ transaction.date|date('d/m/Y') }}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-3">

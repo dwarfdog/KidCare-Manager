@@ -9,8 +9,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
- * Envoi d'un ticket garde une heure en attente d'une decision: le fichier ET ce qui l'accompagne (nom
- * d'origine, compte, contexte) sont chiffres sur le disque.
+ * Envoi d'un ticket garde une heure en attente d'une decision: le fichier et ce qui l'accompagne (nom d'origine,
+ * compte, contexte) sont chiffres sur le disque.
  */
 final class CoursePendingUploadStoreTest extends KernelTestCase
 {
@@ -64,6 +64,39 @@ final class CoursePendingUploadStoreTest extends KernelTestCase
         self::assertNotNull($taken);
         self::assertSame(['ancien.pdf', 'ancien contenu', ['account' => '3']], [$taken['file']->getClientOriginalName(), file_get_contents($taken['file']->getPathname()), $taken['context']]);
         @unlink($taken['file']->getPathname());
+    }
+
+    /**
+     * Le menage de toutes les cinq minutes ne laisse rien au-dela d'une heure; la suppression d'un compte emporte ses
+     * envois.
+     */
+    public function testExpiredUploadsAreErasedAndADeletedAccountLeavesNone(): void
+    {
+        $store = new CoursePendingUploadStore(static::getContainer()->get(DocumentEncryptionService::class), $this->directory);
+        $keep = function (int $account) use ($store): string {
+            $source = (string) tempnam(sys_get_temp_dir(), 'ticket_');
+            file_put_contents($source, 'contenu inventé');
+            $token = $store->keep($this->account($account), new UploadedFile($source, 'ticket.pdf', 'application/pdf', null, true), []);
+            @unlink($source);
+
+            return $token;
+        };
+        [$leaving, $staying] = [$keep(7), $keep(8)];
+        $old = str_repeat('cd', 16);
+        file_put_contents($this->directory . '/' . $old . '.bin', 'x');
+        file_put_contents($this->directory . '/' . $old . '.json', json_encode(['user' => 7, 'name' => 'ancien.pdf']));
+
+        $store->discardAllFor(7);
+        foreach ([$leaving, $old] as $token) {
+            self::assertSame([], glob($this->directory . '/' . $token . '.*'));
+        }
+        self::assertCount(2, glob($this->directory . '/' . $staying . '.*') ?: []);
+
+        foreach (glob($this->directory . '/' . $staying . '.*') ?: [] as $path) {
+            touch($path, time() - 3700);
+        }
+        $store->purge();
+        self::assertSame([], glob($this->directory . '/*'));
     }
 
     private function account(int $id): User

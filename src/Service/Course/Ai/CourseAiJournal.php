@@ -3,6 +3,8 @@
 namespace App\Service\Course\Ai;
 
 use App\Entity\CourseAiChange;
+use App\Entity\CourseAuditLog;
+use App\Entity\CourseCategory;
 use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
 use App\Entity\CourseProductGroup;
@@ -13,21 +15,22 @@ use App\Repository\CourseAiChangeRepository;
 use App\Repository\CourseProductGroupRepository;
 use App\Repository\CourseProductRepository;
 use App\Service\BankEncryptionService;
+use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseProductOrganizer;
 use App\Service\UlidGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Journal de ce que Claude change dans le catalogue (rangement du catalogue et recherche des produits; pas
- * la lecture des tickets), avec l'etat d'avant. Mode mixte:
+ * la lecture des tickets), avec l'etat precedent. Mode mixte:
  *
- *  - attendent l'accord de l'utilisateur (un par un ou par lot): renommer un nom usuel existant, reunir deux
- *    noms usuels existants, rattacher a un autre nom usuel un article qui en a deja un;
+ *  - attend l'accord de l'utilisateur (un par un ou par lot): rattacher a un autre nom usuel un article qui en a
+ *    deja un (recherche des produits). Les propositions de renommer ou de reunir deja enregistrees se decident aussi;
  *  - sont faits tout de suite et s'annulent apres coup: le premier nom usuel d'un article qui n'en avait pas,
- *    et les complements simples d'une fiche (sous-categorie, contenance sûre, nombre d'unites, marque,
+ *    et les complements simples d'une fiche (sous-categorie, contenance sure, nombre d'unites, marque,
  *    code-barres, photo) ou d'un nom usuel (unite de comparaison). Un complement ne s'annule que si la fiche
- *    n'a pas ete retouchee depuis: champ par champ, seul ce qui vaut encore ce que Claude avait pose revient
- *    a sa valeur d'avant;
+ *    n'a pas ete retouchee depuis: champ par champ, seul ce qui vaut encore ce que Claude avait pose revient a sa
+ *    valeur precedente;
  *  - une proposition refusee n'est plus presentee a l'identique.
  *
  * Les fusions de fiches d'articles ne passent pas ici: elles restent des propositions de la page des
@@ -53,7 +56,7 @@ final class CourseAiJournal
     private string $origin = '';
     /** @var array<int, array<string, true>> propositions deja en attente, deja refusees ou annulees, par utilisateur */
     private array $known = [];
-    /** @var array<int, array{fields: array<int, array<string, true>>, names: array<int, true>, units: array<string, true>}> ce que l'utilisateur a annule, par utilisateur */
+    /** @var array<int, array{fields: array<int, array<string, true>>, names: array<int, true>, units: array<string, true>}> ce qui a ete annule, par utilisateur */
     private array $barred = [];
 
     public function __construct(
@@ -62,6 +65,9 @@ final class CourseAiJournal
         private readonly CourseProductGroupRepository $groups,
         private readonly CourseProductRepository $products,
         private readonly CourseProductOrganizer $organizer,
+        private readonly CourseProductManager $productManager,
+        private readonly \App\Service\Course\CourseListLineMerger $lines,
+        private readonly \App\Service\Course\CourseTypeSuccession $succession,
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
     ) {
@@ -77,23 +83,12 @@ final class CourseAiJournal
         return $this->batch = UlidGenerator::generate();
     }
 
-    // ------------------------------------------------------------------ ce qui attend un accord
+    // Ce qui attend un accord.
 
-    /** Propose de renommer un nom usuel existant. Faux: deja en attente, ou deja refuse a l'identique. */
-    public function proposeRename(User $user, CourseProductGroup $group, string $name): bool
-    {
-        return $this->propose($user, self::KIND_RENAME, null, 'rename|' . $group->getPublicId() . '|' . CourseProductOrganizer::key($name),
-            ['group' => $group->getPublicId(), 'name' => $this->organizer->groupName($group)], ['name' => $name]);
-    }
-
-    /** Propose de reunir un nom usuel existant a un autre, sous le nom $name. */
-    public function proposeJoin(User $user, CourseProductGroup $group, CourseProductGroup $into, string $name): bool
-    {
-        return $this->propose($user, self::KIND_JOIN, null, 'join|' . $group->getPublicId() . '|' . $into->getPublicId(),
-            ['group' => $group->getPublicId(), 'name' => $this->organizer->groupName($group)], ['group' => $into->getPublicId(), 'name' => $name]);
-    }
-
-    /** Propose de rattacher a un autre nom usuel un article qui en a deja un. */
+    /**
+     * Propose de rattacher a un autre nom usuel un article qui en a deja un. Faux: deja en attente, ou deja refuse a
+     * l'identique.
+     */
     public function proposeMove(User $user, CourseProduct $product, string $name): bool
     {
         $group = $product->getGroup();
@@ -102,42 +97,145 @@ final class CourseAiJournal
             ['group' => $group?->getPublicId(), 'name' => $group !== null ? $this->organizer->groupName($group) : null], ['name' => $name]);
     }
 
-    /** Vrai si l'utilisateur a deja refuse que ce nom usuel prenne ce nom (renommage ou reunion): il garde le sien. */
-    public function refusedName(User $user, CourseProductGroup $group, string $name): bool
-    {
-        return isset($this->knownOf($user)['left|' . $group->getPublicId() . '|' . CourseProductOrganizer::key($name)]);
-    }
-
-    // ------------------------------------------------------------------ ce que l'utilisateur a annule
+    // Ce qui a ete annule.
 
     /**
-     * Faux quand l'utilisateur a annule ce complement (« subcategory », « quantity », « unitCount », « brand »,
-     * « barcode », « image ») sur cette fiche: annuler vaut « ne plus proposer », Claude
-     * ne le repose plus.
+     * Faux quand ce champ a ete vide a la main sur la fiche, ou que ce complement (« subcategory », « quantity »,
+     * « unitCount », « brand », « barcode », « image ») y a ete annule: une annulation vaut « ne plus proposer »,
+     * Claude ne le repose pas.
      */
     public function mayFill(User $user, CourseProduct $product, string $field): bool
     {
-        return !isset($this->barredOf($user)['fields'][(int) $product->getId()][$field]);
+        $barred = $this->barredOf($user);
+
+        return !isset($barred['fields'][(int) $product->getId()][$field]) && !isset($barred['cleared'][$product->getPublicId()][$field]);
     }
 
-    /** Faux quand l'utilisateur a annule le nom usuel que Claude avait donne a cet article: Claude ne lui en redonne pas. */
+    /** Faux quand le nom usuel donne par Claude a cet article a ete annule: Claude ne lui en redonne pas. */
     public function mayName(User $user, CourseProduct $product): bool
     {
         return !isset($this->barredOf($user)['names'][(int) $product->getId()]);
     }
 
-    /** Faux quand l'utilisateur a annule l'unite de comparaison que Claude avait posee sur ce nom usuel. */
+    /** Faux quand l'unite de comparaison posee par Claude sur ce nom usuel a ete annulee. */
     public function mayUnit(User $user, CourseProductGroup $group): bool
     {
         return !isset($this->barredOf($user)['units'][$group->getPublicId()]);
     }
 
-    // ------------------------------------------------------------------ ce qui est fait tout de suite
+    // Ce qui est fait tout de suite.
 
     /** Un article sans nom usuel vient d'en recevoir un (nom cree pour lui, ou nom existant qu'il rejoint). */
-    public function named(User $user, CourseProduct $product, CourseProductGroup $group, bool $created): void
+    public function named(User $user, CourseProduct $product, CourseProductGroup $group, bool $created, array $state = []): void
     {
-        $this->record($user, self::KIND_NAME, CourseAiChange::STATUS_APPLIED, $product, ['group' => null], ['group' => $group->getPublicId(), 'name' => $this->organizer->groupName($group), 'created' => $created]);
+        [$carriedBefore, $carriedAfter] = $this->carried($product, $state, null, $group);
+        $this->record($user, self::KIND_NAME, CourseAiChange::STATUS_APPLIED, $product, ['group' => null] + $carriedBefore, ['group' => $group->getPublicId(), 'name' => $this->organizer->groupName($group), 'created' => $created] + $carriedAfter);
+    }
+
+    /**
+     * Ce qu'un changement de type emporte avec lui, a relever avant le changement et a passer a named() ou
+     * moved(): la famille et la sous-categorie de l'article (il prend celles de son nouveau type), les lignes
+     * de liste, les prix du jour et la photo de son ancien type (ils suivent quand ce type ne regroupe plus
+     * rien). Annuler le changement les rend.
+     *
+     * @return array<string, mixed>
+     */
+    public function beforeMove(CourseProduct $product): array
+    {
+        $state = ['category' => $product->getCategory()?->getId(), 'subcategory' => $product->getSubcategory()?->getId(), 'categoryByUser' => $product->isCategoryByUser(), 'items' => [], 'observations' => [], 'picture' => null];
+        $from = $product->getGroup();
+        if ($from !== null && $from->getId() !== null) {
+            foreach (['items' => CourseShoppingListItem::class, 'observations' => CoursePriceObservation::class] as $key => $class) {
+                $state[$key] = array_map('intval', array_column($this->entityManager->createQuery(sprintf('SELECT e.id FROM %s e WHERE e.group = :from', $class))->setParameter('from', $from)->getScalarResult(), 'id'));
+            }
+            $state['picture'] = $from->getPictureRef();
+        }
+
+        return $state;
+    }
+
+    /**
+     * Un article qui avait deja un type vient d'etre range sous un autre (rangement par types de produit): fait tout de
+     * suite, annulable.
+     */
+    public function moved(User $user, CourseProduct $product, CourseProductGroup $from, CourseProductGroup $to, bool $created, array $state = []): void
+    {
+        [$carriedBefore, $carriedAfter] = $this->carried($product, $state, $from, $to);
+        $this->record($user, self::KIND_MOVE, CourseAiChange::STATUS_APPLIED, $product,
+            ['group' => $from->getPublicId(), 'name' => $this->organizer->groupName($from)] + $carriedBefore,
+            ['group' => $to->getPublicId(), 'name' => $this->organizer->groupName($to), 'created' => $created] + $carriedAfter);
+    }
+
+    /**
+     * De ce que beforeMove() avait releve, ce qui a effectivement suivi l'article vers son nouveau type.
+     *
+     * @param array<string, mixed> $state
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>} a joindre a l'etat d'avant, et a l'etat d'apres
+     */
+    private function carried(CourseProduct $product, array $state, ?CourseProductGroup $from, CourseProductGroup $to): array
+    {
+        if (!array_key_exists('category', $state)) {
+            return [[], []];
+        }
+        $before = ['category' => $state['category'], 'subcategory' => $state['subcategory'] ?? null, 'categoryByUser' => (bool) ($state['categoryByUser'] ?? false)];
+        $after = ['category' => $product->getCategory()?->getId(), 'subcategory' => $product->getSubcategory()?->getId()];
+        if ($from !== null && $to->getId() !== null) {
+            foreach (['items' => CourseShoppingListItem::class, 'observations' => CoursePriceObservation::class] as $key => $class) {
+                $ids = array_map('intval', (array) ($state[$key] ?? []));
+                if ($ids !== []) {
+                    $before[$key] = array_map('intval', array_column($this->entityManager->createQuery(sprintf('SELECT e.id FROM %s e WHERE e.group = :to AND e.id IN (:ids)', $class))->setParameter('to', $to)->setParameter('ids', $ids)->getScalarResult(), 'id'));
+                    if ($key === 'items' && $to->getUser() !== null) {
+                        // Une ligne arrivee puis reunie a une autre: annuler les separera
+                        // (CourseListLineMerger::release()).
+                        $before[$key] = array_values(array_unique([...$before[$key], ...$this->lines->gone($to->getUser(), $ids)]));
+                    }
+                }
+            }
+            if (is_string($state['picture'] ?? null) && $from->getPictureRef() === null && $to->getPictureRef() === $state['picture']) {
+                $before['picture'] = $state['picture'];
+            }
+        }
+
+        return [$before, $after];
+    }
+
+    /**
+     * Un type de produit vient d'etre renomme (tous ses articles gardent ce type, sous un nom plus large): fait tout de
+     * suite, annulable.
+     */
+    public function renamed(User $user, CourseProductGroup $group, string $nameBefore): void
+    {
+        $this->record($user, self::KIND_RENAME, CourseAiChange::STATUS_APPLIED, null,
+            ['group' => $group->getPublicId(), 'name' => $nameBefore], ['name' => $this->organizer->groupName($group)]);
+    }
+
+    /** Faux quand un renommage de ce type a ete annule: Claude ne le renomme pas et n'en retire aucun article. */
+    public function mayRename(User $user, CourseProductGroup $group): bool
+    {
+        return !isset($this->barredOf($user)['renames'][$group->getPublicId()]);
+    }
+
+    /** Faux quand un changement de type fait par Claude sur cet article a ete annule: Claude ne le deplace pas. */
+    public function mayMove(User $user, CourseProduct $product): bool
+    {
+        return !isset($this->barredOf($user)['moves'][(int) $product->getId()]);
+    }
+
+    /**
+     * Retire les propositions encore en attente (renommer, reunir, rattacher): un rangement complet par types de
+     * produit les rend sans objet. A enregistrer par l'appelant.
+     */
+    public function dropPending(User $user): int
+    {
+        $dropped = 0;
+        foreach ($this->changes->findBy(['user' => $user, 'kind' => self::PROPOSALS, 'status' => CourseAiChange::STATUS_PROPOSED]) as $change) {
+            $this->entityManager->remove($change);
+            ++$dropped;
+        }
+        $this->known = [];
+
+        return $dropped;
     }
 
     /**
@@ -156,6 +254,7 @@ final class CourseAiJournal
             'contentSource' => $product->getContentSource(),
             'unitCount' => $product->getUnitCount(),
             'brand' => $product->getEncryptedBrand() !== null ? $this->encryption->decrypt($product->getEncryptedBrand()) : null,
+            'precision' => $this->organizer->precision($product),
             'barcode' => $product->getBarcode(),
             'barcodeSource' => $product->getBarcodeSource(),
             'image' => $product->getImageUrl(),
@@ -189,7 +288,7 @@ final class CourseAiJournal
             ['unit' => $group->getCompareUnit(), 'label' => $group->getCompareLabel()]);
     }
 
-    // ------------------------------------------------------------------ lecture
+    // Lecture.
 
     public function pendingCount(User $user): int
     {
@@ -209,22 +308,47 @@ final class CourseAiJournal
     /**
      * Ce que Claude a fait ou ce qui a ete decide, lot par lot, du plus recent au plus ancien.
      *
+     * @param list<string>|null $kinds ne garder que ces natures de changement
+     *
      * @return list<array{batch: string, origin: string, at: \DateTimeInterface, changes: list<array<string, mixed>>}>
      */
-    public function history(User $user, int $limit = 300): array
+    public function history(User $user, int $limit = 300, ?array $kinds = null): array
     {
-        return $this->view->batches($this->changes->createQueryBuilder('c')
+        $query = $this->changes->createQueryBuilder('c')->leftJoin('c.product', 'p')->addSelect('p')
             ->andWhere('c.user = :user')->andWhere('c.status <> :proposed')
             ->setParameter('user', $user)->setParameter('proposed', CourseAiChange::STATUS_PROPOSED)
-            ->orderBy('c.id', 'DESC')->setMaxResults($limit)->getQuery()->getResult());
+            ->orderBy('c.id', 'DESC')->setMaxResults($limit);
+        if ($kinds !== null && $kinds !== []) {
+            $query->andWhere('c.kind IN (:kinds)')->setParameter('kinds', $kinds);
+        }
+
+        return $this->view->batches($query->getQuery()->getResult());
     }
 
-    // ------------------------------------------------------------------ decisions
+    /**
+     * Nombre de changements faits ou decides, par nature (rename, join, move, name, fill, unit).
+     *
+     * @return array<string, int>
+     */
+    public function historyCounts(User $user): array
+    {
+        $counts = [];
+        foreach ($this->changes->createQueryBuilder('c')->select('c.kind AS kind, COUNT(c.id) AS total')
+            ->andWhere('c.user = :user')->andWhere('c.status <> :proposed')
+            ->setParameter('user', $user)->setParameter('proposed', CourseAiChange::STATUS_PROPOSED)
+            ->groupBy('c.kind')->getQuery()->getArrayResult() as $row) {
+            $counts[(string) $row['kind']] = (int) $row['total'];
+        }
+
+        return $counts;
+    }
+
+    // Decisions.
 
     /**
      * Applique une proposition. A enregistrer par l'appelant.
      *
-     * @return 'applied'|'stale'|'ignored' « stale »: elle n'avait plus cours (le nom a change entre-temps), elle est retiree
+     * @return 'applied'|'stale'|'ignored' « stale »: elle n'avait plus cours (le nom a change ou l'article est archive), elle est retiree
      */
     public function accept(User $user, CourseAiChange $change): string
     {
@@ -242,7 +366,7 @@ final class CourseAiJournal
                     // Le nom vise est deja celui d'un autre nom usuel: renommer revient a les reunir.
                     $before += $this->merge($group, $holder) + ['into' => $holder->getPublicId()];
                 } else {
-                    $this->organizer->rename($group, $name);
+                    $this->organizer->rename($group, $name, true);
                 }
                 $done = true;
             }
@@ -255,9 +379,16 @@ final class CourseAiJournal
             }
         } elseif ($change->getKind() === self::KIND_MOVE) {
             $product = $change->getProduct();
-            if ($product !== null && $name !== '' && $product->getGroup()?->getPublicId() === ($before['group'] ?? null)) {
-                $this->organizer->assign($user, $product, $name);
+            if ($product !== null && !$product->isArchived() && $name !== '' && $product->getGroup()?->getPublicId() === ($before['group'] ?? null)) {
+                $from = $product->getGroup();
+                $state = $this->beforeMove($product);
+                $this->organizer->assign($user, $product, $name, true);
                 $after['group'] = $product->getGroup()?->getPublicId();
+                if ($product->getGroup() !== null) {
+                    [$carriedBefore, $carriedAfter] = $this->carried($product, $state, $from, $product->getGroup());
+                    $before += $carriedBefore;
+                    $after += $carriedAfter;
+                }
                 $done = true;
             }
         }
@@ -285,13 +416,17 @@ final class CourseAiJournal
     /**
      * Annule un changement fait (par Claude d'office, ou accepte). A enregistrer par l'appelant.
      *
-     * @return 'undone'|'partial'|'touched'|'ignored' « partial »: une partie de la fiche avait ete retouchee et n'a pas bouge;
-     *                                               « touched »: tout avait ete retouche, rien n'a bouge
+     * @return 'undone'|'partial'|'touched'|'gone'|'ignored' « partial »: une partie de la fiche avait ete retouchee et n'a pas bouge;
+     *                                                      « touched »: tout avait ete retouche, rien n'a bouge;
+     *                                                      « gone »: l'article ou le type n'est plus en service, rien n'a bouge
      */
     public function undo(User $user, CourseAiChange $change): string
     {
         if ($change->getUser() !== $user || $change->getStatus() !== CourseAiChange::STATUS_APPLIED) {
             return 'ignored';
+        }
+        if ($this->view->gone($change)) {
+            return 'gone';
         }
         [$before, $after] = [$this->read($change->getEncryptedBefore()), $this->read($change->getEncryptedAfter())];
         $product = $change->getProduct();
@@ -311,7 +446,7 @@ final class CourseAiJournal
                     }
                 } elseif (!$group->isArchived() && CourseProductOrganizer::key($this->organizer->groupName($group)) === CourseProductOrganizer::key((string) ($after['name'] ?? ''))
                     && $this->holder($user, (string) ($before['name'] ?? ''), $group) === null) {
-                    $this->organizer->rename($group, (string) $before['name']);
+                    $this->organizer->rename($group, (string) $before['name'], true);
                     $result = 'undone';
                 }
                 break;
@@ -321,10 +456,40 @@ final class CourseAiJournal
                     $left = $product->getGroup();
                     $back = $this->revive($user, $before['group'] ?? null);
                     $product->setGroup($back);
+                    // La famille et la sous-categorie prises au type quitte reviennent, si elles n'ont pas ete
+                    // retouchees depuis.
+                    if (array_key_exists('category', $before) && $product->getCategory()?->getId() === ($after['category'] ?? null) && $product->getSubcategory()?->getId() === ($after['subcategory'] ?? null)) {
+                        $category = $before['category'] !== null ? $this->entityManager->find(CourseCategory::class, (int) $before['category']) : null;
+                        $sub = ($before['subcategory'] ?? null) !== null ? $this->entityManager->find(CourseSubcategory::class, (int) $before['subcategory']) : null;
+                        if ($category !== null || $before['category'] === null) {
+                            $product->setCategory($category)->setSubcategory($sub !== null && $sub->getCategory() === $category ? $sub : null)->setCategoryByUser((bool) ($before['categoryByUser'] ?? false));
+                        }
+                    }
                     $this->entityManager->flush();
-                    // Un nom usuel cree pour cet article et que plus rien ne porte disparait avec lui.
+                    // Les lignes de liste, les prix du jour et la photo qui avaient suivi l'article reviennent a son
+                    // type precedent.
+                    if ($back !== null && $back !== $left) {
+                        foreach (['items' => CourseShoppingListItem::class, 'observations' => CoursePriceObservation::class] as $key => $class) {
+                            $ids = array_values(array_map('intval', (array) ($before[$key] ?? [])));
+                            if ($key === 'items') {
+                                $ids = $this->lines->release($user, $ids, $left, $back);
+                            }
+                            if ($ids !== []) {
+                                $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = :to WHERE e.group = :from AND e.id IN (:ids)', $class))->setParameter('to', $back)->setParameter('from', $left)->setParameter('ids', $ids)->execute();
+                            }
+                        }
+                        if (is_string($before['picture'] ?? null) && $left->getPictureRef() === $before['picture'] && $back->getPictureRef() === null) {
+                            $back->setPictureRef($before['picture']);
+                            $left->setPictureRef(null);
+                        }
+                    }
+                    // Un nom usuel cree pour cet article et que plus rien ne porte disparait avec lui; une ligne de
+                    // liste ou un prix du jour ajoute depuis sur ce nom suit l'article.
                     if (($after['created'] ?? false) && $this->products->count(['group' => $left]) === 0) {
-                        $left->archive();
+                        $this->productManager->handOver($left, $product, $product);
+                        if ($this->succession->pointers($left)['items'] === []) {
+                            $left->archive();
+                        }
                     }
                     $result = 'undone';
                 }
@@ -355,7 +520,7 @@ final class CourseAiJournal
         return $this->changes->findOneBy(['user' => $user, 'publicId' => $publicId]);
     }
 
-    // ------------------------------------------------------------------ interne
+    // Fonctions internes.
 
     /**
      * @param array<string, mixed> $before
@@ -373,8 +538,8 @@ final class CourseAiJournal
     }
 
     /**
-     * Les propositions en attente, refusees ou acceptees puis annulees (par leur signature), et les noms
-     * refuses ou annules pour un nom usuel (« left|… »): aucune n'est presentee une seconde fois.
+     * Les propositions en attente, refusees ou acceptees puis annulees (par leur signature): aucune n'est presentee une
+     * seconde fois.
      *
      * @return array<string, true>
      */
@@ -386,9 +551,6 @@ final class CourseAiJournal
             foreach ($this->changes->findBy(['user' => $user, 'kind' => self::PROPOSALS, 'status' => [CourseAiChange::STATUS_PROPOSED, CourseAiChange::STATUS_REFUSED, CourseAiChange::STATUS_UNDONE]]) as $known) {
                 $after = $this->read($known->getEncryptedAfter());
                 $this->known[$userId][(string) ($after['signature'] ?? '')] = true;
-                if ($known->getStatus() !== CourseAiChange::STATUS_PROPOSED && $known->getKind() !== self::KIND_MOVE) {
-                    $this->known[$userId]['left|' . (string) ($this->read($known->getEncryptedBefore())['group'] ?? '') . '|' . CourseProductOrganizer::key((string) ($after['name'] ?? ''))] = true;
-                }
             }
         }
 
@@ -396,19 +558,23 @@ final class CourseAiJournal
     }
 
     /**
-     * Ce que Claude avait fait d'office et que l'utilisateur a annule: par fiche les complements, les fiches
+     * Ce que Claude avait fait d'office et qui a ete annule: par fiche les complements, les fiches
      * dont le premier nom usuel a ete annule, les noms usuels dont l'unite de comparaison a ete annulee.
      *
-     * @return array{fields: array<int, array<string, true>>, names: array<int, true>, units: array<string, true>}
+     * @return array{fields: array<int, array<string, true>>, cleared: array<string, array<string, true>>, names: array<int, true>, units: array<string, true>, moves: array<int, true>, renames: array<string, true>}
      */
     private function barredOf(User $user): array
     {
         $userId = (int) $user->getId();
         if (!isset($this->barred[$userId])) {
-            $barred = ['fields' => [], 'names' => [], 'units' => []];
-            foreach ($this->changes->findBy(['user' => $user, 'kind' => [self::KIND_FILL, self::KIND_NAME, self::KIND_UNIT], 'status' => CourseAiChange::STATUS_UNDONE]) as $undone) {
+            $barred = ['fields' => [], 'cleared' => [], 'names' => [], 'units' => [], 'moves' => [], 'renames' => []];
+            foreach ($this->changes->findBy(['user' => $user, 'kind' => [self::KIND_FILL, self::KIND_NAME, self::KIND_UNIT, self::KIND_MOVE, self::KIND_RENAME], 'status' => CourseAiChange::STATUS_UNDONE]) as $undone) {
                 $productId = (int) $undone->getProduct()?->getId();
-                if ($undone->getKind() === self::KIND_UNIT) {
+                if ($undone->getKind() === self::KIND_MOVE) {
+                    $barred['moves'][$productId] = true;
+                } elseif ($undone->getKind() === self::KIND_RENAME) {
+                    $barred['renames'][(string) ($this->read($undone->getEncryptedBefore())['group'] ?? '')] = true;
+                } elseif ($undone->getKind() === self::KIND_UNIT) {
                     $barred['units'][(string) ($this->read($undone->getEncryptedBefore())['group'] ?? '')] = true;
                 } elseif ($undone->getKind() === self::KIND_NAME) {
                     $barred['names'][$productId] = true;
@@ -416,6 +582,13 @@ final class CourseAiJournal
                     foreach (array_keys($this->read($undone->getEncryptedAfter())) as $field) {
                         $barred['fields'][$productId][(string) $field] = true;
                     }
+                }
+            }
+            // Un champ vide a la main sur la fiche (CourseProductManager::noteCleared()) reste vide.
+            foreach ($this->entityManager->createQuery(sprintf('SELECT a.entityPublicId AS product, a.context FROM %s a WHERE a.user = :user AND a.action = :action', CourseAuditLog::class))
+                ->setParameter('user', $user)->setParameter('action', CourseProductManager::ACTION_CLEAR)->getArrayResult() as $row) {
+                foreach ((array) ($row['context']['fields'] ?? []) as $field) {
+                    $barred['cleared'][(string) $row['product']][(string) $field] = true;
                 }
             }
             $this->barred[$userId] = $barred;
@@ -463,6 +636,9 @@ final class CourseAiJournal
             $from->setPictureRef(null);
         }
         $from->archive();
+        if ($into->getUser() !== null) {
+            $this->lines->merge($into->getUser(), $into);
+        }
 
         return $moved;
     }
@@ -473,14 +649,17 @@ final class CourseAiJournal
         $group->restore();
         foreach ((array) ($moved['products'] ?? []) as $publicId) {
             $product = $this->products->findOneForUserByPublicId($user, (string) $publicId);
-            // Un article deplace depuis par l'utilisateur reste ou il l'a mis.
+            // Un article deplace depuis reste a sa nouvelle place.
             if ($product !== null && $product->getGroup() === $into) {
                 $product->setGroup($group);
             }
         }
         $this->entityManager->flush();
         foreach (['items' => CourseShoppingListItem::class, 'observations' => CoursePriceObservation::class] as $key => $class) {
-            $ids = array_map('intval', (array) ($moved[$key] ?? []));
+            $ids = array_values(array_map('intval', (array) ($moved[$key] ?? [])));
+            if ($key === 'items') {
+                $ids = $this->lines->release($user, $ids, $into, $group);
+            }
             if ($ids !== []) {
                 $this->entityManager->createQuery(sprintf('UPDATE %s e SET e.group = :to WHERE e.group = :from AND e.id IN (:ids)', $class))->setParameter('to', $group)->setParameter('from', $into)->setParameter('ids', $ids)->execute();
             }
@@ -492,7 +671,7 @@ final class CourseAiJournal
     }
 
     /**
-     * Rend a la fiche ses valeurs d'avant, champ par champ, la ou elle vaut encore ce que Claude avait pose.
+     * Rend a la fiche ses valeurs precedentes, champ par champ, la ou elle vaut encore ce que Claude avait pose.
      *
      * @param array<string, mixed> $before
      * @param array<string, mixed> $after
@@ -510,10 +689,15 @@ final class CourseAiJournal
             return $ok;
         };
         if (array_key_exists('subcategory', $after) && $count($still('subcategory'))) {
-            $product->setSubcategory($before['subcategory'] !== null ? $this->entityManager->find(CourseSubcategory::class, (int) $before['subcategory']) : null);
+            // La sous-categorie precedente ne revient que si l'article est toujours dans sa famille.
+            $sub = $before['subcategory'] !== null ? $this->entityManager->find(CourseSubcategory::class, (int) $before['subcategory']) : null;
+            $product->setSubcategory($sub !== null && $sub->getCategory() === $product->getCategory() ? $sub : null);
         }
         $content = false;
-        if ((array_key_exists('quantity', $after) || array_key_exists('contentUnit', $after)) && $count($still('quantity', 'contentUnit'))) {
+        // Un contenu marque « user » depuis est une saisie manuelle: il est conserve, meme s'il vaut ce que Claude
+        // avait pose.
+        $chosen = $now['contentSource'] === 'user';
+        if ((array_key_exists('quantity', $after) || array_key_exists('contentUnit', $after)) && $count(!$chosen && $still('quantity', 'contentUnit'))) {
             if (array_key_exists('quantity', $after)) {
                 $product->setPackageQuantity($before['quantity']);
             }
@@ -522,7 +706,7 @@ final class CourseAiJournal
             }
             $content = true;
         }
-        if (array_key_exists('unitCount', $after) && $count($still('unitCount'))) {
+        if (array_key_exists('unitCount', $after) && $count($still('unitCount') && (!$chosen || !array_key_exists('contentSource', $after)))) {
             $product->setUnitCount($before['unitCount']);
             $content = true;
         }
@@ -531,6 +715,9 @@ final class CourseAiJournal
         }
         if (array_key_exists('brand', $after) && $count($still('brand'))) {
             $product->setEncryptedBrand($before['brand'] !== null ? $this->encryption->encrypt((string) $before['brand']) : null);
+        }
+        if (array_key_exists('precision', $after) && $count($still('precision'))) {
+            $product->setEncryptedPrecision(($before['precision'] ?? null) !== null ? $this->encryption->encrypt((string) $before['precision']) : null);
         }
         if (array_key_exists('barcode', $after) && $count($still('barcode'))) {
             $product->setBarcode($before['barcode'])->setBarcodeSource($before['barcodeSource'] ?? null);
@@ -549,7 +736,10 @@ final class CourseAiJournal
         return $group !== null && !$group->isArchived() ? $group : null;
     }
 
-    /** Le nom usuel d'avant, remis en service s'il avait ete archive (vide); celui qui porte son nom depuis, s'il y en a un. */
+    /**
+     * Le nom usuel precedent, remis en service s'il avait ete archive (vide); celui qui porte son nom depuis, s'il y en
+     * a un.
+     */
     private function revive(User $user, mixed $publicId): ?CourseProductGroup
     {
         $group = is_string($publicId) && $publicId !== '' ? $this->groups->findOneForUserByPublicId($user, $publicId) : null;

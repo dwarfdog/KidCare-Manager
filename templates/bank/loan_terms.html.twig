@@ -12,7 +12,7 @@
     {% endembed %}
 
     {% if rows %}
-        <form method="post" class="rounded-lg border border-slate-200 bg-white">
+        <form method="post" class="rounded-lg border border-slate-200 bg-white"><input type="hidden" name="_form_start" value="1">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_loan_terms') }}">
             <div class="overflow-x-auto">
                 <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200 text-sm">
@@ -23,15 +23,16 @@
                         {% for row in rows %}
                             {% set id = row.account.publicId %}
                             <tr>
-                                <td class="px-5 py-2 font-medium text-slate-900"><a href="{{ path('app_bank_loan_show', {publicId: id}) }}" class="hover:text-brand-700">{{ row.name }}</a></td>
+                                <td class="px-5 py-2 font-medium text-slate-900"><a href="{{ path('app_bank_loan_show', {publicId: id}) }}" class="tap-line hover:text-brand-700">{{ row.name }}</a></td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.remaining is not null ? ui.eur(row.remaining) : '—' }}</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.monthly ? ui.eur(row.monthly) : '—' }}</td>
-                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][rate]" value="{{ row.rate is not null ? row.rate|number_format(3, ',', '')|trim('0', 'right')|trim(',', 'right') : '' }}" aria-label="Taux de {{ row.name }}" placeholder="ex. 1,85" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
-                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][insurance]" value="{{ row.insurance is not null ? row.insurance|number_format(2, ',', '') : '' }}" aria-label="Assurance de {{ row.name }}" placeholder="ex. 12,40" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
+                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][rate]" value="{{ typed[id].rate ?? (row.rate is not null ? row.rate|number_format(3, ',', '')|trim('0', 'right')|trim(',', 'right') : '') }}" aria-label="Taux de {{ row.name }}" placeholder="ex. 1,85" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
+                                <td class="px-3 py-2"><input type="text" inputmode="decimal" name="loans[{{ id }}][insurance]" value="{{ typed[id].insurance ?? (row.insurance is not null ? row.insurance|number_format(2, ',', '') : '') }}" aria-label="Assurance de {{ row.name }}" placeholder="ex. 12,40" class="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums"></td>
                                 <td class="px-3 py-2">
-                                    {# Chaque report decale la fin d'un mois: la date a saisir est celle de l'offre + N mois. #}
+                                    {# Chaque report decale la fin d'un mois: la date a saisir est celle de l'offre +
+                                       N mois. #}
                                     {% set postponedCount = row.postponed|default([])|length %}
-                                    <input type="date" name="loans[{{ id }}][end_date]" value="{{ row.end_date_entered and row.end_date ? row.end_date|date('Y-m-d') : '' }}" aria-label="Date de fin de {{ row.name }}" {% if postponedCount %}aria-describedby="loan-postponed-{{ id }}"{% endif %} class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                                    <input type="date" name="loans[{{ id }}][end_date]" value="{{ typed[id].end_date ?? (row.end_date_entered and row.end_date ? row.end_date|date('Y-m-d') : '') }}" aria-label="Date de fin de {{ row.name }}" {% if postponedCount %}aria-describedby="loan-postponed-{{ id }}"{% endif %} class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
                                     {% if postponedCount %}<p id="loan-postponed-{{ id }}" class="mt-1 whitespace-nowrap text-xs text-slate-500">dont {{ postponedCount }} échéance{{ postponedCount > 1 ? 's' }} reportée{{ postponedCount > 1 ? 's' }} : +{{ postponedCount }} mois par rapport à l'offre</p>{% endif %}
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-2 text-slate-600">
@@ -48,7 +49,7 @@
                 <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer et recalculer les échéanciers</button>
                 <p class="text-xs text-slate-500">Avec deux capitaux constatés sur un même prêt, sa fiche propose un taux estimé.</p>
             </div>
-        </form>
+        <input type="hidden" name="_form_end" value="1"></form>
     {% else %}
         <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">Aucun prêt en cours.</p>
     {% endif %}

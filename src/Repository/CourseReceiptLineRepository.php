@@ -28,6 +28,30 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
             ->getOneOrNullResult();
     }
 
+    /**
+     * Total des consignes payees sur ces tickets; une consigne rendue (montant negatif) ne s'en retranche pas.
+     *
+     * @param CourseReceipt[] $receipts
+     */
+    public function sumPaidDeposits(User $user, array $receipts): float
+    {
+        if ($receipts === []) {
+            return 0.0;
+        }
+
+        return round((float) $this->createQueryBuilder('l')
+            ->select('COALESCE(SUM(l.lineTotal - l.discountAmount), 0)')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.receipt IN (:receipts)')
+            ->andWhere('l.kind = :kind')
+            ->andWhere('l.lineTotal > 0')
+            ->setParameter('user', $user)
+            ->setParameter('receipts', $receipts)
+            ->setParameter('kind', CourseReceiptLine::KIND_DEPOSIT)
+            ->getQuery()
+            ->getSingleScalarResult(), 2);
+    }
+
     /** @return CourseReceiptLine[] */
     public function findForReceipt(CourseReceipt $receipt): array
     {
@@ -106,6 +130,88 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
     }
 
     /**
+     * Tickets des lignes de findConfirmedForProducts().
+     *
+     * @param CourseProduct[] $products
+     *
+     * @return list<int> identifiants
+     */
+    public function confirmedReceiptIdsForProducts(User $user, array $products): array
+    {
+        $products = array_filter($products, static fn (CourseProduct $product): bool => $product->getId() !== null);
+        if ($products === []) {
+            return [];
+        }
+
+        return array_map(intval(...), $this->createQueryBuilder('l')
+            ->select('DISTINCT r.id')
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IN (:products)')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('products', $products)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getSingleColumnResult());
+    }
+
+    /**
+     * Nombre de lignes de ticket de chaque produit, tous tickets confondus (en attente, confirmes, archives): un
+     * produit qui en a une seule est archive par « Supprimer », jamais efface.
+     *
+     * @return array<int, int> par identifiant de produit
+     */
+    public function countAllByProduct(User $user): array
+    {
+        $rows = $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.product) AS product', 'COUNT(l.id) AS n')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IS NOT NULL')
+            ->setParameter('user', $user)
+            ->groupBy('l.product')
+            ->getQuery()
+            ->getArrayResult();
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(int) $row['product']] = (int) $row['n'];
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Date du dernier achat de chaque produit, d'apres les tickets confirmes non archives.
+     *
+     * @return array<int, \DateTimeImmutable> par identifiant de produit
+     */
+    public function lastPurchaseByProduct(User $user): array
+    {
+        $rows = $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.product) AS product', 'MAX(r.purchaseDate) AS last')
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.product IS NOT NULL')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->andWhere('r.purchaseDate IS NOT NULL')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->groupBy('l.product')
+            ->getQuery()
+            ->getArrayResult();
+        $dates = [];
+        foreach ($rows as $row) {
+            if ($row['last'] !== null) {
+                $dates[(int) $row['product']] = new \DateTimeImmutable((string) $row['last']);
+            }
+        }
+
+        return $dates;
+    }
+
+    /**
      * Nombre d'achats confirmes de chaque produit.
      *
      * @return array<int, int> nombre de lignes par identifiant de produit
@@ -156,6 +262,31 @@ class CourseReceiptLineRepository extends ServiceEntityRepository
         }
 
         return $read;
+    }
+
+    /**
+     * Produits dont un ticket confirme porte ce code-barres.
+     *
+     * @param string $key empreinte du code (CourseTextKey::ofBarcode())
+     *
+     * @return int[] identifiants de produit
+     */
+    public function productsReadWithBarcode(User $user, string $key): array
+    {
+        return array_map('intval', $this->createQueryBuilder('l')
+            ->select('IDENTITY(l.product) AS product')
+            ->distinct()
+            ->innerJoin('l.receipt', 'r')
+            ->andWhere('l.user = :user')
+            ->andWhere('l.textKey = :key')
+            ->andWhere('l.product IS NOT NULL')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('key', $key)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getSingleColumnResult());
     }
 
     /** @return CourseReceiptLine[] */

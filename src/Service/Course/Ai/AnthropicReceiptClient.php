@@ -27,7 +27,7 @@ final class AnthropicReceiptClient implements CourseAiClientInterface
         return $this->gateway->isConfigured();
     }
 
-    public function send(string $model, string $system, string $instruction, array $images, array $schema): array
+    public function send(string $model, string $system, string $instruction, array $images, array $schema, int $maxTokens = self::MAX_TOKENS): array
     {
         if (!$this->isConfigured()) {
             throw new CourseAiException('La lecture par Claude n\'est pas configurée : la variable CLAUDE_API_KEY est vide.');
@@ -40,34 +40,41 @@ final class AnthropicReceiptClient implements CourseAiClientInterface
         $content[] = ['type' => 'text', 'text' => $instruction];
         $messages = [['role' => 'user', 'content' => $content]];
         $outputConfig = ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => $schema]];
+        // Les consignes sont les memes d'une demande a l'autre: elles se relisent dans le cache; l'image et le texte,
+        // jamais.
+        $system = [AnthropicGateway::stableBlock($system)];
 
         try {
             if (AnthropicGateway::offersFallback($model)) {
                 try {
-                    $message = $this->gateway->client(180, 300)->beta->messages->create(
-                        maxTokens: self::MAX_TOKENS,
+                    $message = AnthropicGateway::send(fn (): object => $this->gateway->client(180, 300)->beta->messages->create(
+                        maxTokens: $maxTokens,
                         messages: $messages,
                         model: $model,
                         system: $system,
                         outputConfig: $outputConfig,
                         fallbacks: 'default',
                         betas: [AnthropicGateway::FALLBACK_BETA],
-                    );
-                } catch (BadRequestException) {
-                    $message = $this->plain($model, $system, $messages, $outputConfig);
+                    ));
+                } catch (BadRequestException $exception) {
+                    if (AnthropicGateway::needsDataRetention($exception)) {
+                        throw $exception;
+                    }
+                    $message = $this->plain($model, $system, $messages, $outputConfig, $maxTokens);
                 }
             } else {
-                $message = $this->plain($model, $system, $messages, $outputConfig);
+                $message = $this->plain($model, $system, $messages, $outputConfig, $maxTokens);
             }
         } catch (APIException $exception) {
-            throw new CourseAiException(AnthropicGateway::failure($exception), 0, $exception);
+            throw AnthropicGateway::exception($exception);
         }
 
+        // Le dernier bloc de texte: apres un repli, un bloc precedent peut porter un JSON inacheve. Une reponse
+        // qui ne suit pas le schema (« schema_enforcement_failed », depuis les modeles 5.6) est ecartee.
         $json = null;
-        foreach ($message->content as $block) {
+        foreach ($message->stopReason === 'schema_enforcement_failed' ? [] : $message->content as $block) {
             if ($block->type === 'text') {
                 $json = $block->text;
-                break;
             }
         }
 
@@ -75,23 +82,27 @@ final class AnthropicReceiptClient implements CourseAiClientInterface
             'json' => $json,
             'model' => (string) $message->model,
             'stopReason' => $message->stopReason,
+            'billed' => AnthropicGateway::isBilled($message->stopReason, AnthropicGateway::refusalCategory($message), (int) $message->usage->outputTokens),
             'inputTokens' => (int) $message->usage->inputTokens,
             'outputTokens' => (int) $message->usage->outputTokens,
+            'cachedTokens' => (int) ($message->usage->cacheReadInputTokens ?? 0),
+            'cacheWriteTokens' => (int) ($message->usage->cacheCreationInputTokens ?? 0),
         ];
     }
 
     /**
+     * @param list<array<string, mixed>> $system
      * @param list<array<string, mixed>> $messages
      * @param array<string, mixed>       $outputConfig
      */
-    private function plain(string $model, string $system, array $messages, array $outputConfig): object
+    private function plain(string $model, array $system, array $messages, array $outputConfig, int $maxTokens): object
     {
-        return $this->gateway->client(180, 300)->messages->create(
-            maxTokens: self::MAX_TOKENS,
+        return AnthropicGateway::send(fn (): object => $this->gateway->client(180, 300)->messages->create(
+            maxTokens: $maxTokens,
             messages: $messages,
             model: $model,
             system: $system,
             outputConfig: $outputConfig,
-        );
+        ));
     }
 }

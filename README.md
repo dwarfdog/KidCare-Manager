@@ -43,12 +43,17 @@ ouvert, rien n'est envoyé.
 Ce qui part pour la lecture d'un ticket : l'image du ticket (découpée en bandes) dont les lignes personnelles
 repérées sont recouvertes d'un bandeau blanc, et le texte lu localement sans ces lignes. Sont retirées avant
 l'envoi : le nom et l'adresse du client, le bloc du paiement par carte (fin du numéro, terminal, autorisation),
-le prénom ou numéro du caissier et toute ligne portant un IBAN. Le numéro de carte de fidélité n'est pas retiré, et
-le repérage se fait sur des mots et des formes connus : une ligne personnelle d'une forme inconnue, ou que
-l'OCR n'a pas su lire, peut partir. Ni le nom de l'utilisateur, ni ses comptes, ni ses autres tickets ne sont
+le prénom ou numéro du caissier, le numéro de carte ou de compte de fidélité, toute ligne portant un IBAN, « Merci » suivi d'un prénom et d'un nom,
+les adresses e-mail et les numéros de téléphone (celui du magasin compris).
+Le repérage se fait sur des mots et des formes connus : une ligne personnelle d'une forme inconnue, ou que
+l'OCR a mal lue, peut partir. Une partie de l'image que l'OCR n'a pas lue (un second ticket sur la même photo, un
+en-tête flou) part telle quelle : il faut photographier un seul ticket à la fois. Une image que l'OCR ne lit pas assez bien, dans aucun sens, n'est pas envoyée : seul
+le texte lu part, et le ticket l'indique. Une image bien lue mais sans mots de ticket ne laisse rien partir, ni image ni texte ; une partie de photo ou une page écartée non plus. Ni le nom de l'utilisateur, ni ses comptes, ni ses autres tickets ne sont
 envoyés. Les autres fonctions qui utilisent Claude (recherche des produits, rangement du catalogue, prix du jour)
-envoient des informations de catalogue (libellés de ticket avec enseigne et pays, nom usuel, marque, contenance,
-code-barres, dernier prix, commune du magasin pour les prix du jour). Courses > Réglages > Réglages active la recherche
+envoient des informations de catalogue : nom de l'article, libellés de ticket avec enseigne et pays, type de produit et
+son unité de comparaison, précision, marque, contenu et nombre d'unités, vente à la pièce, au poids ou au volume,
+code-barres et fiche Open Food Facts de ce code, dernier prix, familles, sous-catégories et types de produit du
+catalogue ; pour les prix du jour, aussi l'article choisi ou la marque voulue, la commune du magasin, la date du jour et si un prix y est déjà connu. Courses > Réglages > Réglages active la recherche
 automatique des produits (un produit nommé est rangé dans la foulée) et affiche le bouton « Prix du jour » de la
 liste de courses (la recherche part à la demande).
 D'autres services ouverts (Open Food Facts, Open Prices, OpenStreetMap, Wikimedia) sont interrogés à la demande
@@ -127,7 +132,12 @@ essentielles des trois modules.
 
 **Paiements et rapports**
 - Récapitulatif mensuel par nounou calculé à partir des gardes facturables, au centime exact.
-- Paiement en plusieurs versements (date, mode, note), chacun **reportable en opération de la Banque**.
+- Paiement en plusieurs versements (date, mode, note), chacun **reportable en opération de la Banque**. L'opération reçoit la personne par défaut du compte.
+  La catégorie prise d'office (« Nounou » à la création du compte) suit la même règle que celle des virements internes ;
+  à défaut, elle se choisit pour le versement. Retirer un versement supprime aussi son opération et, si elle est devenue un
+  virement interne, l'autre opération de ce virement. Si l'une d'elles est vérifiée, le retrait est refusé et une page en
+  donne le motif. Pour un virement interne, une opération reconnue dans un relevé bancaire, une pièce jointe ou un ticket de courses, une
+  page nomme d'abord ce qui sera supprimé (les opérations, les pièces jointes) et ce qui sera détaché (le ticket, conservé sans opération), et demande une confirmation.
 - Reliquats, en plus ou en moins, reportés d'un mois sur l'autre : écart au moment de solder, garde modifiée
   dans un mois déjà soldé, régularisation à la main. Pour chaque mois soldé, dû − versé − reporté = 0.
 - Ce qui reste à verser entre dans la trésorerie à venir de la Banque, au jour et sur le compte choisis.
@@ -148,7 +158,10 @@ essentielles des trois modules.
   tant que la vérification n'est pas retirée.
 - **Contrôle du solde** : le solde lu à la banque est comparé au solde calculé ; s'ils sont égaux, tout est
   vérifié d'un coup, sinon l'écart est expliqué.
-- Virements internes compte à compte, **ventilation d'une opération** en plusieurs catégories, pièces
+- Virements internes compte à compte. Leur catégorie (« Virement interne » à la création du compte) est retenue par son
+  identifiant : la renommer ne change rien. Archivée, absente ou en double, la page « Catégories » de la Banque demande
+  laquelle prendre, et aucun virement n'est enregistré ni modifié d'ici là.
+- **Ventilation d'une opération** en plusieurs catégories, pièces
   jointes (tickets, factures), historique de chaque opération.
 - Récurrences mensuelles ou annuelles (loyer, salaire, abonnements), dont les **virements récurrents** vers
   un livret. Chaque occurrence est identifiée par sa date théorique : la déplacer ou l'archiver ne la fait
@@ -170,7 +183,8 @@ essentielles des trois modules.
   ligne précède toute écriture ; le réglage est mémorisé par compte.
 - **Synchronisation bancaire** par Enable Banking (prestataire agréé), avec les clés de sa propre
   application : même aperçu avant intégration.
-- Dans les deux cas, une ligne déjà intégrée n'est jamais reprise et une ligne qui correspond à une
+- Dans les deux cas, une ligne déjà intégrée n'est pas reprise (sauf si son opération a été archivée
+  par « Annuler l'import ») et une ligne qui correspond à une
   opération connue est proposée au rapprochement, au lieu de créer un doublon.
 
 **Prêts, épargne et patrimoine**
@@ -273,7 +287,9 @@ Migrations. Lecture facultative des tickets par l'API Claude via `anthropic-ai/s
 
 **Frontend** — Webpack Encore, TailwindCSS, Stimulus (contrôleurs JS légers), Alpine.js (interactions
 inline), FullCalendar (planning), Chart.js (graphiques), Tippy.js (infobulles), SweetAlert2 (confirmations),
-Notyf (notifications toast).
+Notyf (notifications toast). Un envoi demandé avant l'arrivée du script qui s'en occupe est retenu puis rejoué
+(`templates/_early_submit.html.twig`) ; un formulaire déjà parti ne
+repart pas (double clic) ; sans JavaScript, les formulaires s'envoient d'eux-mêmes.
 
 **Tests** — PHPUnit (unitaires et fonctionnels), Playwright (bout-en-bout navigateur), PHPStan (analyse
 statique).

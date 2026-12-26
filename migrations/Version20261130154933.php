@@ -22,7 +22,6 @@ final class Version20261130154933 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        // this up() migration is auto-generated, please modify it to your needs
         $this->addSql('CREATE TABLE course_ai_usage (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, user_id INTEGER NOT NULL, receipt_id INTEGER DEFAULT NULL, public_id VARCHAR(26) NOT NULL, model VARCHAR(40) NOT NULL, trigger_kind VARCHAR(8) NOT NULL, status VARCHAR(8) NOT NULL, input_tokens INTEGER DEFAULT 0 NOT NULL, output_tokens INTEGER DEFAULT 0 NOT NULL, estimated_cost NUMERIC(10, 4) DEFAULT \'0.0000\' NOT NULL, adopted BOOLEAN DEFAULT 0 NOT NULL, created_at DATETIME NOT NULL, CONSTRAINT FK_25E80863A76ED395 FOREIGN KEY (user_id) REFERENCES user (id) ON DELETE CASCADE NOT DEFERRABLE INITIALLY IMMEDIATE, CONSTRAINT FK_25E808632B5CA896 FOREIGN KEY (receipt_id) REFERENCES course_receipt (id) ON DELETE SET NULL NOT DEFERRABLE INITIALLY IMMEDIATE)');
         $this->addSql('CREATE UNIQUE INDEX UNIQ_25E80863B5B48B91 ON course_ai_usage (public_id)');
         $this->addSql('CREATE INDEX IDX_25E80863A76ED395 ON course_ai_usage (user_id)');
@@ -68,7 +67,6 @@ final class Version20261130154933 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        // this down() migration is auto-generated, please modify it to your needs
         $this->addSql('DROP TABLE course_ai_usage');
         $this->addSql('DROP TABLE course_external_price');
         $this->addSql('DROP TABLE course_offer');

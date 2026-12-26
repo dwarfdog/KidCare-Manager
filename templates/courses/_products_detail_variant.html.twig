@@ -1,0 +1,6 @@
+{# Titre d'un groupe de declinaisons dans la vue detaillee. `variant`: {title, text} (CourseVariants::shown), ou null
+   pour le modele que la page remplit elle-meme (assets/controllers/course_detail_controller.js). Reste lisible quand
+   le tableau defile de cote. #}
+<tr class="bg-slate-50" data-variant-head>
+    <th colspan="10" scope="rowgroup" class="px-5 py-2 text-left text-sm font-normal text-slate-700"><span class="sticky left-5 inline-block max-w-[calc(100vw-5rem)]"><span class="font-semibold text-slate-900" data-cell="title">{{ variant.title|default('') }}</span> — <span data-cell="text">{{ variant.text|default('') }}</span></span></th>
+</tr>

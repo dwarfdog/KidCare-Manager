@@ -20,7 +20,7 @@ final class Version20261129200000 extends AbstractMigration
 
     public function preUp(Schema $schema): void
     {
-        // Ces reglages disparaissent: mieux vaut refuser la migration que changer en silence le rythme
+        // Reglages supprimes par cette migration: elle est refusee plutot que de changer sans avertissement le rythme
         // d'une recurrence ou le type d'un compte.
         $rules = (int) $this->connection->fetchOne("SELECT COUNT(*) FROM bank_recurring_rule WHERE frequency IN ('weekly', 'custom_days')");
         $this->abortIf($rules > 0, sprintf('%d recurrence(s) hebdomadaire(s) ou "tous les X jours" existent: passe-les en mensuel ou supprime-les avant de migrer.', $rules));
@@ -288,8 +288,8 @@ final class Version20261129200000 extends AbstractMigration
         }
         $this->addSql("DELETE FROM bank_category WHERE name = 'A déterminer'");
 
-        // Nature des entrees deja saisies, d'apres leur categorie: "Prêts divers" = emprunt recu,
-        // "Epargne" = retrait d'epargne, toute autre categorie de depense = remboursement, le reste = revenu.
+        // Nature des entrees deja saisies, d'apres leur categorie: « Prêts divers » = emprunt recu, "Epargne" = retrait
+        // d'epargne, toute autre categorie de depense = remboursement, le reste = revenu.
         $this->addSql("UPDATE bank_category SET income_nature = 'loan' WHERE name = 'Prêts divers'");
         $this->addSql("UPDATE bank_category SET income_nature = 'savings' WHERE name = 'Epargne'");
         $this->addSql(<<<'SQL'

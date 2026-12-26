@@ -22,6 +22,7 @@
     {% endblock %}
 {% endembed %}
 
+{{ include('courses/_bank_fallback_notice.html.twig', {question: bankFallbackQuestion|default(null)}) }}
 <div class="space-y-5">
     {% if pending|length == 0 %}
         <p class="card flex items-center gap-2 px-5 py-3 text-sm text-slate-600"><i class="fa-solid fa-circle-check text-brand-700" aria-hidden="true"></i> Aucun ticket en attente de relecture.</p>
@@ -70,11 +71,17 @@
                         <span class="ml-2 text-slate-600">{{ course_receipt_store(receipt) ?? ({photo: 'Photo', pdf: 'PDF', txt: 'Texte', docx: 'Word', csv: 'CSV', xlsx: 'Tableur', manual: 'Saisie à la main'}[receipt.sourceFormat] ?? receipt.sourceFormat) }}</span>
                         {% if receipt.filePart %}<span class="badge ml-2 bg-slate-100 text-slate-700 ring-slate-500/20" data-tippy-content="Le fichier envoyé portait plusieurs tickets, chacun avec son paiement.">ticket n° {{ receipt.filePart }} du fichier</span>{% endif %}
                         {% if receipt.status == 'failed' %}<span class="badge ml-2 bg-rose-50 text-rose-700 ring-rose-600/20">Échec de l'analyse</span>{% endif %}
-                        {% set why = receipt.readingNotes|filter(note => note starts with 'Non confirmé sans relecture')|last %}
+                        {% set why = receipt.readingNotes|filter(note => note starts with constant('App\\Service\\Course\\CourseReceiptAutoConfirmer::NOTE_PREFIX'))|last %}
                         {% if why %}<span class="block text-sm text-slate-600">{{ why }}</span>{% endif %}
+                        {# Le total du ticket et l'operation cherchee dans la Banque different quand une partie est
+                           payee sans le compte: la partie concernee est indiquee. #}
+                        {% set outside_kinds = constant('App\\Service\\Course\\CourseReceiptAutoConfirmer::OUTSIDE_KINDS') %}
+                        {% if receipt.detectedPayments|filter(p => p.kind in outside_kinds)|length %}
+                            <span class="block text-sm text-slate-600" data-detected-payments>Paiements lus sur le ticket : {% for kind, label in constant('App\\Entity\\CourseReceiptPayment::KIND_LABELS') %}{% set parts = receipt.detectedPayments|filter(p => p.kind == kind) %}{% if parts|length %}{{ label }} <span class="whitespace-nowrap tabular-nums">{{ parts|reduce((sum, p) => sum + p.amount, 0)|money }}</span>{{ kind in outside_kinds ? ' (hors Banque : pas une opération de votre compte)' : '' }}{{ receipt.detectedPayments|filter(p => p.kind not in seen|default([])|merge([kind]))|length ? ' · ' : '.' }}{% set seen = seen|default([])|merge([kind]) %}{% endif %}{% endfor %}</span>
+                        {% endif %}
                     </div>
                     <div class="flex items-center gap-2">
-                        <span class="font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</span>
+                        <span class="text-slate-600">Total du ticket : <span class="whitespace-nowrap font-semibold tabular-nums text-slate-900">{{ receipt.totalAmount|money }}</span></span>
                         <a href="{{ path('app_courses_receipt_review', {publicId: receipt.publicId}) }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Relire</a>
                         <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il n'a pas encore été confirmé : rien n'est écrit dans la Banque." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
                             <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_archive_' ~ receipt.publicId) }}">
@@ -90,13 +97,20 @@
     </section>
     {% endif %}
 
-    <section class="card" aria-labelledby="receipts-history">
+    <section class="card" aria-labelledby="receipts-history" data-controller="row-search receipt-periods" data-action="table-sort:sorted->receipt-periods#sorted row-search:searched->receipt-periods#refresh" data-row-search-place-value="tickets" data-row-search-one-value="ticket confirmé" data-row-search-many-value="tickets confirmés" data-row-search-rows-url-value="{{ path('app_courses_receipts') }}">
         <div class="card-header">
             <div>
                 <h2 id="receipts-history" class="card-title">Historique <span class="text-sm font-normal text-slate-500">({{ confirmedTotal }} ticket{{ confirmedTotal > 1 ? 's' : '' }} confirmé{{ confirmedTotal > 1 ? 's' : '' }}{% if pages > 1 %}, page {{ page }} sur {{ pages }}{% endif %})</span></h2>
-                <p class="mt-0.5 text-sm text-slate-500">Un ticket est confirmé sans relecture quand ses lignes tombent juste avec le total et que son paiement est retrouvé dans la Banque (ou qu'il date d'avant vos comptes). Seuls les tickets relus à la main sont signalés.</p>
+                <p class="mt-0.5 text-sm text-slate-500">Vos tickets confirmés, {{ followsSalary ? 'par période de paie' : 'par mois' }}. {{ include('components/_help.html.twig', {text: 'Un ticket est confirmé sans relecture quand ses lignes tombent juste avec le total, que la quantité et le prix de chaque article ou consigne redonnent son montant, qu\'aucune ligne n\'est marquée « lecture incertaine », qu\'aucune page du fichier n\'est à vérifier, et que son paiement est retrouvé dans la Banque (ou qu\'il date d\'avant vos comptes). Seuls les tickets relus à la main sont signalés, par une icône de personne cochée. Sous chaque en-tête de période : le nombre de tickets confirmés et la somme de leurs totaux, hors Banque compris, pour toute la période, même si elle continue sur une autre page ; les tickets à relire n\'y sont pas comptés. C\'est la « Dépense de la période » de l\'écran Dépenses. Pendant une recherche, ou un tri par magasin, état ou montant, la liste s\'affiche sans ces en-têtes.', help_class: 'relative after:absolute after:-inset-2.5 after:content-[\'\']'}) }}</p>
             </div>
         </div>
+        <script type="application/json" data-row-search-target="index">{{ index|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+        <form role="search" data-action="submit->row-search#now" class="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-4">
+        <label class="field-label w-full sm:w-96">Chercher un ticket confirmé
+            <input type="search" data-row-search-target="input" data-action="input->row-search#typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Magasin, date (12/11/2026, novembre) ou montant" class="field mt-1 w-full">
+        </label>
+        <p class="hidden text-sm text-slate-600" role="status" data-row-search-target="count"></p>
+        </form>
         <div class="overflow-x-auto">
             <table data-controller="table-sort" class="min-w-full text-sm">
                 <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -107,29 +121,25 @@
                         <th data-table-sort-target="header" data-sort="number" scope="col" class="px-5 py-2.5 text-right">Montant</th>
                     </tr>
                 </thead>
-                <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+                <tbody data-table-sort-target="body" data-row-search-target="body" class="divide-y divide-slate-100">
+                    {% set shown_period = null %}
                     {% for receipt in confirmed %}
-                        <tr class="relative hover:bg-slate-50">
-                            <td class="whitespace-nowrap px-5 py-3 font-medium"><a href="{{ path('app_courses_receipt_show', {publicId: receipt.publicId}) }}" class="after:absolute after:inset-0 after:content-[''] hover:underline">{{ receipt.purchaseDate|date('d/m/Y') }}</a></td>
-                            <td class="px-3 py-3 text-slate-700">{% if receipt.store %}{{ storeManager.name(receipt.store) }}{% else %}<span class="text-slate-500">Magasin inconnu</span>{% endif %}
-                                <span class="mt-1 flex flex-wrap gap-1 sm:hidden">
-                                {% if not receipt.autoConfirmed %}<span class="badge bg-brand-50 text-brand-800 ring-brand-600/20">Confirmé par vous</span>{% endif %}
-                                {% if receipt.bankedAmount <= 0 %}<span class="badge bg-slate-100 text-slate-700 ring-slate-500/20">hors Banque</span>{% endif %}
-                                </span></td>
-                            <td class="hidden px-3 py-3 sm:table-cell">
-                                {% if not receipt.autoConfirmed %}<span class="badge bg-brand-50 text-brand-800 ring-brand-600/20" data-tippy-content="Vous avez relu ce ticket avant de le confirmer.">Confirmé par vous</span>{% endif %}
-                                {% if receipt.bankedAmount <= 0 %}<span class="badge bg-slate-100 text-slate-700 ring-slate-500/20" data-tippy-content="Rien n'a été écrit dans la Banque pour ce ticket.">hors Banque</span>{% endif %}
-                            </td>
-                            <td class="whitespace-nowrap px-5 py-3 text-right font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</td>
-                        </tr>
+                        {% set period = periods.of[receipt.publicId] %}
+                        {% if period != shown_period %}
+                            {% set head = periods.list[period] %}
+                            <tr class="bg-slate-50" data-receipt-periods-target="head" data-period="{{ period }}"><th scope="rowgroup" colspan="4" class="px-5 py-2.5 text-left font-semibold text-slate-900">{{ head.label }} <span class="font-normal text-slate-600">· {{ head.count }} ticket{{ head.count > 1 ? 's' }} confirmé{{ head.count > 1 ? 's' }} · total payé <span class="whitespace-nowrap font-semibold tabular-nums text-slate-900">{{ head.total|money }}</span></span></th></tr>
+                            {% set shown_period = period %}
+                        {% endif %}
+                        {{ include('courses/_receipt_row.html.twig', {receipt: receipt, storeManager: storeManager, period: period}, with_context = false) }}
                     {% else %}
                         <tr><td colspan="4" class="px-5 py-8 text-center text-slate-500">Aucun ticket confirmé.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+        <p class="hidden px-5 py-8 text-center text-sm text-slate-600" data-row-search-target="empty">Aucun ticket confirmé ne correspond à cette recherche.</p>
         {% if pages > 1 %}
-            <div class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm">
+            <div data-row-search-target="pager" class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm">
                 {% if page > 1 %}<a href="{{ path('app_courses_receipts', {page: page - 1}) }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Plus récents</a>{% else %}<span></span>{% endif %}
                 {% if page < pages %}<a href="{{ path('app_courses_receipts', {page: page + 1}) }}" class="btn btn-secondary btn-sm">Plus anciens <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>{% endif %}
             </div>

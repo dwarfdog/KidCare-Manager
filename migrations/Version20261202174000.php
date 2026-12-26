@@ -8,9 +8,9 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Ecrite a la main: SQLite ne sait pas ajouter une cle etrangere a une table existante autrement que
- * par ADD COLUMN ... REFERENCES, et reconstruire course_product ferait jouer les suppressions en cascade
- * de ses tables filles.
+ * Migration ecrite manuellement: SQLite ne sait pas ajouter une cle etrangere a une table existante autrement que par
+ * ADD COLUMN ... REFERENCES, et reconstruire course_product ferait jouer les suppressions en cascade de ses tables
+ * filles.
  */
 final class Version20261202174000 extends AbstractMigration
 {

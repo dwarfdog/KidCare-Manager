@@ -87,8 +87,8 @@ final class CareUpcomingAlerts
     }
 
     /**
-     * Alertes de cette garde, les non lues d'abord, puis les plus recentes. Les alertes dont l'identifiant porte en plus la date du jour
-     * sont reconnues aussi.
+     * Alertes de cette garde, les non lues d'abord, puis les plus recentes. Les alertes dont l'identifiant porte en
+     * plus la date du jour sont reconnues aussi.
      *
      * @return UserNotification[]
      */

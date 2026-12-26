@@ -1,0 +1,39 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Consignes à valider{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: 'Consignes à valider'} %}
+    {% block subtitle %}
+        <p class="mt-1 max-w-4xl text-sm text-slate-600">Sur vos tickets, une ligne de consigne suit ces articles. Indiquez la consigne de chacun : sa fiche montrera alors son prix hors consigne et consigne comprise. {{ include('components/_help.html.twig', {text: 'Une ligne de consigne placée juste après un article, en même quantité, est un indice, pas une certitude : rien n\'est enregistré sans vous. « Pas de consigne » écrit 0 : une fois enregistré, l\'article n\'est plus proposé ici. Les comparaisons de prix restent toujours hors consigne.', help_class: 'relative after:absolute after:-inset-2.5 after:content-[\'\']'}) }}</p>
+    {% endblock %}
+{% endembed %}
+{{ include('courses/_complete_tabs.html.twig', {active: 'consignes', missing: missing, checks: checks, deposits: rows|length}, with_context = false) }}
+<div class="card">
+    {% if rows|length %}
+        <form method="post" action="{{ path('app_courses_complete_deposits') }}"><input type="hidden" name="_form_start" value="1">
+            <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+            <ul class="divide-y divide-slate-100 text-sm">
+                {% for row in rows %}
+                    {% set entry = row.entry %}
+                    {% set article = row.article %}
+                    <li class="grid gap-x-6 gap-y-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]" data-deposit-row="{{ article.id }}">
+                        <div class="min-w-0">
+                            <a href="{{ path('app_courses_product_edit', {publicId: article.id, back: path('app_courses_complete_deposits')}) }}" class="tap-box font-medium text-brand-700 hover:underline">{{ article.label }}</a>
+                            <p class="text-slate-600">{% if entry.named %}Type <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="text-brand-700 hover:underline">{{ entry.name }}</a> · {% endif %}{{ article.name }}</p>
+                        </div>
+                        {{ include('courses/_deposit_field.html.twig', {name: 'rows[' ~ article.id ~ '][deposit]', value: typed[article.id]|default(null), proposal: row.proposal, subject: article.label}, with_context = false) }}
+                    </li>
+                {% endfor %}
+            </ul>
+            <div class="sticky bottom-16 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-slate-200 bg-white px-5 py-3 shadow-[0_-6px_14px_-8px_rgba(15,23,42,.25)] lg:bottom-0">
+                <p class="hidden min-w-0 flex-1 text-sm text-slate-600 sm:block">Les lignes laissées vides ne sont pas touchées.</p>
+                <button type="submit" class="btn btn-primary btn-lg max-sm:w-full">Enregistrer les consignes</button>
+            </div>
+        <input type="hidden" name="_form_end" value="1"></form>
+    {% else %}
+        <p class="px-5 py-10 text-center text-sm text-slate-600"><i class="fa-solid fa-circle-check text-brand-700" aria-hidden="true"></i> Aucune consigne à valider : aucun article sans consigne indiquée n'est suivi d'une ligne de consigne sur vos tickets.</p>
+    {% endif %}
+</div>
+{% endblock %}

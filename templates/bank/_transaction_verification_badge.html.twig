@@ -1,11 +1,12 @@
 {# Etat de verification d'une operation realisee: une pastille-bouton avec son texte.
-   - A verifier: un clic la verifie sans fenetre ni rechargement; un message propose d'annuler pendant quelques secondes.
+   - A verifier: un clic la verifie sans fenetre ni rechargement; un message propose d'annuler pendant quelques
+     secondes.
    - Verifiee: retirer la verification demande une confirmation, car cela rouvre l'operation a la modification.
-   return_context: 'account' (défaut), 'dashboard', 'transactions' ou 'edit'; return_params: filtres à conserver. #}
+   return_context: 'account' (defaut), 'dashboard', 'transactions' ou 'edit'; return_params: filtres a conserver. #}
 {% set verify_url = path('app_bank_transaction_verification', {publicId: transaction.publicId}) %}
 {% set verify_token = csrf_token('bank_transaction_verify_' ~ transaction.publicId) %}
 {# Nom accessible propre a chaque ligne (date et montant), sinon toutes les pastilles d'une liste s'annoncent pareil. #}
-{% set verify_what = 'opération du ' ~ transaction.date|date('d/m/Y') ~ ', ' ~ transaction.amount|number_format(2, ',', ' ') ~ ' €' %}
+{% set verify_what = 'opération du ' ~ transaction.date|date('d/m/Y') ~ ', ' ~ transaction.amount|money %}
 {% if transaction.verified %}
     <form method="post" action="{{ verify_url }}" class="inline-flex"
           data-controller="confirm"

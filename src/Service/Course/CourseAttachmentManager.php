@@ -20,7 +20,7 @@ final class CourseAttachmentManager
     private const MAX_SIZE = 20 * 1024 * 1024;
     private const ALLOWED_MIME_TYPES = [
         'application/pdf',
-        'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/tiff',
+        'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp',
         'text/plain', 'text/csv',
         'application/vnd.ms-excel',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -60,14 +60,18 @@ final class CourseAttachmentManager
      *
      * @param string $path     fichier a garder (l'envoi lui-meme, ou sa conversion depuis le HEIC)
      * @param string $mimeType type de ce fichier
+     * @param bool $keepAsSent image envoyee « Sans retouche »: lighten() ne la remplace pas
      */
-    public function attach(User $user, CourseReceipt $receipt, UploadedFile $file, string $path, string $mimeType): CourseAttachment
+    public function attach(User $user, CourseReceipt $receipt, UploadedFile $file, string $path, string $mimeType, bool $keepAsSent = false): CourseAttachment
     {
         if ($file->getSize() === null || $file->getSize() > self::MAX_SIZE) {
-            throw new \InvalidArgumentException('Le fichier ne doit pas dépasser 20 Mo.');
+            throw new CourseReadingException('Le fichier ne doit pas dépasser 20 Mo.');
+        }
+        if ($file->getSize() === 0) {
+            throw new CourseReadingException('Ce fichier est vide (0 octet) : il n\'y a rien à lire.');
         }
         if (!in_array($mimeType, self::ALLOWED_MIME_TYPES, true)) {
-            throw new \InvalidArgumentException('Format non pris en charge. Formats acceptés : photo (JPEG, PNG, WEBP, HEIC), PDF, TXT, DOCX, CSV, XLSX.');
+            throw new CourseReadingException('Format non pris en charge. Formats acceptés : photo (JPEG, PNG, WEBP, HEIC), PDF, TXT, DOCX, CSV, XLSX.');
         }
 
         $attachment = (new CourseAttachment())
@@ -75,6 +79,7 @@ final class CourseAttachmentManager
             ->setReceipt($receipt)
             ->setEncryptedOriginalName($this->encryption->encrypt($file->getClientOriginalName()) ?? '')
             ->setMimeType($mimeType)
+            ->setKeptAsSent($keepAsSent)
             // Empreinte de l'envoi lui-meme (avant conversion du HEIC, avant allegement de l'image).
             ->setOriginalHash(hash_file('sha256', $file->getPathname()) ?: null);
         $this->store($attachment, (string) file_get_contents($path));
@@ -99,6 +104,7 @@ final class CourseAttachmentManager
             ->setReceipt($target)
             ->setEncryptedOriginalName($source->getEncryptedOriginalName())
             ->setMimeType($source->getMimeType())
+            ->setKeptAsSent($source->isKeptAsSent())
             ->setOriginalHash($source->getOriginalHash());
         $this->store($copy, $this->content($source));
         $this->entityManager->persist($copy);
@@ -106,7 +112,17 @@ final class CourseAttachmentManager
         return $copy;
     }
 
-    /** Contenu en clair du fichier. */
+    /** Le fichier de cette piece est sur le disque (il peut manquer: dossier « tickets » perdu ou pas copie). */
+    public function isAvailable(CourseAttachment $attachment): bool
+    {
+        return $this->storage->exists($attachment->getPublicId(), $attachment->getContentHash());
+    }
+
+    /**
+     * Contenu en clair du fichier.
+     *
+     * @throws \RuntimeException fichier absent ou illisible (voir isAvailable())
+     */
     public function content(CourseAttachment $attachment): string
     {
         return $this->documentEncryption->decrypt($this->storage->read($attachment->getPublicId(), $attachment->getContentHash()));
@@ -114,9 +130,14 @@ final class CourseAttachmentManager
 
     /**
      * Copie en clair du fichier dans un fichier temporaire, le temps d'une lecture. A supprimer par l'appelant.
+     * Une photo enregistree couchee y est remise a l'endroit (CourseReceiptFilePreparer::uprightCopy()).
+     *
+     * @throws \RuntimeException fichier absent ou illisible (voir isAvailable()): aucun fichier temporaire ne reste
      */
     public function temporaryCopy(CourseAttachment $attachment): string
     {
+        // Lu d'abord: un fichier absent ne laisse pas un fichier temporaire vide derriere lui.
+        $content = $this->content($attachment);
         $path = @tempnam(sys_get_temp_dir(), 'course_att_');
         if ($path === false) {
             throw new \RuntimeException('Impossible de créer un fichier temporaire pour lire le ticket.');
@@ -127,7 +148,12 @@ final class CourseAttachmentManager
         if (@touch($path)) {
             @chmod($path, 0600);
         }
-        file_put_contents($path, $this->content($attachment));
+        file_put_contents($path, $content);
+        $upright = CourseReceiptFilePreparer::uprightCopy($path);
+        if ($upright !== null) {
+            @unlink($path);
+            $path = $upright;
+        }
 
         return $path;
     }
@@ -138,10 +164,14 @@ final class CourseAttachmentManager
     }
 
     /**
-     * Une fois le ticket lu, une image est remplacee par sa version legere: l'original n'est pas garde.
+     * Une fois le ticket lu, une image est remplacee par sa version legere: l'original n'est pas garde, sauf envoye « Sans
+     * retouche ».
      */
     public function lighten(CourseAttachment $attachment): void
     {
+        if ($attachment->isKeptAsSent()) {
+            return;
+        }
         $path = $this->temporaryCopy($attachment);
         try {
             $light = $this->preparer->light($path, $attachment->getMimeType());
@@ -152,6 +182,19 @@ final class CourseAttachmentManager
         } finally {
             @unlink($path);
         }
+    }
+
+    /** Remplace le fichier d'une piece; l'ancien est supprime une fois la base enregistree. */
+    public function replaceContent(CourseAttachment $attachment, string $content, string $mimeType): void
+    {
+        $attachment->setMimeType($mimeType);
+        $this->store($attachment, $content);
+    }
+
+    /** Contenu en clair d'un fichier du dossier des tickets. */
+    public function clear(string $encrypted): string
+    {
+        return $this->documentEncryption->decrypt($encrypted);
     }
 
     public function archive(User $user, CourseAttachment $attachment): void
@@ -179,8 +222,8 @@ final class CourseAttachmentManager
     }
 
     /**
-     * Certains navigateurs/OS n'envoient pas toujours un mime-type fiable pour .docx/.csv/.heic ;
-     * on retombe sur l'extension du nom de fichier dans ce cas.
+     * Certains navigateurs/OS n'envoient pas toujours un mime-type fiable pour .docx/.csv/.heic: l'extension du nom de
+     * fichier est alors utilisee.
      */
     private function resolveMimeType(UploadedFile $file): string
     {

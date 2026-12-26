@@ -5,6 +5,7 @@ namespace App\Service;
 use App\Entity\BankAccount;
 use App\Entity\BankAnticipatedCharge;
 use App\Entity\BankCategory;
+use App\Entity\BankTransaction;
 use App\Entity\User;
 use App\Repository\BankAccountRepository;
 use App\Repository\BankAnticipatedChargeRepository;
@@ -27,6 +28,17 @@ final class BankChoiceProvider
         BankCategory::TYPE_INCOME => 'Revenus',
         BankCategory::TYPE_NEUTRAL => 'Neutres',
         BankCategory::TYPE_TRANSFER => 'Virements',
+    ];
+
+    /**
+     * Types de categorie proposes selon le sens d'une operation, d'une recurrence ou d'une ligne de ventilation. Un
+     * remboursement diminue les depenses d'une categorie: il se range comme une depense. Un virement interne n'est pas
+     * concerne.
+     */
+    private const CATEGORY_TYPES = [
+        BankTransaction::TYPE_EXPENSE => [BankCategory::TYPE_EXPENSE, BankCategory::TYPE_NEUTRAL],
+        BankTransaction::TYPE_INCOME => [BankCategory::TYPE_INCOME, BankCategory::TYPE_NEUTRAL],
+        BankTransaction::NATURE_REFUND => [BankCategory::TYPE_EXPENSE, BankCategory::TYPE_NEUTRAL],
     ];
 
     public function __construct(
@@ -124,6 +136,57 @@ final class BankChoiceProvider
         return $groups;
     }
 
+    /**
+     * Un emprunt recu accepte tous les types: le navigateur propose ceux d'une entree, sans refus a l'enregistrement.
+     *
+     * @return list<string>|null types de categorie acceptes pour ce sens (null: aucune restriction, tel un virement interne)
+     */
+    public static function categoryTypes(string $type, ?string $nature = null): ?array
+    {
+        if ($type === BankTransaction::TYPE_INCOME && $nature === BankTransaction::NATURE_LOAN) {
+            return null;
+        }
+        $key = $type === BankTransaction::TYPE_INCOME && $nature === BankTransaction::NATURE_REFUND ? $nature : $type;
+
+        return self::CATEGORY_TYPES[$key] ?? null;
+    }
+
+    /** @return array<string, list<string>> sens (ou "refund") => groupes affiches, pour le filtre du navigateur */
+    public static function categoryGroupsByDirection(): array
+    {
+        return array_map(self::groupLabels(...), self::CATEGORY_TYPES);
+    }
+
+    /** Message de refus quand la categorie ne convient pas au sens de l'operation; null si elle convient. */
+    public static function categoryRefusal(?BankCategory $category, string $type, ?string $nature = null): ?string
+    {
+        $types = self::categoryTypes($type, $nature);
+        if ($category === null || $types === null || in_array($category->getType(), $types, true)) {
+            return null;
+        }
+
+        return sprintf(
+            'La catégorie « %s » ne convient pas à %s : choisissez-en une dans %s.',
+            $category->getName(),
+            match (true) {
+                $type === BankTransaction::TYPE_EXPENSE => 'une dépense',
+                $nature === BankTransaction::NATURE_REFUND => 'un remboursement',
+                default => 'une entrée',
+            },
+            implode(' ou ', array_map(static fn (string $label): string => '« ' . $label . ' »', self::groupLabels($types))),
+        );
+    }
+
+    /**
+     * @param list<string> $types
+     *
+     * @return list<string>
+     */
+    private static function groupLabels(array $types): array
+    {
+        return array_map(static fn (string $type): string => self::CATEGORY_GROUPS[$type], $types);
+    }
+
     /** @return array<string, array<string, BankCategory>> categories de depense seulement (echeances de pret, budgets) */
     public function expenseCategories(User $user, ?BankCategory $alwaysInclude = null): array
     {
@@ -131,13 +194,15 @@ final class BankChoiceProvider
     }
 
     /**
-     * Categories groupees par type pour les filtres ecrits a la main dans les gabarits.
+     * Categories groupees par type pour les listes ecrites a la main dans les gabarits.
+     *
+     * @param list<string>|null $types types proposes (null: tous)
      *
      * @return array<string, list<BankCategory>> groupe => categories
      */
-    public function groupedCategories(User $user): array
+    public function groupedCategories(User $user, ?array $types = null, ?BankCategory $alwaysInclude = null): array
     {
-        return array_map(static fn (array $group): array => array_values($group), $this->categories($user));
+        return array_map(static fn (array $group): array => array_values($group), $this->categories($user, $types, $alwaysInclude));
     }
 
     /**
@@ -211,7 +276,7 @@ final class BankChoiceProvider
         $charges = $this->sorter->sort($charges, fn (BankAnticipatedCharge $charge): string => $this->encryption->decrypt($charge->getEncryptedLabel()));
         $choices = [];
         foreach ($charges as $charge) {
-            $label = sprintf('%s (%s €%s)', $this->encryption->decrypt($charge->getEncryptedLabel()), number_format($charge->getAmount(), 2, ',', ' '), $charge->isActive() ? '' : ', arrêtée');
+            $label = sprintf('%s (%s%s)', $this->encryption->decrypt($charge->getEncryptedLabel()), FrenchNumber::money($charge->getAmount()), $charge->isActive() ? '' : ', arrêtée');
             while (isset($choices[$label])) {
                 $label .= ' ·';
             }
@@ -231,7 +296,7 @@ final class BankChoiceProvider
         $rules = $this->sorter->sort($rules, fn (BankRecurringRule $rule): string => $this->encryption->decrypt($rule->getEncryptedLabel()));
         $choices = [];
         foreach ($rules as $rule) {
-            $label = sprintf('%s (%s €)', $this->encryption->decrypt($rule->getEncryptedLabel()), number_format(abs($rule->getAmount()), 2, ',', ' '));
+            $label = sprintf('%s (%s)', $this->encryption->decrypt($rule->getEncryptedLabel()), FrenchNumber::money(abs($rule->getAmount())));
             while (isset($choices[$label])) {
                 $label .= ' ·';
             }

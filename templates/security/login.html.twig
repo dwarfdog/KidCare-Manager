@@ -12,6 +12,12 @@
                 </div>
             {% endif %}
 
+            {% if code_expired %}
+                <div role="status" data-code-expired class="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
+                    L'écran du code est resté ouvert plus de 5 minutes : saisissez de nouveau votre mot de passe.
+                </div>
+            {% endif %}
+
             {% if app.user %}
                 <div class="rounded-md border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
                     Vous êtes déjà connecté en tant que {{ app.user.userIdentifier }}.
@@ -36,7 +42,7 @@
                     <input type="checkbox" id="_remember_me" name="_remember_me" aria-describedby="remember-help" class="h-4 w-4 rounded border-slate-300 text-brand-700 focus:ring-brand-500">
                     Se souvenir de moi sur cet appareil
                 </label>
-                <p id="remember-help" class="field-help ml-6">Vous restez connecté 7 jours. Sans cette case, la session s'arrête à la fermeture du navigateur. À cocher sur le téléphone pour les courses en magasin.</p>
+                <p id="remember-help" class="field-help ml-6">Vous restez connecté 7 jours, et ce délai repart chaque fois que l'appareil vous reconnecte de lui-même. Un téléphone où l'application est installée relit ses pages même fermée : il reste donc connecté jusqu'à ce que vous vous déconnectiez ou changiez de mot de passe. Sans cette case, la session s'arrête à la fermeture du navigateur. À cocher sur le téléphone pour les courses en magasin.</p>
             </div>
 
             <button type="submit" class="btn btn-primary btn-lg w-full">Se connecter</button>

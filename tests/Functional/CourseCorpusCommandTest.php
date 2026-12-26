@@ -36,8 +36,8 @@ final class CourseCorpusCommandTest extends KernelTestCase
         file_put_contents($this->folder . '/scans/ticket-1.txt', "SUPERMARCHE EXEMPLE\n03/10/2026\nPAIN 1,20\nLAIT 0,95\nTOTAL 2,15\n");
         $tester = new CommandTester((new Application(self::bootKernel()))->find('app:courses:corpus'));
 
-        // Sans reference: rien a comparer, la commande le dit et n'echoue pas.
-        self::assertSame(0, $tester->execute(['folder' => $this->folder, '--report' => $this->folder . '/lecture.json']));
+        // Sans reference: rien n'est compare, le controle echoue et le dit (il passerait sinon pour reussi).
+        self::assertSame(1, $tester->execute(['folder' => $this->folder, '--report' => $this->folder . '/lecture.json']));
         self::assertStringContainsString('Aucune référence', $tester->getDisplay());
         self::assertFileDoesNotExist($this->folder . '/reference.json');
         $read = json_decode((string) file_get_contents($this->folder . '/lecture.json'), true, 512, JSON_THROW_ON_ERROR);

@@ -39,7 +39,7 @@ final class CareAbsenceController extends AbstractController
                 $conflicts = array_filter($cares->findBetween($this->getUser(), $nanny, $startsAt, $endsAt), static fn ($care): bool => !$care->isCancelled() && $care->getStartDateTime() < $endsAt && $care->getEndDateTime() > $startsAt);
                 $this->addFlash($conflicts === [] ? 'success' : 'warning', $conflicts === [] ? 'Indisponibilité enregistrée.' : sprintf('Indisponibilité enregistrée. Elle couvre %s : vous pouvez %s d\'un geste, ci-dessous.', count($conflicts) > 1 ? count($conflicts) . ' gardes' : '1 garde', count($conflicts) > 1 ? 'les annuler' : 'l\'annuler'));
                 return $this->redirectToRoute('app_care_absence_index', ['publicId' => $publicId]);
-            } catch (\Throwable $exception) { $this->addFlash('error', $exception->getMessage()); }
+            } catch (\InvalidArgumentException|\DomainException $exception) { $this->addFlash('error', $exception->getMessage()); }
         }
         $rows = [];
         foreach ($absences->findActiveFor($this->getUser(), $nanny) as $absence) {

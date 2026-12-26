@@ -7,9 +7,11 @@
 {% include 'courses/_tabs.html.twig' %}
 {% embed 'components/_page_header.html.twig' with {title: 'Ticket du ' ~ (receipt.purchaseDate ? receipt.purchaseDate|date('d/m/Y') : '—'), back: {url: path('app_courses_receipts'), label: 'Tickets'}} %}
     {% block actions %}
-        {% if not receipt.isConfirmed %}
+        {% if receipt.isArchived %}
+            {# Un ticket archive se consulte seulement: ni relecture, ni correction. #}
+        {% elseif not receipt.isConfirmed %}
             <a href="{{ path('app_courses_receipt_review', {publicId: receipt.publicId}) }}" class="btn btn-primary">Relire ce ticket</a>
-        {% elseif not receipt.isArchived %}
+        {% else %}
             <a href="{{ path('app_courses_receipt_edit', {publicId: receipt.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-pen" aria-hidden="true"></i> Corriger ce ticket</a>
         {% endif %}
     {% endblock %}
@@ -17,7 +19,7 @@
 <div class="space-y-5">
 
     {% if receipt.autoConfirmed %}
-        <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Confirmé sans relecture le {{ receipt.autoConfirmedAt|date('d/m/Y') }} : ses lignes tombaient juste avec le total lu{{ receipt.bankedAmount > 0 ? ' et son paiement a été retrouvé dans la Banque' : ', et il date d\'avant vos opérations de la Banque' }}. Les produits portent les libellés du ticket. « Corriger ce ticket » permet de tout revoir.</p>
+        <p class="rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Confirmé sans relecture le {{ receipt.autoConfirmedAt|date('d/m/Y') }} : ses lignes tombaient juste avec le total lu{{ receipt.bankedAmount > 0 ? ' et son paiement a été retrouvé dans la Banque' : (receipt.hasLostBankOperation ? ' ; l\'opération de la Banque de son paiement n\'est plus en service' : ', et son paiement est enregistré « Hors Banque »') }}. Les articles portent les libellés du ticket. « Corriger ce ticket » permet de tout revoir.</p>
     {% endif %}
     {% if receipt.filePart %}
         <p class="text-sm text-slate-500">Ticket n° {{ receipt.filePart }} d'un fichier qui en portait plusieurs, chacun avec son paiement.</p>
@@ -26,15 +28,17 @@
     <div class="card grid grid-cols-1 gap-4 p-5 sm:grid-cols-3">
         <div>
             <p class="text-sm text-slate-500">Magasin</p>
-            <p class="font-medium">{% if receipt.store %}<a href="{{ path('app_courses_store_show', {publicId: receipt.store.publicId}) }}" class="text-brand-700 hover:underline">{{ storeManager.name(receipt.store) }}</a>{% else %}—{% endif %}</p>
+            <p class="font-medium">{% if receipt.store %}<a href="{{ path('app_courses_store_show', {publicId: receipt.store.publicId}) }}" class="tap text-brand-700 hover:underline">{{ storeManager.name(receipt.store) }}</a>{% else %}—{% endif %}</p>
         </div>
         <div>
             <p class="text-sm text-slate-500">Total payé du ticket (remises déduites)</p>
-            <p class="font-semibold tabular-nums">{{ receipt.totalAmount|number_format(2, ',', ' ') }} €</p>
+            <p class="font-semibold tabular-nums">{{ receipt.totalAmount|money }}</p>
         </div>
         <div>
-            <p class="text-sm text-slate-500">Dont écrit dans la Banque</p>
-            <p class="font-semibold tabular-nums">{{ receipt.isConfirmed ? receipt.bankedAmount|number_format(2, ',', ' ') ~ ' €' : '—' }}</p>
+            {# Une operation plus petite que les tickets qu'elle paie: ce montant est celui du ticket, pas celui de la
+               Banque. #}
+            <p class="text-sm text-slate-500">{{ paymentRows|filter(p => p.transaction and not p.transaction.isArchived and p.transaction.absoluteAmount < p.receiptsTotal - 0.005)|length ? 'Dont rattaché à la Banque, d\'après ce ticket' : 'Dont écrit dans la Banque' }}</p>
+            <p class="font-semibold tabular-nums">{{ receipt.isConfirmed ? receipt.bankedAmount|money : '—' }}</p>
         </div>
     </div>
 
@@ -43,6 +47,9 @@
             <div class="card-header"><h2 class="card-title">Paiement</h2></div>
             <div class="divide-y divide-slate-100 text-sm">
                 {% for payment in paymentRows %}
+                    {# « les tickets »: seulement quand un autre ticket porte vraiment l'operation; elle peut aussi
+                       etre plus grande que ce ticket seul. #}
+                    {% set carriers = payment.shared ? 'les tickets de cette opération' : 'ce ticket' %}
                     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                         <div>
                             <span class="font-medium">{{ payment.kindLabel }}</span>
@@ -50,14 +57,33 @@
                         </div>
                         <div class="flex items-center gap-4">
                             {% if payment.transaction and not payment.transaction.isArchived %}
-                                <a href="{{ path('app_bank_transaction_edit', {publicId: payment.transaction.publicId}) }}" class="text-brand-700 hover:underline">
-                                    {{ payment.attachedExisting ? 'Opération rattachée' : 'Opération créée par le ticket' }} : {{ payment.transaction.date|date('d/m/Y') }} · {{ payment.transactionLabel }}{% if payment.transaction.absoluteAmount > payment.amount + 0.005 %} · opération de {{ payment.transaction.absoluteAmount|number_format(2, ',', ' ') }} € partagée avec d'autres tickets{% endif %} →
+                                <a href="{{ path('app_bank_transaction_edit', {publicId: payment.transaction.publicId}) }}" class="tap-box text-brand-700 hover:underline">
+                                    {{ payment.attachedExisting ? 'Opération rattachée' : 'Opération créée par le ticket' }} : {{ payment.transaction.date|date('d/m/Y') }} · {{ payment.transactionLabel }}{% if payment.shared %} · opération de {{ payment.transaction.absoluteAmount|money }} partagée avec d'autres tickets{% if payment.transaction.absoluteAmount > payment.receiptsTotal + 0.005 %}, dont {{ payment.receiptsTotal|money }} payés pour l'ensemble de ces tickets{% endif %}{% elseif payment.transaction.absoluteAmount > payment.carried + 0.005 %} · opération de {{ payment.transaction.absoluteAmount|money }}, dont {{ payment.carried|money }} payés pour ce ticket{% endif %} →
                                 </a>
                             {% elseif payment.accountName %}
                                 <span class="text-amber-700">Plus d'opération dans la Banque pour ce paiement</span>
                             {% endif %}
-                            <span class="font-semibold tabular-nums">{{ payment.amount|number_format(2, ',', ' ') }} €</span>
+                            <span class="shrink-0 whitespace-nowrap font-semibold tabular-nums">{{ payment.amount|money }}</span>
                         </div>
+                        {% if payment.transaction and not payment.transaction.isArchived and payment.transaction.absoluteAmount < payment.receiptsTotal - 0.005 %}
+                            <p class="basis-full rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" data-bank-short>Montant de l'opération dans la Banque : <span class="whitespace-nowrap font-semibold tabular-nums">{{ payment.transaction.absoluteAmount|money }}</span>. {{ payment.shared ? 'Paiements des tickets rattachés à cette opération, au total' : 'Paiement de ce ticket rattaché à cette opération' }} : <span class="whitespace-nowrap font-semibold tabular-nums">{{ payment.receiptsTotal|money }}</span>, soit {{ (payment.receiptsTotal - payment.transaction.absoluteAmount)|money }} de plus que l'opération. Corrigez le montant de l'opération, ou {{ payment.shared ? 'un de ces tickets' : 'ce ticket' }}.</p>
+                        {% endif %}
+                        {# La Banque ne range pas cette operation comme le ticket: les deux repartitions, montant par
+                           categorie. #}
+                        {% if payment.difference %}
+                            <div class="basis-full rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900" data-bank-difference>
+                                <p>La répartition par catégorie de cette opération dans la Banque n'est pas celle du ticket.{% if payment.difference.retouched %} Elle a été faite ou modifiée dans la Banque : elle y est gardée tant que vous ne demandez pas de la refaire.{% else %} Elle a été écrite avant qu'un article du ticket ne change de famille, ou qu'une famille ou la catégorie prise par défaut ne change de catégorie de la Banque, et n'a pas été refaite depuis.{% if payment.transaction.isVerified %} L'opération est vérifiée : elle garde cette répartition tant que vous ne demandez pas de la refaire.{% endif %}{% endif %}</p>
+                                <p class="mt-1">Dans la Banque : {% for name, amount in payment.difference.bank %}{{ name }} <span class="whitespace-nowrap font-semibold tabular-nums">{{ amount|money }}</span>{{ loop.last ? '' : ' · ' }}{% endfor %}</p>
+                                <p>D'après {{ carriers }} : {% for name, amount in payment.difference.receipt %}{{ name }} <span class="whitespace-nowrap font-semibold tabular-nums">{{ amount|money }}</span>{{ loop.last ? '' : ' · ' }}{% endfor %}</p>
+                                {% if not receipt.isArchived %}
+                                    <form method="post" action="{{ path('app_courses_receipt_redo_split', {publicId: receipt.publicId}) }}" class="mt-2" data-controller="confirm" data-confirm-title-value="Refaire la répartition d'après {{ carriers }} ?" data-confirm-text-value="{{ payment.difference.retouched ? 'La répartition faite ou modifiée dans la Banque sera remplacée.' : 'La répartition actuelle de cette opération dans la Banque sera remplacée.' }}" data-confirm-confirm-text-value="La refaire" data-action="confirm#submit">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_redo_split_' ~ receipt.publicId) }}">
+                                        <input type="hidden" name="operation" value="{{ payment.transaction.publicId }}">
+                                        <button class="btn btn-secondary btn-sm min-h-[2.75rem]">La refaire d'après {{ carriers }}</button>
+                                    </form>
+                                {% endif %}
+                            </div>
+                        {% endif %}
                     </div>
                 {% endfor %}
             </div>
@@ -68,22 +94,25 @@
         <div class="card-header flex-wrap">
             <h2 class="card-title">Lignes du ticket</h2>
             {% if receipt.isConfirmed and receipt.store %}
-                <p class="text-sm text-slate-500">Le libellé du ticket était associé au mauvais produit ? Corrigez-le ci-dessous : l'association sera mémorisée pour ce magasin.</p>
+                <p class="text-sm text-slate-500">Une ligne est rattachée au mauvais article ? « Changer » la corrige tout de suite : l'association du libellé à l'article sera mémorisée pour ce magasin, et le prix de la ligne suivra le nouvel article.</p>
             {% endif %}
         </div>
-        <div class="overflow-x-auto" data-controller="course-product-select">
-            {% if receipt.isConfirmed and receipt.store and not receipt.isArchived %}
-                {# Liste des produits ecrite une seule fois: chaque ligne la reprend a l'ouverture de sa liste. #}
-                <template data-course-product-select-target="options">{% for label, product in productChoices %}<option value="{{ product.publicId }}">{{ label }}</option>{% endfor %}</template>
-            {% endif %}
-            <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200 text-sm">
+        {# Le choix de l'article est commun a toutes les lignes; ici, un choix est enregistre tout de suite. #}
+        {% set can_change = receipt.isConfirmed and receipt.store and not receipt.isArchived %}
+        <div class="overflow-x-auto" {% if can_change %}data-controller="course-article-picker" data-course-article-picker-articles-url-value="{{ path('app_courses_receipt_articles') }}" data-course-article-picker-candidates-url-value="{{ path('app_courses_receipt_line_candidates', {publicId: receipt.publicId}) }}" data-course-article-picker-submit-value="true"{% endif %}>
+            {# Sur telephone, chaque ligne du ticket est une fiche (libelle, article, puis chaque chiffre avec son
+               intitule): aucune colonne n'oblige a faire defiler le tableau de cote (.receipt-lines,
+               assets/styles/space-courses.css). Les intitules viennent de data-th, hors du texte des cellules: le
+               tri n'en depend pas. #}
+            <table data-controller="table-sort" class="receipt-lines min-w-full divide-y divide-slate-200 text-sm">
                 <thead class="bg-slate-50">
                     <tr>
                         <th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-500">Libellé du ticket</th>
-                        <th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-500">Produit</th>
-                        <th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-500">Catégorie</th>
+                        <th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-500">Article et suivi de prix</th>
+                        <th data-table-sort-target="header" data-sort="text" scope="col" class="px-3 py-2 text-left text-xs font-semibold uppercase text-slate-500">Famille</th>
                         <th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right text-xs font-semibold uppercase text-slate-500">Quantité</th>
                         <th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right text-xs font-semibold uppercase text-slate-500">Prix normal</th>
+                        <th scope="col" class="px-3 py-2 text-left text-xs font-semibold normal-case text-slate-500" data-tippy-content="Poids, volume ou nombre de pièces d'un article de cette ligne, quand le ticket ne le dit pas. Il sert au prix à l'unité de cet achat seulement : l'article, les montants et la Banque ne changent pas.">Contenu de cet achat</th>
                         <th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right text-xs font-semibold uppercase text-slate-500">Remise</th>
                         <th data-table-sort-target="header" data-sort="number" scope="col" class="px-3 py-2 text-right text-xs font-semibold uppercase text-slate-500">Payé</th>
                     </tr>
@@ -91,36 +120,58 @@
                 <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
                     {% for row in lineRows %}
                         <tr>
-                            <td class="px-3 py-2 text-slate-500">{{ row.rawLabel }}</td>
+                            <td class="is-block px-3 py-2 text-slate-500 max-sm:font-semibold max-sm:text-slate-900" data-th="Libellé du ticket">{{ row.rawLabel }}</td>
                             <td class="px-3 py-2" data-sort-value="{{ row.kind == 'product' ? (row.productName ?? '') : '' }}">
                                 {% if row.kind != 'product' %}
                                     <span class="badge bg-slate-100 text-slate-700 ring-slate-500/20">{{ row.kind == 'deposit' ? 'Consigne' : 'Remise ou ajustement' }}</span>
-                                {% elseif receipt.isConfirmed and receipt.store and not receipt.isArchived %}
-                                    <form method="post" action="{{ path('app_courses_receipt_line_reassign_product', {publicId: receipt.publicId, linePublicId: row.publicId}) }}" class="flex items-center gap-1">
-                                        <input type="hidden" name="_token" value="{{ csrf_token('courses_line_product_' ~ row.publicId) }}">
-                                        <select name="product" required aria-label="Produit associé au libellé « {{ row.rawLabel }} »" class="field min-w-[12rem] max-w-[18rem] py-1.5" data-action="focus->course-product-select#fill pointerdown->course-product-select#fill">
-                                            {% if row.product %}<option value="{{ row.product.publicId }}" selected>{{ row.productName }}</option>{% else %}<option value="" selected>Choisir</option>{% endif %}
-                                        </select>
-                                        <button type="submit" class="btn btn-secondary btn-sm shrink-0" aria-label="Enregistrer le produit associé au libellé « {{ row.rawLabel }} »" data-tippy-content="Enregistrer ce produit pour la ligne"><i class="fa-solid fa-check" aria-hidden="true"></i><span class="hidden xl:inline">Enregistrer</span></button>
-                                        {% if row.product %}<a href="{{ path('app_courses_card', {key: 'p' ~ row.product.publicId}) }}" data-card-url="{{ path('app_courses_card', {key: 'p' ~ row.product.publicId}) }}" class="btn-icon shrink-0" aria-label="Fiche du produit {{ row.productName }}" data-tippy-content="Fiche du produit"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></a>{% endif %}
-                                    </form>
-                                {% elseif row.product %}
-                                    <a href="{{ path('app_courses_card', {key: 'p' ~ row.product.publicId}) }}" data-card-url="{{ path('app_courses_card', {key: 'p' ~ row.product.publicId}) }}" class="text-brand-700 hover:underline">{{ row.productName ?? row.rawLabel }}</a>
                                 {% else %}
-                                    {{ row.productName ?? row.rawLabel }}
+                                    {# A quoi la ligne est rattachee (type, article) et le suivi de prix qu'elle
+                                       nourrit. #}
+                                    {% set view = {article: row.article|default(null), trust: null, candidates: row.candidates|default([]), hints: row.hints|default([])} %}
+                                    {% if can_change %}
+                                        <form method="post" action="{{ path('app_courses_receipt_line_reassign_product', {publicId: receipt.publicId, linePublicId: row.publicId}) }}" class="max-w-[34rem] sm:min-w-[18rem]"
+                                              data-article-field data-label="{{ row.rawLabel }}" data-price="{{ row.unitPrice }}" data-barcode="{{ row.barcode|default('') }}">
+                                            <input type="hidden" name="_token" value="{{ csrf_token('courses_line_product_' ~ row.publicId) }}">
+                                            <input type="hidden" name="product" data-article-input value="{{ row.product ? row.product.publicId : '' }}">
+                                            {{ include('courses/_article_summary.html.twig', {view: view, label: row.rawLabel, show_suggestions: false}, with_context = false) }}
+                                        </form>
+                                    {% else %}
+                                        <div class="max-w-[34rem] sm:min-w-[18rem]">{{ include('courses/_article_summary.html.twig', {view: view, label: row.rawLabel, can_change: false}, with_context = false) }}</div>
+                                    {% endif %}
+                                    {% if row.product %}<a href="{{ course_card_url(row.product) }}" data-card-url="{{ course_card_url(row.product) }}" class="relative mt-1 inline-flex items-center gap-1 text-xs text-brand-700 hover:underline touch:min-h-[2.75rem]"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Fiche de l'article<span class="sr-only"> {{ row.productName }}</span></a>{% endif %}
                                 {% endif %}
                             </td>
-                            <td class="px-3 py-2 text-slate-500">{{ row.categoryName ?? '—' }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.kind == 'adjustment' ? '' : row.quantity|course_quantity(row.unit) }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.kind == 'product' ? row.unitPrice|course_unit_price(row.unit) : '' }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.discount > 0 ? '−' ~ row.discount|number_format(2, ',', ' ') ~ ' €' : '' }}</td>
-                            <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ row.paid|number_format(2, ',', ' ') }} €</td>
+                            <td class="px-3 py-2 text-slate-500" data-th="Famille">{{ row.categoryName ?? '—' }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.kind == 'adjustment' ? 'is-empty' : '' }}" data-th="Quantité">{{ row.kind == 'adjustment' ? '' : row.quantity|course_quantity(row.unit) }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.kind == 'product' ? '' : 'is-empty' }}" data-th="Prix normal">{{ row.kind == 'product' ? row.unitPrice|course_unit_price(row.unit) : '' }}</td>
+                            <td class="is-block px-3 py-2 {{ (row.kind == 'product' and receipt.isConfirmed and not receipt.isArchived) or row.contentQuantity or row.keptQuantity ? '' : 'is-empty' }}" data-th="Contenu de cet achat (poids, volume ou pièces d'un article)">
+                                {% if row.kind == 'product' and receipt.isConfirmed and not receipt.isArchived %}
+                                    <form method="post" action="{{ path('app_courses_receipt_line_content', {publicId: receipt.publicId, linePublicId: row.publicId}) }}" class="flex items-center gap-1">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('courses_line_content_' ~ row.publicId) }}">
+                                        <input type="text" inputmode="decimal" autocomplete="off" name="contentQuantity" value="{{ row.contentQuantity|course_input_number }}" placeholder="—" aria-label="Poids, volume ou nombre de pièces de cet achat pour « {{ row.rawLabel }} »" class="field w-20 py-1.5">
+                                        <select name="contentUnit" aria-label="Unité du contenu de cet achat pour « {{ row.rawLabel }} »" class="field w-auto py-1.5">
+                                            {% for value, text in {g: 'g', kg: 'kg', ml: 'ml', l: 'l', piece: 'pièces'} %}<option value="{{ value }}" {{ (row.contentUnit ?: row.contentPrefer|default('g')) == value ? 'selected' : '' }}>{{ text }}</option>{% endfor %}
+                                        </select>
+                                        <button type="submit" class="btn btn-secondary btn-sm touch:min-h-[2.75rem] shrink-0" aria-label="Enregistrer le contenu de cet achat pour « {{ row.rawLabel }} »" data-tippy-content="Enregistrer ce contenu pour cette ligne (vide : le retirer)"><i class="fa-solid fa-check" aria-hidden="true"></i></button>
+                                    </form>
+                                    {% if row.contentPrice %}<p class="mt-0.5 whitespace-nowrap text-xs text-slate-600">soit {{ row.contentPrice }}</p>{% endif %}
+                                    {% if row.keptQuantity and (not row.contentQuantity or row.contentUnit == 'piece') %}<p class="mt-0.5 text-xs text-slate-600" data-kept-content>Contenu gardé de la fiche réunie : {{ row.keptQuantity|course_quantity(row.keptUnit) }}</p>{% endif %}
+                                    {% if row.unitCount and row.contentUnit != 'piece' %}<p class="mt-0.5 text-xs text-slate-600">Nombre d'unités de cet achat : {{ row.unitCount|course_quantity('piece') }}</p>{% endif %}
+                                {% elseif row.contentQuantity %}
+                                    {{ row.contentQuantity|course_quantity(row.contentUnit) }}{{ row.contentUnit == 'piece' ? ' pièce' ~ (row.contentQuantity > 1 ? 's' : '') : '' }}
+                                {% elseif row.keptQuantity %}
+                                    {{ row.keptQuantity|course_quantity(row.keptUnit) }}
+                                {% endif %}
+                            </td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.discount > 0 ? '' : 'is-empty' }}" data-th="Remise">{{ row.discount > 0 ? '-' ~ row.discount|money : '' }}</td>
+                            <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums" data-th="Payé">{{ row.paid|money }}</td>
                         </tr>
                     {% else %}
-                        <tr><td colspan="7" class="px-5 py-8 text-center text-slate-500">Aucune ligne.</td></tr>
+                        <tr><td colspan="8" class="px-5 py-8 text-center text-slate-500">Aucune ligne.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
+            {% if can_change %}{{ include('courses/_article_picker.html.twig') }}{% endif %}
         </div>
     </div>
 
@@ -129,13 +180,39 @@
             <h2 class="mb-3 text-base font-semibold">Fichier original</h2>
             <div class="flex flex-wrap gap-2">
                 {% for attachment in attachments %}
-                    <a href="{{ path('app_courses_attachment_download', {receiptPublicId: receipt.publicId, publicId: attachment.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Télécharger</a>
+                    {% if attachment.available %}
+                        <a href="{{ path('app_courses_attachment_download', {receiptPublicId: receipt.publicId, publicId: attachment.file.publicId}) }}" class="btn btn-secondary"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Télécharger</a>
+                    {% elseif attachment.file.missingAcceptedAt %}
+                        <p class="basis-full text-sm text-slate-600" data-file-lost="accepted">Le fichier original de ce ticket est perdu, et vous avez accepté sa perte le {{ attachment.file.missingAcceptedAt|date('d/m/Y') }}. Les lignes, les montants et la Banque ne sont pas concernés.</p>
+                    {% else %}
+                        <p class="basis-full text-sm text-amber-800" data-file-lost="missing">Le fichier original de ce ticket est introuvable sur le serveur : il ne peut être ni montré, ni téléchargé. Les lignes, les montants et la Banque ne sont pas concernés.</p>
+                    {% endif %}
                 {% endfor %}
             </div>
         </div>
     {% endif %}
 
-    {% if not receipt.isArchived %}
+    {% if leavingSplits|default([]) %}
+        {# Une operation dont la repartition a ete modifiee dans la Banque, et que l'archivage referait ou remettrait
+           comme avant: c'est demande avec la confirmation. #}
+        <button type="button" class="btn btn-danger-outline" onclick="document.getElementById('archive-split').showModal()"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Archiver ce ticket</button>
+        <dialog id="archive-split" aria-labelledby="archive-split-title" class="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-pop backdrop:bg-slate-900/50">
+            <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="busy" data-action="submit->busy#show">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_archive_' ~ receipt.publicId) }}">
+                <h2 id="archive-split-title" class="text-base font-semibold">Archiver ce ticket ?</h2>
+                <p class="mt-1">Il restera consultable dans les Archives. Dans la Banque, {{ leavingSplits|length > 1 ? 'les opérations ci-dessous restent, détachées' : 'l\'opération ci-dessous reste, détachée' }} de ce ticket. Une opération créée par ce ticket et portée par lui seul est archivée, sauf si elle est vérifiée ou reconnue dans un relevé.</p>
+                <h3 class="mt-3 font-semibold">Garder la répartition de la Banque ?</h3>
+                {% for split in leavingSplits %}
+                    {{ include('courses/_bank_split_question.html.twig', {split: split, redo: split.shared ? 'La refaire d\'après les autres tickets de cette opération' : 'La remettre comme avant le ticket', choice: ''}) }}
+                {% endfor %}
+                <p class="mt-1 text-slate-600">Sans réponse, celle de la Banque est gardée.</p>
+                <div class="mt-4 flex flex-wrap justify-end gap-2">
+                    <button type="button" class="btn btn-secondary min-h-[2.75rem]" onclick="this.closest('dialog').close()">Revenir au ticket</button>
+                    <button class="btn btn-danger-outline min-h-[2.75rem]">Archiver ce ticket</button>
+                </div>
+            </form>
+        </dialog>
+    {% elseif not receipt.isArchived %}
         <form method="post" action="{{ path('app_courses_receipt_archive', {publicId: receipt.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce ticket ?" data-confirm-text-value="Il restera consultable dans les Archives. Dans la Banque : une opération créée par ce ticket est archivée (elle ne compte plus dans le solde et reste dans les Archives ; vérifiée ou reconnue dans un relevé, elle reste telle quelle), une opération rattachée retrouve sa catégorie d'avant." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
             <input type="hidden" name="_token" value="{{ csrf_token('courses_receipt_archive_' ~ receipt.publicId) }}">
             <button class="btn btn-danger-outline"><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Archiver ce ticket</button>

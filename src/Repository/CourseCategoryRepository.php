@@ -57,10 +57,8 @@ class CourseCategoryRepository extends ServiceEntityRepository
             ->setParameter('user', $user)
             ->getQuery()
             ->getResult();
-        // Ordre alphabetique sans tenir compte des accents: "Épicerie" se range a E, pas apres Z.
-        usort($categories, static fn (CourseCategory $a, CourseCategory $b): int => [\App\Service\Course\CourseChains::fold($a->getName()), $a->getId()] <=> [\App\Service\Course\CourseChains::fold($b->getName()), $b->getId()]);
-
-        return $categories;
+        // L'ordre des familles, le meme partout: de A a Z sans accents ni majuscules, « Autres » en dernier.
+        return \App\Service\Course\CourseOrder::sort($categories, static fn (CourseCategory $category): string => $category->getName());
     }
 
     /** @return CourseCategory[] */

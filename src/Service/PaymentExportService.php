@@ -69,7 +69,7 @@ final class PaymentExportService
         $money = static fn (float $amount): string => number_format($amount, 2, ',', '');
         $response = new StreamedResponse(function () use ($payment, $statement, $currency, $money): void {
             $handle = fopen('php://output', 'w');
-            $line = static fn (array $cells) => fputcsv($handle, $cells, ';', '"', '');
+            $line = static fn (array $cells) => TabularExport::csv($handle, $cells);
             fwrite($handle, "\xEF\xBB\xBF");
             $line(['Mois', KidCareExtension::monthLabel($payment->getMonth())]);
             $line(['Nounou', $payment->getNannyDisplayName()]);

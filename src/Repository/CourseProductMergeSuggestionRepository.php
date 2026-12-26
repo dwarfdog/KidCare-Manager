@@ -41,6 +41,43 @@ class CourseProductMergeSuggestionRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /** @return CourseProductMergeSuggestion[] toutes les propositions en attente, fiches archivees comprises (revue d'office) */
+    public function findAllPendingForUser(User $user): array
+    {
+        return $this->createQueryBuilder('s')
+            ->innerJoin('s.product', 'p')->addSelect('p')
+            ->innerJoin('s.target', 't')->addSelect('t')
+            ->andWhere('s.user = :user')
+            ->andWhere('s.status = :status')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseProductMergeSuggestion::STATUS_PENDING)
+            ->orderBy('s.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Les paires qui ont recu une de ces reponses.
+     *
+     * @param list<string> $statuses
+     *
+     * @return list<array{0: int, 1: int}> identifiants des deux articles de chaque paire
+     */
+    public function pairsAnswered(User $user, array $statuses): array
+    {
+        $rows = $this->createQueryBuilder('s')
+            ->select('IDENTITY(s.product) AS a', 'IDENTITY(s.target) AS b')
+            ->andWhere('s.user = :user')
+            ->andWhere('s.status IN (:statuses)')
+            ->setParameter('user', $user)
+            ->setParameter('statuses', $statuses)
+            ->orderBy('s.id', 'ASC')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): array => [(int) $row['a'], (int) $row['b']], $rows);
+    }
+
     public function countPendingForUser(User $user): int
     {
         return count($this->findPendingForUser($user));

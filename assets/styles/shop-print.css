@@ -1,0 +1,44 @@
+/*
+ * Impression de la liste de courses (templates/courses/_prepare_print.html.twig): A4 en hauteur, noir sur blanc.
+ * Le bloc est absent a l'ecran; a l'impression, il remplace tout le reste de « Mes courses ».
+ * Le format de la page est dans le gabarit: une regle @page ecrite ici vaudrait pour toute l'application.
+ * Complete bank-print.css, qui retire deja la navigation et porte le pied « .print-footer ».
+ */
+.shop-print { display: none; }
+
+@media print {
+    .shop-root > *:not(.shop-print), .course-tabs { display: none !important; }
+    .shop-print { display: block; font-size: 10pt; line-height: 1.25; }
+    .shop-print-head { margin-bottom: 4mm; border-bottom: 1.5pt solid #000000; padding-bottom: 2mm; }
+    .shop-print-title { font-size: 16pt; font-weight: 700; line-height: 1.2; }
+    .shop-print-legend { margin-top: 1mm; font-size: 8pt; }
+
+    .shop-print-sheet { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    .shop-print-sheet th, .shop-print-sheet td { padding: 1.2mm 1.5mm; text-align: right; vertical-align: top; white-space: normal; font-weight: 400; }
+    .shop-print-sheet .shop-print-store { padding: 1.5mm 0; border-bottom: 1pt solid #000000; text-align: left; font-size: 13pt; font-weight: 700; }
+    .shop-print-sheet tfoot { display: table-footer-group; }
+    .shop-print-sheet tfoot td { height: 8mm; padding: 0; }
+    .shop-print-cols th { border-bottom: .5pt solid #000000; font-size: 8pt; vertical-align: bottom; }
+    .shop-print-sheet col:nth-child(1) { width: 8mm; }
+    .shop-print-sheet col:nth-child(2) { width: 17mm; }
+    .shop-print-sheet col:nth-child(4) { width: 24mm; }
+    .shop-print-sheet col:nth-child(5) { width: 29mm; }
+    .shop-print-sheet col:nth-child(6) { width: 27mm; }
+    .shop-print-sheet .shop-print-cols th:nth-child(3), .shop-print-sheet .shop-print-product { text-align: left; }
+    .shop-print-sheet .shop-print-aisle th { padding-top: 2.5mm; text-align: left; font-size: 8.5pt; font-weight: 700; text-transform: uppercase; }
+    .shop-print-sheet .shop-print-line td { border-bottom: .5pt solid #999999; }
+    .shop-print-line span, .shop-print-line small { display: block; }
+    .shop-print-line small { font-size: 8pt; }
+    /* Un prix ne se coupe pas entre le montant et son unite. */
+    .shop-print-line td:nth-child(5), .shop-print-line td:nth-child(6) > span { white-space: nowrap; }
+    .shop-print-sheet .shop-print-total th, .shop-print-sheet .shop-print-total td { border-top: 1pt solid #000000; font-size: 11pt; font-weight: 700; }
+    .shop-print-box { width: 4.5mm; height: 4.5mm; border: 1pt solid #000000; text-align: center; line-height: 4mm; }
+
+    /* Jamais une ligne coupee en deux, ni un rayon separe de son premier produit, ni un total seul. */
+    .shop-print-sheet tr { break-inside: avoid; }
+    .shop-print-aisle { break-after: avoid; }
+    .shop-print-total { break-before: avoid; }
+
+    /* Theme sombre: papier blanc, encre noire, cases bien visibles (bank-print.css y met des traits pales). */
+    html[data-theme="dark"] main .shop-print, html[data-theme="dark"] main .shop-print * { color: #000000 !important; border-color: #000000 !important; }
+}

@@ -7,7 +7,7 @@
     Toute evolution de ces points doit le mettre a jour, date comprise.
 #}
 {% block body %}
-{% embed 'home/_legal_layout.html.twig' with {title: 'Confidentialité', updated: '4 décembre 2026', sections: {
+{% embed 'home/_legal_layout.html.twig' with {title: 'Confidentialité', updated: '25 décembre 2026', sections: {
     'responsable': 'Qui gère vos données',
     'donnees': 'Ce qui est conservé',
     'chiffrement': 'Ce qui est chiffré',
@@ -30,26 +30,82 @@
                 <li><span class="font-medium text-slate-900">Compte :</span> identifiant, adresse e-mail, mot de passe haché (illisible), date de dernière connexion, zone scolaire et réglage Alsace-Moselle, et, si vous l'activez, le secret de la seconde étape de connexion (chiffré) et vos codes de secours (hachés).</li>
                 <li><span class="font-medium text-slate-900">Nounou :</span> nounous rattachées, contrats, tarifs, gardes, absences, semaines types, paiements mensuels et leurs versements, documents privés.</li>
                 <li><span class="font-medium text-slate-900">Banque :</span> comptes, opérations, catégories, budgets, objectifs, récurrences, prêts, pièces jointes, membres du foyer, et, si vous les enregistrez, les clés de votre application de synchronisation bancaire (chiffrées).</li>
-                <li><span class="font-medium text-slate-900">Courses :</span> magasins, produits, listes, tickets de caisse (fichiers et lignes lues), prix relevés, consommation du budget Claude.</li>
+                <li><span class="font-medium text-slate-900">Courses :</span> magasins, articles, listes, tickets de caisse (fichiers et lignes lues), prix relevés, étiquettes de rayon à valider, objectif de dépenses, actions faites sans réseau et reçues d'un appareil, consommation du budget Claude.</li>
                 <li><span class="font-medium text-slate-900">Notifications</span> créées par l'application pour votre compte.</li>
                 <li><span class="font-medium text-slate-900">Journaux d'activité :</span> les actions importantes sont notées avec leur date (gardes, semaines types, paiements, changement de mot de passe, suppression du compte), ainsi que les modifications faites dans la Banque et les Courses, pour la sécurité et le suivi des modifications.</li>
             </ul>
             <p class="mt-3">Les tentatives de connexion sont comptées pour bloquer les essais répétés de mot de passe ou de code.</p>
+            <p class="mt-3">Le serveur web, tel que le règle le script d'installation de l'application, note chaque page demandée : date, adresse réseau de l'appareil, navigateur, et adresse de la page sans ce qui suit le « ? » (une commune ou un texte cherché) ni le code-barres lu. Son journal des erreurs garde l'adresse complète d'une demande qui a échoué.</p>
         </section>
 
         <section id="chiffrement" class="scroll-mt-24">
             <h2 class="mb-3 text-lg font-semibold text-slate-900">Ce qui est chiffré</h2>
-            <p>Les textes et fichiers les plus personnels sont chiffrés avec une clé gardée sur le serveur : noms et libellés des comptes et des opérations bancaires, noms des pièces jointes bancaires, documents de la nounou, magasins, produits, listes et tickets de caisse (fichiers compris), clés de synchronisation bancaire, secret de la seconde étape. Ne sont pas chiffrés : le contenu des pièces jointes bancaires, les montants des opérations, les dates, les catégories, les gardes et l'identité des nounous.</p>
+            <p>Les textes et fichiers les plus personnels sont chiffrés avec une clé gardée sur le serveur :</p>
+                <ul class="mt-1 list-disc space-y-1 pl-5"><li>noms et libellés des comptes et des opérations bancaires, pièces jointes bancaires (nom et contenu),</li>
+                    <li>documents de la nounou,</li>
+                    <li>magasins (nom, enseigne, adresse et position), familles, types de produit, articles et codes-barres, photos d'articles et logos d'enseignes, listes, remarques et tickets de caisse (fichiers compris),</li>
+                    <li>titre et texte des notifications,</li>
+                    <li>clés de synchronisation bancaire, comptes que la banque annonce à cette synchronisation (nom et fin de l'IBAN) et sa dernière erreur,</li>
+                    <li>secret de la seconde étape.</li></ul><p class="mt-2">Le mot de passe et les codes de secours ne sont gardés que hachés.</p>
+            <p class="mt-3">Le reste est enregistré lisible dans la base, notamment :</p>
+            <ul class="mt-2 list-disc space-y-2 pl-5">
+                <li>votre identifiant et votre adresse e-mail ;</li>
+                <li>partout : les montants et les prix, les quantités et les contenus des paquets, les dates, vos réglages ;</li>
+                <li>dans la Banque : les catégories et les mots qui servent à classer les opérations, les noms des objectifs, des biens, des simulations et des membres du foyer, le nom des fichiers importés et la façon de les lire (séparateur, format des dates, numéros des colonnes), le nom de la banque synchronisée ;</li>
+                <li>dans les Courses : la couleur et l'icône des familles, le pays des magasins, la raison de l'échec d'un rangement par Claude ;</li>
+                <li>dans la Nounou : tout sauf les documents, dont l'identité des nounous, les gardes et leurs remarques ;</li>
+                <li>les journaux d'activité, et pour chaque notification son genre, ses dates et l'adresse de la page qu'elle ouvre.</li>
+            </ul>
+            <p class="mt-3">Quand une fonction interroge un service extérieur, ce dont elle a besoin lui est envoyé lisible : par exemple le vrai code-barres à Open Food Facts. La partie « Services extérieurs » dit ce qui part et quand.</p>
             <p class="mt-3">Ce chiffrement protège une copie volée du fichier de la base. Il ne vous protège pas de la personne qui administre le serveur : la clé y est conservée.</p>
         </section>
 
         <section id="services" class="scroll-mt-24">
             <h2 class="mb-3 text-lg font-semibold text-slate-900">Services extérieurs</h2>
-            <p>Certaines fonctions interrogent un service extérieur. Rien ne part sans que vous utilisiez la fonction concernée, et seul le strict nécessaire est transmis.</p>
+            <p>Certaines fonctions interrogent un service extérieur. Rien ne part sans que vous utilisiez la fonction concernée, sauf dans les cas automatiques dits ci-dessous, et seul le strict nécessaire est transmis.</p>
             <dl class="mt-4 divide-y divide-slate-200 border-y border-slate-200">
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">Anthropic (Claude)</dt>
-                <dd><p><span class="font-medium text-slate-900">Quand :</span> Lecture d&#39;un ticket de caisse, recherche de fiches produits, rangement du catalogue, prix du jour. Seulement si la clé est configurée sur le serveur et qu&#39;un budget mensuel est actif pour votre compte.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> L&#39;image ou le texte du ticket, après masquage des lignes personnelles que vous avez choisi de retirer (nom et adresse du client, bloc de la carte bancaire, caissier, IBAN). Pour les produits et les prix du jour, selon la fonction : nom usuel, libellés de ticket, marque, contenance, code-barres, dernier prix, enseigne, pays et commune du magasin. La recherche sur le web est faite par Anthropic. Le repérage des lignes personnelles se fait par mots connus : une ligne d&#39;une forme inhabituelle peut lui échapper.</p></dd>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Lecture d&#39;un ticket de caisse, recherche des articles, propositions pour les lignes de ticket non reconnues, rangement du catalogue, prix du jour, et étiquette de rayon seulement si vous touchez « Demander à Claude ». Seulement si la clé est configurée sur le serveur et qu&#39;un budget mensuel est actif pour votre compte.</p><p class="mt-1"><span class="font-medium text-slate-900">Sans que vous le demandiez :</span> Dès qu&#39;un budget est actif, un ticket dont les lignes lues sur le serveur ne tombent pas juste avec le total est relu par Claude ; cette relecture est activée au départ. La recherche des nouveaux articles et des lignes non reconnues ne se fait d&#39;elle-même que si vous l&#39;avez activée. Les deux se règlent dans Courses, Réglages.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> L&#39;image ou le texte du ticket, sans les lignes personnelles repérées :</p>
+                <ul class="mt-1 list-disc space-y-1 pl-5"><li>nom, adresse et numéro du client ou de l&#39;adhérent, nom et adresse de livraison ou de facturation ;</li>
+                    <li>nom, adresse ou renseignement annoncé par un des mots de la liste ci-dessous, sur la même ligne ou sur la suivante ;</li>
+                    <li>nom devant une cagnotte, numéro de commande annoncé par « Commande », bloc et numéro de la carte bancaire, prénom ou numéro du caissier, numéro de carte ou de compte de fidélité, ligne portant un IBAN, « Merci » suivi d&#39;un prénom et d&#39;un nom, adresses e-mail et numéros de téléphone (celui du magasin compris).</li>
+                </ul>
+                <p class="mt-3"><span class="font-medium text-slate-900">Mots qui annoncent une ligne personnelle :</span> suivi de deux-points, chacun suffit : ce qui suit est masqué, sur la même ligne (« Client : Anne EXEMPLE ») ou sur la suivante, jusqu&#39;au bout de la ligne ou jusqu&#39;au prix qui la finit, avec l&#39;adresse écrite dessous. Une date, une heure ou un nombre peut précéder le mot.</p>
+                <p class="mt-1">Restent une date, un montant, un mot de total ou de paiement, un numéro de ticket et le nom du magasin de retrait. Une ligne de plus de 1 000 caractères est masquée en entier.</p>
+                <p class="mt-1">Sans deux-points, le nom est masqué dans trois cas : après « de », « pour », « par », « chez » ou « au nom de » ; sur la ligne suivante, quand le mot est seul sur la sienne, sauf ceux des listes « Carte, compte » et « Politesse » ; quand « Prénom NOM », écrit ainsi, ou « Mme NOM » suit directement le mot, sauf ceux de la liste « Carte, compte ». Après une formule de politesse et « chez », c&#39;est le nom du magasin : il part.</p>
+                <ul class="mt-1 list-disc space-y-1 pl-5" id="mots-reperes">
+                    {% for title, kinds in {
+                        'Client': ['person'], 'Commande, livraison, facturation et retrait': ['action', 'pickup'], 'Adresse': ['place'], 'Caissier, vendeur et autre personnel': ['cashier'],
+                        'Carte, compte, fidélité et paiement': ['weak'], 'Politesse': ['greeting', 'salutation'], 'Renseignement personnel': ['fact'],
+                    } %}
+                        {% set words = kinds|reduce((all, kind) => all|merge(announcements[kind]), []) %}
+                        {% for part in words|batch(28) %}<li><span class="font-medium text-slate-900">{{ title }}{{ loop.first ? '' : ' (suite)' }} :</span> <span data-announces="{{ kinds|first }}">{{ part|join(', ') }}</span>{{ loop.last ? '.' : ',' }}</li>{% endfor %}
+                    {% endfor %}
+                    <li><span class="font-medium text-slate-900">Aussi :</span> « Votre … : » ou « … par » suivi d&#39;un prénom ou d&#39;un nom, « Pour : », « c/o », « M. », « Mme », « Herr » ou « Frau » devant un nom.</li>
+                    <li><span class="font-medium text-slate-900">Téléphone et e-mail :</span> repérés à leur forme, sans mot devant.</li>
+                </ul>
+                <p class="mt-1">Et selon la fonction utilisée :</p>
+                <ul class="mt-1 list-disc space-y-1 pl-5"><li>Pour une étiquette de rayon : la photo de l&#39;étiquette, rien d&#39;autre.</li>
+                    <li>Pour les articles, les lignes non reconnues, le rangement du catalogue et les prix du jour, selon la fonction : nom dans votre catalogue, libellés de ticket avec l&#39;enseigne et le pays, type de produit et s&#39;il a été réglé par vous, précision, marque, contenu du paquet et nombre d&#39;unités, vente à la pièce, au poids ou au volume.</li>
+                    <li>Pour ces mêmes fonctions, aussi : code-barres et fiche Open Food Facts de ce code, dernier prix, famille, liste de vos familles d&#39;articles et de leurs sous-catégories, et liste des types de produit déjà utilisés dans votre catalogue, avec leur unité de comparaison.</li>
+                    <li>Pour les prix du jour, en plus : article choisi ou marque voulue sur la ligne de la liste, si un prix est déjà connu ou non dans le magasin, enseigne, pays et commune du magasin, et date du jour (un magasin sans enseigne indiquée est dit « inconnu », sans son nom ni sa commune).</li>
+                    <li>Un libellé, un nom d&#39;article ou de type, ou une marque où ce serveur repère un nom de personne ou un numéro personnel n&#39;est pas envoyé, ni à Anthropic, ni à Open Food Facts.</li>
+                    <li>La recherche sur le web est faite par Anthropic.</li>
+                    <li>Anthropic garde au moins 5 minutes en mémoire, sans l&#39;enregistrer, une forme technique du début de ces demandes, pour ne pas la recalculer à la demande suivante ; la conservation des demandes elles-mêmes dépend du modèle choisi et du compte Anthropic de ce serveur.</li>
+                    <li>Le rangement complet du catalogue part par lot : Anthropic enregistre alors les demandes et leurs réponses jusqu&#39;à 29 jours après l&#39;envoi (« Batch processing stores request and response data for up to 29 days after batch creation »).</li>
+                    <li id="limites-du-reperage">La liste ci-dessus est la seule protection du texte et de l&#39;image d&#39;un ticket : ce qu&#39;elle n&#39;annonce pas peut partir chez Anthropic, sans que l&#39;application vous le demande avant. Une ligne mal lue peut aussi lui échapper.</li>
+                    <li data-limits>Partent par exemple : un nom seul sur sa ligne (« Anne EXEMPLE ») ; un nom après un mot qui n&#39;est pas dans la liste (« Réparation pour Anne EXEMPLE », « Famille EXEMPLE », « DOSSIER : ANNE EXEMPLE » tout en capitales) ; « M. » ou « Mme » et un nom, suivis d&#39;un nombre en forme de prix (« Mme EXEMPLE 12,50 »), et l&#39;adresse en dessous.</li>
+                    <li data-limits>Peuvent aussi lui échapper : une adresse annoncée par le seul mot « Adresse », quand c&#39;est la première du ticket (elle est prise pour celle du magasin) ; un nom tout en capitales, ou d&#39;un seul mot, après un des mots de la liste sans deux-points, suivi d&#39;un nombre en forme de prix sur la même ligne ou seul sur la suivante (« SIGNATURE ANNE EXEMPLE 12,50 », « Signature de Exemple 12,50 ») ; un nom suivi d&#39;un contenu et d&#39;un prix (« Client Anne EXEMPLE 250G 12,50 »).</li>
+                    <li data-limits>Aussi : un nom tout en capitales écrit juste après un mot des listes « Commande », « Adresse » ou « Renseignement personnel », sans deux-points (« LIVRAISON ANNE EXEMPLE ») ; sous un mot de la liste, un nom qui n&#39;est pas écrit « Prénom NOM », avec un prix sur la même ligne (« ANNE EXEMPLE 12,50 ») : il est pris pour un article ; un mot de la liste sans deux-points au milieu d&#39;une ligne, après autre chose qu&#39;une date, une heure ou un nombre (« CB 12,00 Client Anne EXEMPLE »).</li>
+                    <li>Ce que ce serveur n&#39;a pas pu lire dans une image envoyée part tel quel : un second ticket sur la même photo, un en-tête flou.</li>
+                    <li>Un autre papier posé à côté du ticket : une partie de la photo, ou une page, où ce serveur ne reconnaît pas un ticket ne part ni en image ni en texte, ni ses lignes dans une demande suivante. Mais un papier portant des montants (relevé de compte, facture), photographié à côté du ticket, peut partir avec lui.</li>
+                    <li>Une mention écrite à la main n&#39;est pas repérée.</li>
+                    <li>Photographiez un seul ticket à la fois.</li>
+                    <li>Une image que ce serveur n&#39;arrive pas à lire assez bien, même en la tournant ou en la redressant, n&#39;est pas envoyée ; une image d&#39;un format que le serveur n&#39;ouvre pas, trop grande ou incomplète non plus. Seul part alors le texte lu, s&#39;il y en a, et le ticket en indique la raison ; sauf pour une image mal lue, ce texte ne part que si ce serveur y reconnaît un ticket de caisse.</li>
+                    <li>Une image bien lue, un PDF, un fichier texte, Word ou un tableau où ce serveur ne reconnaît pas un ticket de caisse : rien ne part, ni image, ni texte, ni les lignes lues, et le ticket le dit. Le document est jugé à l&#39;import, que Claude soit appelé ou non.</li>
+                    <li>Ce serveur reconnaît un ticket à au moins 4 mots différents propres aux tickets, en français ou en allemand (total, TVA, caisse, montant…) ; les mots de politesse ne comptent pas. Un relevé de carte, un devis, un bon de livraison ou une lettre de banque qui en contient autant peut être pris pour un ticket et partir. Un vrai ticket mal lu, où il en trouve moins, ne part pas.</li>
+                    <li>Dans un fichier texte, Word ou un tableau reconnu comme un ticket, et sur une page de PDF, tout ce qui est écrit avant ou après le ticket part avec lui, sans les lignes personnelles repérées : une lettre sous le ticket, une note sous le tableau. N&#39;y laissez que le ticket.</li></ul></dd>
             </div>
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">Enable Banking</dt>
@@ -57,7 +113,7 @@
             </div>
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">Open Food Facts et Open Prices</dt>
-                <dd><p><span class="font-medium text-slate-900">Quand :</span> Fiche d&#39;un produit par code-barres, recherche d&#39;un code-barres, prix relevés par la communauté.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le code-barres ou le nom saisi ; pour un prix en magasin, l&#39;identifiant OpenStreetMap du magasin. Rien n&#39;est publié.</p></dd>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Fiche d&#39;un article par code-barres, recherche d&#39;un code-barres, prix relevés par la communauté, et pendant une recherche d&#39;articles par Claude. Aussi à l&#39;affichage d&#39;un article dont la photo vient d&#39;Open Food Facts.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le code-barres ou le nom saisi, ou les mots choisis par Claude pour retrouver l&#39;article ; pour un prix en magasin, l&#39;identifiant OpenStreetMap du magasin. Ces photos sont chargées par votre navigateur directement chez Open Food Facts, qui voit alors l&#39;adresse IP de votre connexion et la photo demandée, sans l&#39;adresse de la page. Une photo que vous avez ajoutée vous-même reste sur ce serveur. Rien n&#39;est publié.</p></dd>
             </div>
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">OpenStreetMap (Nominatim, Overpass)</dt>
@@ -69,7 +125,7 @@
             </div>
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">Wikidata et Wikimedia Commons</dt>
-                <dd><p><span class="font-medium text-slate-900">Quand :</span> Logo d&#39;une enseigne.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le nom de l&#39;enseigne.</p></dd>
+                <dd><p><span class="font-medium text-slate-900">Quand :</span> Logo d&#39;une enseigne.</p><p class="mt-1"><span class="font-medium text-slate-900">Ce qui part :</span> Le nom de l&#39;enseigne indiqué sur la fiche du magasin ; rien pour un magasin sans enseigne.</p></dd>
             </div>
             <div class="grid gap-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)] sm:gap-6">
                 <dt class="font-semibold text-slate-900">Éducation nationale (data.education.gouv.fr)</dt>
@@ -86,9 +142,13 @@
             <h2 class="mb-3 text-lg font-semibold text-slate-900">Sur votre appareil</h2>
             <ul class="list-disc space-y-2 pl-5">
                 <li><span class="font-medium text-slate-900">Cookie de session :</span> nécessaire pour rester connecté pendant votre visite ; il disparaît à la fermeture du navigateur.</li>
-                <li><span class="font-medium text-slate-900">Cookie « Se souvenir de moi » :</span> seulement si vous cochez la case à la connexion ; il vous garde connecté 7 jours sur cet appareil. Il cesse de valoir dès que votre mot de passe change ou que la seconde étape de connexion est activée ou retirée.</li>
+                <li><span class="font-medium text-slate-900">Cookie « Se souvenir de moi » :</span> seulement si vous cochez la case à la connexion ; il vous garde connecté 7 jours sur cet appareil, et ce délai repart chaque fois que l'appareil vous reconnecte de lui-même. Un téléphone où l'application est installée relit ses pages même fermée : il reste donc connecté jusqu'à votre déconnexion. Le cookie cesse de valoir dès que votre mot de passe change ou que la seconde étape de connexion est activée ou retirée.</li>
                 <li><span class="font-medium text-slate-900">Cookie de menu :</span> retient les groupes du menu latéral que vous avez repliés.</li>
-                <li><span class="font-medium text-slate-900">Stockage du navigateur :</span> thème clair ou sombre, magasin et liste ouverts en mode magasin, préférence « garder l'écran allumé ». Pour le mode hors ligne des courses, des pages et la liste en cours sont gardées dans le navigateur ; elles sont effacées à la déconnexion et quand un autre compte se connecte sur l'appareil.</li>
+                <li><span class="font-medium text-slate-900">Stockage du navigateur :</span> la liste ouverte et la façon de la lire, le dernier magasin choisi pour un prix vu en rayon, et, jusqu'à la fermeture de l'onglet, votre recherche et votre place dans les listes de Courses ; ils sont effacés à la déconnexion et quand un autre compte se connecte sur l'appareil.
+                <ul class="mt-1 list-disc space-y-1 pl-5"><li>Vos réglages d'affichage sont propres à l'appareil et y restent, sans donnée de votre compte : thème clair ou sombre, écran gardé allumé en magasin, blocs ouverts ou fermés, catalogue par type ou par article, aides et proposition d'installation masquées.</li>
+                    <li>Pour l'usage sans réseau, des pages de l'application, vos listes de courses, ce que vous avez fait sans réseau dans Courses et qui attend d'être envoyé, les photos de ticket (avec les identifiants du compte bancaire et du profil d'import que vous avez choisis pour elles, pas leur nom) et les photos d'étiquette de rayon prises sans réseau sont gardés dans le navigateur, en clair ; tout est effacé à la déconnexion et quand un autre compte se connecte sur l'appareil.</li>
+                    <li>L'application demande aussi au navigateur d'oublier les pages et les photos de son propre cache, à la déconnexion et à chaque connexion.</li>
+                    <li>Avec ces réglages d'affichage et le menu replié, restent seulement le numéro du dernier compte connecté et la date de la dernière déconnexion, qui préviennent les autres onglets ouverts et empêchent une page de revenir par « Précédent », et, après un changement de compte, le nombre d'actions et de photos non enregistrées qui ont été effacées, jusqu'à ce qu'il ait été lu.</li></ul></li>
             </ul>
             <p class="mt-3">Ces éléments servent uniquement au fonctionnement de l'application. Aucun n'est lu par un tiers.</p>
         </section>
@@ -108,8 +168,13 @@
             <h2 class="mb-3 text-lg font-semibold text-slate-900">Durées et suppression</h2>
             <ul class="list-disc space-y-2 pl-5">
                 <li>Vos données sont gardées tant que votre compte existe. Ce que vous supprimez dans l'application est le plus souvent archivé : visible en lecture seule dans « Archives », jusqu'à la suppression du compte.</li>
-                <li>Les fichiers de travail temporaires sont effacés d'eux-mêmes : un ticket en attente de votre décision après une heure, des opérations bancaires en cours d'import après un jour.</li>
-                <li>En supprimant votre compte (page « Compte et sécurité »), vous effacez toutes ses données : Nounou, Banque, Courses, notifications, documents et fichiers des tickets. Une nounou rattachée à d'autres comptes reste pour eux. Les journaux d'activité gardent les actions passées sans lien avec votre compte, et une ligne notant la suppression avec votre identifiant.</li>
+                <li>La photo d'une étiquette de rayon est effacée par le serveur dès qu'il l'a lue, et par l'appareil dès que le serveur a répondu. Une exception : si elle a été prise sans réseau et qu'aucun prix n'y a été lu, elle reste sur le serveur, chiffrée, jusqu'à votre décision dans « Prix d'étiquettes à valider » (demander à Claude, taper le prix ou écarter l'étiquette), puis elle est effacée. Sans décision de votre part, elle est effacée après 30 jours.</li>
+                <li>Les fichiers de travail temporaires sont effacés d'eux-mêmes : un ticket ou un relevé de prix en attente de votre décision ne peut plus être repris après une heure, et son fichier est effacé au passage suivant du ménage (toutes les cinq minutes quand les tâches planifiées du serveur sont en service, sinon au prochain envoi de ce type) ; des opérations bancaires en cours d'import le sont au premier import qui suit, un jour passé.</li>
+                <li>En supprimant votre compte (page « Compte et sécurité »), vous effacez toutes ses données : Nounou, Banque, Courses, notifications, documents et fichiers des tickets.
+                <ul class="mt-1 list-disc space-y-1 pl-5"><li>Si un rangement complet du catalogue attend son résultat chez Anthropic, l'application en demande l'arrêt ; ce qui est déjà parti y reste jusqu'à 29 jours.</li>
+                    <li>Une nounou rattachée à d'autres comptes reste pour eux.</li>
+                    <li>Les journaux d'activité gardent les actions passées sans lien avec votre compte et sans les noms qui y étaient notés (nounou, semaine type), et une ligne notant la suppression avec votre identifiant.</li></ul></li>
+                <li>Quand une erreur se produit, l'application la note dans un fichier du serveur, un par jour, les 14 derniers étant gardés. Votre identifiant peut y figurer, même après la suppression de votre compte ; les noms des nounous et des semaines types n'y sont pas notés.</li>
                 <li>Les sauvegardes du serveur relèvent de la personne qui l'administre.</li>
             </ul>
         </section>

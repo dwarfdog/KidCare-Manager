@@ -1,18 +1,17 @@
 nelmio_security:
-    # prevents framing of the entire site
+    # Interdit l'affichage du site dans un cadre.
     clickjacking:
         paths:
             '^/.*': DENY
 
-    # disables content type sniffing for script resources
+    # Desactive la detection du type de contenu pour les scripts.
     content_type:
         nosniff: true
 
-    # Send a full URL in the `Referer` header when performing a same-origin request,
-    # only send the origin of the document to secure destination (HTTPS->HTTPS),
-    # and send no header to a less secure destination (HTTPS->HTTP).
-    # If `strict-origin-when-cross-origin` is not supported, use `no-referrer` policy,
-    # no referrer information is sent along with requests.
+    # Envoie l'adresse complete dans l'en-tete `Referer` pour une requete de meme origine, seulement l'origine du
+    # document vers une destination securisee (HTTPS->HTTPS), et aucun en-tete vers une destination moins securisee
+    # (HTTPS->HTTP). Si `strict-origin-when-cross-origin` n'est pas pris en charge, la regle `no-referrer` s'applique:
+    # aucune information de provenance n'est envoyee avec les requetes.
     referrer_policy:
         enabled: true
         policies:

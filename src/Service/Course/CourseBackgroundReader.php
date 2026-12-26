@@ -11,7 +11,7 @@ use Symfony\Component\Process\Process;
  * la recherche des produits par Claude), pour que l'ecran ne fasse pas attendre. Si le lancement n'est
  * pas possible sur la machine (PHP en ligne de commande introuvable, lancement de programmes interdit),
  * les commandes restent disponibles pour une tache planifiee, et l'ecran des tickets propose
- * « Lire maintenant ». La lecture d'un ticket lancee seule (app:courses:read) est passee par la file.
+ * « Lire maintenant ». La lecture d'un ticket lancee seule (app:courses:read) passe par la file.
  *
  * Sous Linux, ce que la commande lancee ecrit (et son erreur si elle s'arrete aussitot: mauvaise version de PHP,
  * droits, extension manquante) va dans var/log/courses-work.log.
@@ -41,7 +41,9 @@ final class CourseBackgroundReader
         return "'" . str_replace("'", "'\\''", $value) . "'";
     }
 
-    /** Vrai quand cette machine sait lancer une commande a part (jamais en test: les tests font le travail eux-memes). */
+    /**
+     * Vrai quand cette machine sait lancer une commande a part (jamais en test: les tests font le travail eux-memes).
+     */
     public function canLaunch(): bool
     {
         return $this->environment !== 'test' && (new PhpExecutableFinder())->find(false) !== false;
@@ -71,7 +73,7 @@ final class CourseBackgroundReader
 
         // Le processus detache doit trouver Tesseract et Ghostscript (PATH) et un dossier temporaire.
         // Symfony ne transmet a un processus que les variables presentes dans $_SERVER: sous un serveur
-        // web, PATH et le dossier temporaire en sont absents. On transmet donc tout l'environnement.
+        // web, PATH et le dossier temporaire en sont absents. Tout l'environnement est donc transmis.
         $temp = sys_get_temp_dir();
         $env = array_filter(getenv(), 'is_string') + ['TEMP' => $temp, 'TMP' => $temp, 'TMPDIR' => $temp];
 

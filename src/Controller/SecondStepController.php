@@ -14,7 +14,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
 /**
- * Seconde etape de connexion, dans « Compte et securite »: l'activer (QR code, puis un premier code pour prouver que
+ * Seconde etape de connexion, dans « Compte et sécurité »: l'activer (QR code, puis un premier code pour prouver que
  * l'application d'authentification est bien reglee), voir une fois ses dix codes de secours, en demander de
  * nouveaux, la retirer. Chaque geste redemande le mot de passe; le retrait et les nouveaux codes demandent
  * en plus un code valide.

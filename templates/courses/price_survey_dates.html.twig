@@ -1,0 +1,26 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Date du relevé de prix{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{{ include('components/_page_header.html.twig', {title: 'Date du relevé de prix', subtitle: 'Fichier « ' ~ fileName ~ ' ». La date du relevé est vide dans le fichier : indiquez le jour où vous avez noté les prix. Rien n\'est encore enregistré.', back: {url: path('app_courses_price_survey'), label: 'Relevé de prix'}}) }}
+<form method="post" action="{{ path('app_courses_price_survey_preview') }}" class="card max-w-2xl text-sm"><input type="hidden" name="_form_start" value="1">
+    <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
+    <input type="hidden" name="file" value="{{ token }}">
+    <div class="space-y-4 p-5">
+        {% for id, name in stores %}
+            <div>
+                <label class="field-label" for="survey-date-{{ id }}">Date du relevé chez {{ name }}</label>
+                <input id="survey-date-{{ id }}" type="date" name="dates[{{ id }}]" value="{{ values[id] ?? today }}" min="2000-01-01" max="{{ today }}" required class="field mt-1 min-h-[2.75rem]"{% if errors[id] is defined %} aria-invalid="true" aria-describedby="survey-date-error-{{ id }}"{% endif %}>
+                {% if errors[id] is defined %}<p id="survey-date-error-{{ id }}" role="alert" class="mt-1 text-rose-700">{{ errors[id] }}</p>{% endif %}
+            </div>
+        {% endfor %}
+        <p class="text-slate-600">La date d'aujourd'hui est proposée. Si vous avez déjà importé ce relevé, reprenez la même date : ses prix ne seront pas enregistrés deux fois.</p>
+    </div>
+    <div class="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-5 py-4">
+        <a href="{{ path('app_courses_price_survey') }}" class="btn btn-secondary min-h-[2.75rem] max-sm:w-full">Annuler</a>
+        <button type="submit" class="btn btn-primary min-h-[2.75rem] max-sm:w-full"><i class="fa-solid fa-eye" aria-hidden="true"></i> Voir l'aperçu</button>
+    </div>
+<input type="hidden" name="_form_end" value="1"></form>
+{% endblock %}

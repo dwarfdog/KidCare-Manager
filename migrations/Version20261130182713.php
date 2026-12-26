@@ -7,9 +7,6 @@ namespace DoctrineMigrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-/**
- * Auto-generated Migration: Please modify to your needs!
- */
 final class Version20261130182713 extends AbstractMigration
 {
     public function getDescription(): string
@@ -19,7 +16,6 @@ final class Version20261130182713 extends AbstractMigration
 
     public function up(Schema $schema): void
     {
-        // this up() migration is auto-generated, please modify it to your needs
         $this->addSql('ALTER TABLE course_receipt ADD COLUMN file_part SMALLINT DEFAULT NULL');
         $this->addSql('ALTER TABLE course_receipt ADD COLUMN auto_confirmed_at DATETIME DEFAULT NULL');
         $this->addSql('ALTER TABLE course_settings ADD COLUMN auto_confirm_sure BOOLEAN DEFAULT 0 NOT NULL');
@@ -27,7 +23,6 @@ final class Version20261130182713 extends AbstractMigration
 
     public function down(Schema $schema): void
     {
-        // this down() migration is auto-generated, please modify it to your needs
         $this->addSql('CREATE TEMPORARY TABLE __temp__course_receipt AS SELECT id, user_id, store_id, account_id, public_id, purchase_date, total_amount, source_format, status, encrypted_ocr_raw_text, encrypted_store_name_guess, processing_errors, store_chain_guess, store_country_guess, reading_format, detected_total, detected_payments, reading_notes, confirmed_at, archived_at, created_at, updated_at FROM course_receipt');
         $this->addSql('DROP TABLE course_receipt');
         $this->addSql('CREATE TABLE course_receipt (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, user_id INTEGER NOT NULL, store_id INTEGER DEFAULT NULL, account_id INTEGER DEFAULT NULL, public_id VARCHAR(26) NOT NULL, purchase_date DATE DEFAULT NULL, total_amount NUMERIC(12, 2) NOT NULL, source_format VARCHAR(24) NOT NULL, status VARCHAR(24) NOT NULL, encrypted_ocr_raw_text CLOB DEFAULT NULL, encrypted_store_name_guess VARCHAR(2048) DEFAULT NULL, processing_errors CLOB NOT NULL --(DC2Type:json)

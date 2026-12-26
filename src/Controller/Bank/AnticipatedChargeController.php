@@ -11,8 +11,10 @@ use App\Service\BankAccountManager;
 use App\Service\BankAnticipatedChargeManager;
 use App\Service\BankAnticipatedChargeReader;
 use App\Service\BankChoiceProvider;
+use App\Service\BankOperationsWrite;
 use App\Service\BankRequestResolver;
 use App\Service\BankTransactionManager;
+use App\Service\FrenchCount;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -44,6 +46,7 @@ final class AnticipatedChargeController extends AbstractController
     }
 
     #[Route('/anticipated-charges', name: 'anticipated', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function index(Request $request): Response
     {
         $user = $this->currentUser();
@@ -73,6 +76,7 @@ final class AnticipatedChargeController extends AbstractController
     }
 
     #[Route('/anticipated-charges/{publicId}/edit', name: 'anticipated_edit', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function edit(string $publicId, Request $request): Response
     {
         $user = $this->currentUser();
@@ -97,10 +101,10 @@ final class AnticipatedChargeController extends AbstractController
         if ($form->isSubmitted() && $form->isValid()) {
             try {
                 $result = $this->manager->update($user, $charge, $form->getData());
-                $this->addFlash('success', sprintf(
+                $this->addFlash('success', FrenchCount::format(
                     'Charge anticipée modifiée : %d réservation(s) recalculée(s)%s. Les dépenses déjà rattachées ne changent pas.',
                     $result['replaced'],
-                    $result['kept'] > 0 ? sprintf(', %d réservation(s) retouchée(s) à la main conservée(s)', $result['kept']) : '',
+                    $result['kept'] > 0 ? FrenchCount::format(', %d réservation(s) retouchée(s) à la main conservée(s)', $result['kept']) : '',
                 ));
 
                 return $this->redirectToRoute('app_bank_anticipated');
@@ -114,18 +118,20 @@ final class AnticipatedChargeController extends AbstractController
     }
 
     #[Route('/anticipated-charges/{publicId}/stop', name: 'anticipated_stop', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function stop(string $publicId, Request $request): Response
     {
         $this->requireCsrf($request, 'bank_anticipated_stop_' . $publicId);
         $user = $this->currentUser();
         $charge = $this->charge($user, $publicId);
         $removed = $this->manager->stop($user, $charge);
-        $this->addFlash('warning', sprintf('Charge anticipée « %s » arrêtée : %d réservation(s) retirée(s). Les dépenses rattachées gardent leur lien.', $this->reader->label($charge), $removed));
+        $this->addFlash('warning', FrenchCount::format('Charge anticipée « %s » arrêtée : %d réservation(s) retirée(s). Les dépenses rattachées gardent leur lien.', $this->reader->label($charge), $removed));
 
         return $this->redirectToRoute('app_bank_anticipated');
     }
 
     #[Route('/anticipated-charges/{publicId}/skip', name: 'anticipated_skip', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function skip(string $publicId, Request $request): Response
     {
         $period = (string) $request->request->get('period', '');
@@ -143,6 +149,7 @@ final class AnticipatedChargeController extends AbstractController
     }
 
     #[Route('/anticipated-charges/{publicId}/unskip', name: 'anticipated_unskip', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function unskip(string $publicId, Request $request): Response
     {
         $period = (string) $request->request->get('period', '');
@@ -160,6 +167,7 @@ final class AnticipatedChargeController extends AbstractController
     }
 
     #[Route('/transactions/{publicId}/anticipated-detach', name: 'anticipated_detach', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function detach(string $publicId, Request $request): Response
     {
         $this->requireCsrf($request, 'bank_anticipated_detach_' . $publicId);

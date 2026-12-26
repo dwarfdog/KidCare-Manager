@@ -6,7 +6,9 @@ use App\Repository\BankAnticipatedSkipRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
-/** « N'aura pas lieu »: periode de paie (AAAA-MM, mois ou elle se termine) ou une charge anticipee n'est pas attendue. */
+/**
+ * « N'aura pas lieu »: periode de paie (AAAA-MM, mois ou elle se termine) ou une charge anticipee n'est pas attendue.
+ */
 #[ORM\Entity(repositoryClass: BankAnticipatedSkipRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_BANK_ANTICIPATED_SKIP_PERIOD', fields: ['charge', 'period'])]
 class BankAnticipatedSkip

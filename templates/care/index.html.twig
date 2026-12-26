@@ -59,7 +59,8 @@
                     <h2 class="order-first min-w-0 basis-full truncate px-1 text-lg font-semibold capitalize-first text-slate-900 sm:order-none sm:basis-0 sm:flex-1" data-calendar-target="title"></h2>
                     <div class="inline-flex overflow-hidden rounded-md border border-slate-300 bg-white" role="group" aria-label="Affichage">
                         {% for view, label in {timeGridWeek: 'Semaine', timeGridDay: 'Jour', dayGridMonth: 'Mois'} %}
-                            {# Sur téléphone, la semaine et le mois sont illisibles : seuls Jour et Liste sont proposés. #}
+                            {# Sur telephone, la semaine et le mois sont illisibles: seuls Jour et Liste sont
+                               proposes. #}
                             <button type="button" data-action="calendar#setView" data-calendar-target="viewButton" data-view="{{ view }}" class="{{ seg }} {{ view != 'timeGridDay' ? 'hidden md:block' : '' }}">{{ label }}</button>
                         {% endfor %}
                         <button type="button" data-action="calendar#showList" data-calendar-target="modeButton" data-mode="list" class="{{ seg }} border-l border-slate-300" aria-pressed="false"><i class="fa-solid fa-list mr-1.5" aria-hidden="true"></i>Liste du mois</button>
@@ -70,7 +71,7 @@
                     <span class="text-sm font-semibold text-slate-700">Vignettes</span>
                     <div class="flex flex-wrap gap-2" data-calendar-target="presets">
                         {% for preset in presets %}
-                            <div class="care-preset inline-flex min-h-[44px] items-center rounded-md border border-brand-300 bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800 hover:bg-brand-100 lg:min-h-[36px]" role="button" tabindex="0" data-action="click->calendar#usePreset keydown->calendar#usePreset" data-preset-start="{{ preset.startTime }}" data-preset-end="{{ preset.endTime }}" data-preset-meals="{{ preset.mealsCount }}" data-tippy-content="{{ preset.hours|number_format(2, ',', ' ') }} h{{ preset.mealsCount > 0 ? ' · ' ~ preset.mealsCount ~ ' repas' : '' }}">
+                            <div class="care-preset inline-flex min-h-[44px] items-center rounded-md border border-brand-300 bg-brand-50 px-3 py-1.5 text-sm font-semibold text-brand-800 hover:bg-brand-100 lg:min-h-[36px]" role="button" tabindex="0" data-action="click->calendar#usePreset keydown->calendar#usePreset" data-preset-start="{{ preset.startTime }}" data-preset-end="{{ preset.endTime }}" data-preset-meals="{{ preset.mealsCount }}" data-tippy-content="{{ preset.hours|decimal }} h{{ preset.mealsCount > 0 ? ' · ' ~ preset.mealsCount ~ ' repas' : '' }}">
                                 <i class="fa-solid fa-grip-vertical mr-1.5 hidden text-xs opacity-60 lg:inline" aria-hidden="true"></i>
                                 <span class="tabular-nums">{{ preset.startTime }} - {{ preset.endTime }}</span>
                                 {% if preset.label %}<span class="ml-2 text-xs font-normal">{{ preset.label }}</span>{% endif %}
@@ -80,7 +81,7 @@
                         {% endfor %}
                     </div>
                     <button type="button" data-action="calendar#newPreset" class="btn-icon" aria-label="Ajouter une vignette" data-tippy-content="Ajouter une vignette"><i class="fa-solid fa-plus text-sm" aria-hidden="true"></i></button>
-                    <a href="{{ path('app_care_template_index', {tab: 'vignettes'}) }}" class="inline-flex min-h-[36px] items-center text-sm font-medium text-brand-700 hover:text-brand-900" data-tippy-content="Modifier, retirer ou ajouter des vignettes dans la rubrique Modèles">Gérer les vignettes</a>
+                    <a href="{{ path('app_care_template_index', {tab: 'vignettes'}) }}" class="tap-box inline-flex min-h-[36px] items-center text-sm font-medium text-brand-700 hover:text-brand-900" data-tippy-content="Modifier, retirer ou ajouter des vignettes dans la rubrique Modèles">Gérer les vignettes</a>
                     <p class="w-full text-xs text-slate-600">
                         <span class="hidden lg:inline">Glissez une vignette sur un jour du calendrier, ou cliquez dessus pour choisir le jour.</span>
                         <span class="lg:hidden">Touchez une vignette pour créer une garde à ces horaires (appui long pour la glisser sur un jour).</span>
@@ -107,7 +108,7 @@
             <section class="card p-4 sm:p-5" aria-labelledby="apply-week-title">
                 <div class="flex flex-wrap items-baseline justify-between gap-2">
                     <h2 id="apply-week-title" class="card-title">Appliquer une semaine type</h2>
-                    <a href="{{ path('app_care_template_index', {tab: 'semaines'}) }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">Gérer les semaines types</a>
+                    <a href="{{ path('app_care_template_index', {tab: 'semaines'}) }}" class="tap text-sm font-medium text-brand-700 hover:text-brand-900">Gérer les semaines types</a>
                 </div>
                 <p class="mt-1 text-sm text-slate-600">Crée d'un coup les gardes d'une semaine. Un créneau déjà occupé n'est jamais recréé ; un aperçu est montré avant d'appliquer.</p>
                 <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">

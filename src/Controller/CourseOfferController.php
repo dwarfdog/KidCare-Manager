@@ -7,9 +7,14 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseOfferRepository;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseStoreRepository;
-use App\Service\BankNaturalSorter;
-use App\Service\Course\CourseProductManager;
+use App\Service\Course\CourseArticles;
+use App\Service\Course\CourseOrder;
+use App\Service\Course\CourseDates;
+use App\Service\Course\CourseShelfPrices;
 use App\Service\Course\CourseStoreManager;
+use App\Service\Course\CourseUnits;
+use App\Service\FrenchNumber;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -31,10 +36,11 @@ class CourseOfferController extends AbstractController
         CourseOfferRepository $offers,
         CourseProductRepository $products,
         CourseStoreRepository $stores,
-        CourseProductManager $productManager,
+        CourseArticles $articles,
         CourseStoreManager $storeManager,
-        BankNaturalSorter $sorter,
         EntityManagerInterface $entityManager,
+        \App\Service\Course\CourseCatalog $catalog,
+        CourseShelfPrices $shelfPrices,
     ): Response {
         $user = $this->getUser();
         $input = ['product' => '', 'store' => '', 'unitPrice' => '', 'unit' => CourseProduct::UNIT_PIECE, 'startsOn' => (new \DateTimeImmutable('today'))->format('Y-m-d'), 'endsOn' => '', 'note' => ''];
@@ -43,18 +49,18 @@ class CourseOfferController extends AbstractController
             if (!$this->isCsrfTokenValid('courses_offer', (string) $request->request->get('_token'))) {
                 throw $this->createAccessDeniedException('Token CSRF invalide.');
             }
-            $input = array_map(static fn ($value): string => trim((string) $value), array_intersect_key($request->request->all(), $input)) + $input;
+            $input = array_map('trim', RequestText::all(array_intersect_key($request->request->all(), $input))) + $input;
             $product = $products->findOneForUserByPublicId($user, $input['product']);
             $store = $stores->findOneForUserByPublicId($user, $input['store']);
-            $price = (float) str_replace(',', '.', $input['unitPrice']);
-            $startsOn = \DateTime::createFromFormat('!Y-m-d', $input['startsOn']);
-            $endsOn = \DateTime::createFromFormat('!Y-m-d', $input['endsOn']);
-            if ($product === null || $store === null) {
-                $this->addFlash('error', 'Choisissez le produit et le magasin de l\'offre.');
-            } elseif ($price <= 0) {
-                $this->addFlash('error', 'Indiquez le prix de l\'offre.');
-            } elseif ($startsOn === false || $endsOn === false || $endsOn < $startsOn) {
-                $this->addFlash('error', 'Indiquez les dates de début et de fin de l\'offre (la fin après le début).');
+            $price = CourseShelfPrices::price($input['unitPrice']);
+            $startsOn = CourseDates::day($input['startsOn']);
+            $endsOn = CourseDates::day($input['endsOn']);
+            if ($product === null || $store === null || $product->isArchived() || $store->getArchivedAt() !== null) {
+                $this->addFlash('error', 'Choisissez l\'article et le magasin de l\'offre.');
+            } elseif ($price === null) {
+                $this->addFlash('error', sprintf('Indiquez le prix de l\'offre : un nombre entre 0,01 et %s (« %s » n\'en est pas un). Rien n\'a été enregistré.', FrenchNumber::money(CourseShelfPrices::MAX_PRICE, 0), mb_substr($input['unitPrice'], 0, 40)));
+            } elseif ($startsOn === null || $endsOn === null || $endsOn < $startsOn) {
+                $this->addFlash('error', 'Indiquez les dates de début et de fin de l\'offre : des jours qui existent, entre 2000 et 2099, la fin après le début.');
             } else {
                 $offer = (new CourseOffer())
                     ->setUser($user)
@@ -62,12 +68,14 @@ class CourseOfferController extends AbstractController
                     ->setStore($store)
                     ->setUnitPrice($price)
                     ->setUnit($input['unit'])
-                    ->setStartsOn($startsOn)
-                    ->setEndsOn($endsOn)
+                    ->setStartsOn(\DateTime::createFromImmutable($startsOn))
+                    ->setEndsOn(\DateTime::createFromImmutable($endsOn))
                     ->setNote($input['note']);
-                $entityManager->persist($offer);
-                $entityManager->flush();
-                $this->addFlash('success', 'Offre enregistrée : elle sera prise en compte dans les listes de courses pendant sa validité.');
+                if ($shelfPrices->addOffer($offer)) {
+                    $this->addFlash('success', 'Offre enregistrée : elle sera prise en compte dans les listes de courses pendant sa validité.');
+                } else {
+                    $this->addFlash('info', CourseShelfPrices::ALREADY);
+                }
 
                 return $this->redirectToRoute('app_courses_offers');
             }
@@ -78,7 +86,9 @@ class CourseOfferController extends AbstractController
         foreach ($offers->findForUser($user) as $offer) {
             $rows[] = [
                 'offer' => $offer,
-                'product' => $offer->getProduct() !== null ? $productManager->name($offer->getProduct()) : '',
+                // Contenu propre a cette offre (etiquette photographiee, « Pour ce prix seulement »).
+                'content' => CourseUnits::pack($offer->getUnitCount(), $offer->getContent()['quantity'] ?? null, $offer->getContent()['unit'] ?? null),
+                'product' => $offer->getProduct() !== null ? $articles->label($offer->getProduct()) : '',
                 'store' => $offer->getStore() !== null ? $storeManager->name($offer->getStore()) : '',
                 'state' => $offer->isActiveOn($today) ? 'active' : ($offer->getEndsOn()->format('Y-m-d') < $today->format('Y-m-d') ? 'past' : 'future'),
             ];
@@ -87,9 +97,9 @@ class CourseOfferController extends AbstractController
         return $this->render('courses/offers.html.twig', [
             'rows' => $rows,
             'input' => $input,
-            'products' => $sorter->sort($products->findActiveForUser($user), static fn (CourseProduct $product): string => $productManager->name($product)),
-            'stores' => $sorter->sort($stores->findActiveForUser($user), static fn ($store): string => $storeManager->name($store)),
-            'productManager' => $productManager,
+            'products' => CourseOrder::sort($products->findActiveForUser($user), $articles->label(...)),
+            'stores' => CourseOrder::sort($stores->findActiveForUser($user), static fn ($store): string => $storeManager->name($store)),
+            'searchTexts' => $catalog->searchIndex($user),
             'storeManager' => $storeManager,
         ]);
     }

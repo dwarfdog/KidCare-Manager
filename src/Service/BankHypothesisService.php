@@ -8,8 +8,8 @@ use App\Repository\BankSimulationRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Hypotheses "et si" de la tresorerie a venir: un mouvement suppose, ponctuel ou repete chaque mois,
- * que l'on peut activer ou couper. Elles s'ajoutent au scenario, jamais aux operations.
+ * Hypotheses "et si" de la tresorerie a venir: un mouvement suppose, ponctuel ou repete chaque mois, activable ou
+ * desactivable. Elles s'ajoutent au scenario, jamais aux operations.
  */
 final class BankHypothesisService
 {
@@ -43,7 +43,7 @@ final class BankHypothesisService
     {
         $label = trim($label);
         if ($label === '') {
-            throw new \InvalidArgumentException('Donne un nom à cette hypothèse.');
+            throw new \InvalidArgumentException('Donnez un nom à cette hypothèse.');
         }
         if (abs($amount) < 0.005) {
             throw new \InvalidArgumentException('Le montant d\'une hypothèse ne peut pas être nul.');

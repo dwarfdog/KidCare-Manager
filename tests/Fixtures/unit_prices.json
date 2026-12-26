@@ -1,0 +1,21 @@
+[
+    {"price":0.0125,"unit":"g","label":"g","text":"0,0125 € / g"},
+    {"price":0.0125,"unit":"ml","label":"ml","text":"0,0125 € / ml"},
+    {"price":0.0125,"unit":"kg","label":"kg","text":"0,013 € / kg"},
+    {"price":0.045,"unit":"piece","label":"pièce","text":"0,045 € / pièce"},
+    {"price":0.045,"unit":"œuf","label":"œuf","text":"0,045 € / œuf"},
+    {"price":0.0833,"unit":"l","label":"l","text":"0,083 € / l"},
+    {"price":0.0833,"unit":"g","label":"g","text":"0,0833 € / g"},
+    {"price":0.0045,"unit":"g","label":"g","text":"0,0045 € / g"},
+    {"price":0.0045,"unit":"piece","label":"pièce","text":"0,005 € / pièce"},
+    {"price":0.05,"unit":"g","label":"g","text":"0,05 € / g"},
+    {"price":0.05,"unit":"piece","label":"pièce","text":"0,05 € / pièce"},
+    {"price":0.0501,"unit":"piece","label":"pièce","text":"0,050 € / pièce"},
+    {"price":0.0999,"unit":"ml","label":"ml","text":"0,0999 € / ml"},
+    {"price":0.0999,"unit":"lavage","label":"lavage","text":"0,100 € / lavage"},
+    {"price":0.1,"unit":"g","label":"g","text":"0,10 € / g"},
+    {"price":0.1234,"unit":"g","label":"g","text":"0,12 € / g"},
+    {"price":0.1234,"unit":"piece","label":"pièce","text":"0,12 € / pièce"},
+    {"price":12.95,"unit":"kg","label":"kg","text":"12,95 € / kg"},
+    {"price":0,"unit":"piece","label":"pièce","text":"0,00 € / pièce"}
+]

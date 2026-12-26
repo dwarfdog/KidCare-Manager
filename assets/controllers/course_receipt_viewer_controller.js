@@ -3,15 +3,15 @@ import { Controller } from '@hotwired/stimulus';
 import { sessionExpired, showSessionExpired } from '../lib/session';
 import { unitPriceText } from '../lib/money-text';
 
-// La relecture avec le ticket sous les yeux, sur le formulaire de relecture
-// (templates/courses/review.html.twig, _review_viewer.html.twig):
+// Relecture avec l'image du ticket affichee, sur le formulaire de relecture (templates/courses/review.html.twig,
+// _review_viewer.html.twig):
 //  - la ligne en cours de saisie est surlignee sur l'image du ticket, et l'image se recentre sur elle;
 //  - toucher le ticket mene a la ligne touchee;
 //  - quand un prix change, le serveur dit s'il s'ecarte fort du dernier prix connu du produit: une alerte
 //    s'affiche sous la ligne. Aucun seuil ici: le calcul est celui du serveur (CoursePriceBook).
 // Sans image (fichier texte, tableur, saisie a la main), la visionneuse n'existe pas et seules les alertes servent.
 const ZOOMS = [1, 1.5, 2, 3];
-// Delai avant de redemander l'alerte quand on tape un prix: pas une requete par touche.
+// Delai avant de redemander l'alerte pendant la saisie d'un prix: evite une requete par touche.
 const DEBOUNCE = 450;
 
 export default class extends Controller {
@@ -25,13 +25,14 @@ export default class extends Controller {
         this.timers = new WeakMap();
         this.runs = new WeakMap();
         if (this.hasImageTarget && this.imageUrlValue) this.showPage(1);
-        // Alertes calculees par le serveur a l'ouverture: le gabarit n'ecrit que les donnees, la phrase est celle d'alert().
+        // Alertes calculees par le serveur a l'ouverture: le gabarit n'ecrit que les donnees, la phrase est celle
+        // d'alert().
         this.element.querySelectorAll('[data-review-price-alert][data-last]').forEach((cell) => {
             this.alert(cell.closest('[data-review-row]'), { last: cell.dataset.last, lastDate: cell.dataset.lastDate, lastStore: cell.dataset.lastStore, kind: cell.dataset.kind, unit: cell.dataset.unit });
         });
     }
 
-    // --- Image ---
+    // Image.
 
     showPage(page) {
         this.page = Math.min(Math.max(1, page), Math.max(1, this.pagesValue));
@@ -71,7 +72,7 @@ export default class extends Controller {
         this.toggleTarget.firstElementChild?.classList.toggle('fa-eye', hidden);
     }
 
-    // --- Ligne en cours ---
+    // Ligne en cours.
 
     rowOf(element) {
         return element.closest ? element.closest('[data-review-row]') : null;
@@ -152,17 +153,18 @@ export default class extends Controller {
         if (!best) return;
         this.current = best.row;
         best.row.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        best.row.querySelector('[data-review-unit-price], [data-review-amount]')?.focus({ preventScroll: true });
+        // Une ligne repliee n'a que sa rangee de resume a l'ecran: le focus va sur « Modifier ».
+        best.row.querySelector(best.row.hasAttribute('data-review-folded') ? '[data-review-summary] button' : '[data-review-unit-price], [data-review-amount]')?.focus({ preventScroll: true });
         this.refresh();
     }
 
-    // --- Alerte de prix ---
+    // Alerte de prix.
 
-    // Un champ change: si c'est le prix, le produit ou la quantite, l'alerte de la ligne est redemandee.
+    // Un champ change: si c'est le prix, le produit, la quantite ou le contenu, l'alerte de la ligne est redemandee.
     check(event) {
         const row = this.rowOf(event.target);
         if (!row || !this.priceCheckUrlValue) return;
-        const watched = event.target.matches('[data-review-unit-price], [data-review-amount], [name$="[product]"], [name$="[unit]"], [name$="[quantity]"], [data-review-kind]');
+        const watched = event.target.matches('[data-review-unit-price], [data-review-amount], [name$="[product]"], [name$="[unit]"], [name$="[quantity]"], [name$="[contentQuantity]"], [name$="[contentUnit]"], [data-review-kind]');
         if (!watched) return;
         clearTimeout(this.timers.get(row));
         this.timers.set(row, setTimeout(() => this.ask(row), DEBOUNCE));
@@ -183,6 +185,8 @@ export default class extends Controller {
             quantity: row.querySelector('[name$="[quantity]"]')?.value || '1',
             // Le libelle du ticket sert au serveur a comparer au kilo quand la contenance s'y lit.
             label: row.querySelector('[name$="[rawLabel]"]')?.value || '',
+            contentQuantity: row.querySelector('[name$="[contentQuantity]"]')?.value || '',
+            contentUnit: row.querySelector('[name$="[contentUnit]"]')?.value || '',
         });
         // Seule la derniere reponse compte: une reponse lente ne remplace pas une plus recente.
         const run = (this.runs.get(row) || 0) + 1;
@@ -197,7 +201,7 @@ export default class extends Controller {
             const data = await response.json();
             if (this.runs.get(row) !== run) return;
             this.alert(row, data && data.alert ? data : null);
-        } catch (error) { /* reseau coupe: l'alerte d'avant reste, la relecture n'est pas bloquee */ }
+        } catch (error) { /* Reseau coupe: l'alerte d'avant reste, la relecture n'est pas bloquee. */ }
     }
 
     alert(row, data) {
@@ -209,7 +213,8 @@ export default class extends Controller {
             return;
         }
         cell.dataset.last = data.last;
-        // Ecrit comme partout ailleurs: « 1,42 € / pièce », « 1,42 € / kg » quand le serveur a compare au kilo ou au litre.
+        // Ecrit comme partout ailleurs: « 1,42 € / pièce », « 1,42 € / kg » ou « 0,30 € / œuf » selon
+        // la mesure ou le serveur a compare.
         const price = unitPriceText(data.last, data.unit || 'piece');
         const date = data.lastDate ? new Date(data.lastDate + 'T12:00:00').toLocaleDateString('fr-FR') : '';
         const where = data.lastStore ? ' chez ' + data.lastStore : '';
@@ -217,7 +222,7 @@ export default class extends Controller {
         const icon = document.createElement('i');
         icon.className = 'fa-solid fa-triangle-exclamation mr-1';
         const text = document.createElement('span');
-        text.textContent = 'Prix inhabituel : ce prix est ' + direction + ' que le dernier prix connu de ce produit (' + price + where + (date ? ', le ' + date : '') + '). Comparez-le au ticket.';
+        text.textContent = 'Prix inhabituel : ce prix est ' + direction + ' que le dernier prix connu de cet article (' + price + where + (date ? ', le ' + date : '') + '). Comparez-le au ticket.';
         cell.replaceChildren(icon, text);
         cell.classList.remove('hidden');
     }

@@ -8,20 +8,21 @@ use App\Entity\User;
 use App\Repository\CourseCategoryRepository;
 use App\Repository\CourseReceiptLineRepository;
 use App\Service\BankEncryptionService;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Propose une categorie pour une ligne de ticket dont le produit n'est pas encore connu. Deux sources,
  * dans cet ordre:
- *  1. les tickets que l'utilisateur a relus et confirmes lui-meme: les mots de leurs libelles et la
- *     categorie qu'il leur a donnee (ses propres corrections font donc evoluer les propositions);
+ *  1. les tickets relus et confirmes manuellement: les mots de leurs libelles et la categorie retenue (les corrections
+ *     font donc evoluer les propositions);
  *  2. une liste de mots courants, en francais et en allemand, pour les categories fournies par defaut.
  * Ce n'est qu'une proposition, affichee dans l'ecran de relecture et toujours modifiable.
  */
-final class CourseCategorySuggester
+final class CourseCategorySuggester implements ResetInterface
 {
     /**
      * Mots courants par categorie par defaut (nom sans accent ni majuscule), en francais et en allemand.
-     * L'ORDRE COMPTE: la premiere categorie dont un mot figure dans le libelle l'emporte. Les produits
+     * L'ordre est significatif: la premiere categorie dont un mot figure dans le libelle l'emporte. Les produits
      * non alimentaires et les produits transformes passent donc avant les fruits et legumes ("jus de
      * pomme" est une boisson, "chausson aux pommes" une patisserie, "savon au lait" de l'hygiene).
      */
@@ -55,6 +56,15 @@ final class CourseCategorySuggester
     ) {
     }
 
+    /**
+     * L'ouvrier de la file garde les services d'un travail a l'autre, mais pas les entites: rien de lu avant ne sert
+     * apres.
+     */
+    public function reset(): void
+    {
+        $this->knowledge = [];
+    }
+
     public function suggest(User $user, string $label, string $kind = CourseReceiptLine::KIND_PRODUCT): ?CourseCategory
     {
         if ($kind === CourseReceiptLine::KIND_ADJUSTMENT) {
@@ -63,7 +73,7 @@ final class CourseCategorySuggester
         $knowledge = $this->knowledgeFor($user);
         $words = $this->words($label);
 
-        // 1. Ce que l'utilisateur a deja classe.
+        // 1. Les libelles des tickets deja relus.
         $scores = [];
         foreach ($words as $word) {
             foreach ($knowledge['learned'][$word] ?? [] as $categoryId => $count) {
@@ -94,7 +104,8 @@ final class CourseCategorySuggester
             }
         }
 
-        return null;
+        // Une consigne est celle d'une boisson, quel que soit le mot imprime (« Einwegpfand », « Pfandartikel »).
+        return $kind === CourseReceiptLine::KIND_DEPOSIT ? ($knowledge['byName']['boissons'] ?? null) : null;
     }
 
     /**
@@ -120,8 +131,8 @@ final class CourseCategorySuggester
             if ($category === null || !isset($categories[(int) $category->getId()])) {
                 continue;
             }
-            // Seul ce que l'utilisateur a relu lui-meme apprend quelque chose: un ticket confirme sans
-            // relecture porte les propositions de la machine, et "Autres" n'est qu'un repli.
+            // Seuls les tickets relus servent a l'apprentissage: un ticket confirme sans relecture porte les
+            // propositions automatiques, et "Autres" n'est qu'un repli.
             if ($line->getReceipt()?->isAutoConfirmed() || $category->isCatchAll()) {
                 continue;
             }

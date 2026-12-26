@@ -1,0 +1,13 @@
+{# Les deux prix d'une ligne de la liste: celui de l'article tel que vendu, puis le meme ramene a l'unite de mesure,
+   et ce qu'il faut en savoir. Inclus dans le composant Alpine courseShop, la ou « v » vaut lineView(line) ou un
+   element d'otherPrices(line) (assets/alpine/shop/pricing.js). Seulement des <span>: en magasin, la ligne est un
+   bouton. #}
+<span class="block text-slate-600 [overflow-wrap:anywhere]" x-show="v.article" x-text="v.article"></span>
+<span class="block text-slate-600" x-show="v.detail" x-text="v.detail"></span>
+<span class="flex flex-wrap items-baseline gap-x-2.5 tabular-nums text-slate-900" x-show="v.price">
+    <span class="whitespace-nowrap font-semibold" x-show="v.sold" x-text="v.sold" data-price="article"></span>
+    <span class="whitespace-nowrap font-medium" x-show="v.measure" x-text="v.measure" data-price="measure"></span>
+    <span class="whitespace-nowrap text-slate-600" x-show="v.weighed" x-text="v.weighed"></span>
+</span>
+<template x-for="note in v.notes" :key="note.text"><span class="block" :class="note.warn ? 'text-amber-800' : 'text-slate-600'" x-text="note.text"></span></template>
+<span class="block text-amber-800" x-show="v.none" x-text="v.none"></span>

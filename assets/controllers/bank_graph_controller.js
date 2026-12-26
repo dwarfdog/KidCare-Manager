@@ -1,23 +1,24 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { COMPACT_EUROS, EUROS, WHOLE_EUROS } from '../lib/money-text';
 
 /*
  * Graphique generique du module Bank (barres, barres empilees, courbes), pilote par une configuration JSON:
  *   { type: 'bar' | 'line', labels: [...], datasets: [{ label, data, color, kind?: 'line', dashed?: true }],
  *     stacked?: bool, horizontal?: bool, area?: bool, partialLast?: bool, markers?: [{ index, label }] }
  *
- * Regles d'affichage: un seul axe de valeurs (en euros), legende presente des qu'il y a deux series,
- * info-bulle au survol, grille discrete. Le dernier point "partiel" (periode en cours) est attenue.
+ * Regles d'affichage: un seul axe de valeurs (en euros), legende presente des qu'il y a deux series, info-bulle au
+ * survol, grille discrete. Le dernier point "partiel" (periode en cours) est attenue.
  *
- * Theme sombre: les couleurs de serie connues sont remplacees par leur equivalent valide sur fond sombre
- * (meme teinte, autre palier); les couleurs propres a l'utilisateur (categories) sont gardees telles quelles.
+ * Theme sombre: les couleurs de serie connues sont remplacees par leur equivalent valide sur fond sombre (meme teinte,
+ * autre palier); les couleurs personnalisees (categories) sont gardees telles quelles.
  */
 const DARK_SERIES = {
-    '#257de0': '#338ced', // bleu: revenus, periode etudiee
-    '#f47230': '#e76624', // orange: depenses
-    '#334155': '#cbd5e1', // encre neutre: resultat
-    '#9dc8f7': '#d28e05', // periode de reference
-    '#94a3b8': '#7486a8', // "Autres"
+    '#257de0': '#338ced', // Bleu: revenus, periode etudiee.
+    '#f47230': '#e76624', // Orange: depenses.
+    '#334155': '#cbd5e1', // Encre neutre: resultat.
+    '#9dc8f7': '#d28e05', // Periode de reference.
+    '#94a3b8': '#7486a8', // "Autres".
 };
 const INK = {
     light: { surface: '#ffffff', grid: '#e2e8f0', axis: '#cbd5e1', tick: '#64748b', legend: '#334155', tooltip: '#0f172a' },
@@ -44,16 +45,20 @@ export default class extends Controller {
             return;
         }
 
+        // Seul le dernier dessin demande aboutit: un autre a pu partir, ou le graphique quitter la page, pendant le
+        // chargement.
+        const turn = this.turn = (this.turn || 0) + 1;
         const { default: Chart } = await import('chart.js/auto');
+        if (turn !== this.turn) return;
         if (this.chart) {
             this.chart.destroy();
             this.chart = null;
         }
         // Un montant arrondi a zero s'ecrit "0 €" et jamais "-0 €" (valeur negative infime, ex. -0,0004).
         const unsigned = (formatter, tolerance) => ({ format: (value) => formatter.format(Math.abs(value) < tolerance ? 0 : value) });
-        const euro = unsigned(new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }), 0.005);
-        const compact = unsigned(new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 1, notation: 'compact' }), 0.05);
-        const whole = unsigned(new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }), 0.5);
+        const euro = unsigned(EUROS, 0.005);
+        const compact = unsigned(COMPACT_EUROS, 0.05);
+        const whole = unsigned(WHOLE_EUROS, 0.5);
         // Un axe qui reste sous 10 000 euros s'ecrit en euros entiers: abrege, il repeterait "1 k", "1 k".
         // Au-dela, tout l'axe est abrege, avec une decimale pour distinguer 2 k de 2,5 k.
         const tick = (value, index, ticks) => (ticks.some((item) => Math.abs(item.value) >= 10000) ? compact.format(value) : whole.format(value));
@@ -152,9 +157,11 @@ export default class extends Controller {
     }
 
     disconnect() {
+        this.turn = (this.turn || 0) + 1;
         window.removeEventListener('theme:change', this.onThemeChange);
         if (this.chart) {
             this.chart.destroy();
+            this.chart = null;
         }
     }
 

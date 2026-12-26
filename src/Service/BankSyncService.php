@@ -161,7 +161,7 @@ final class BankSyncService
         try {
             $raw = $this->client->transactions($applicationId, $privateKey, $account->getSyncAccountUid(), $from);
         } catch (\RuntimeException $exception) {
-            $connection->recordSync($exception->getMessage());
+            $connection->recordSync(BankSyncException::shown($exception));
 
             throw $exception;
         }
@@ -184,7 +184,7 @@ final class BankSyncService
         $indicator = (string) ($transaction['credit_debit_indicator'] ?? '');
         $rawDate = (string) ($transaction['booking_date'] ?? $transaction['value_date'] ?? $transaction['transaction_date'] ?? '');
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', substr($rawDate, 0, 10));
-        if (!is_numeric($amount) || !$date || !in_array($indicator, ['CRDT', 'DBIT'], true)) {
+        if (!is_numeric($amount) || !is_finite((float) $amount) || !$date || !in_array($indicator, ['CRDT', 'DBIT'], true)) {
             return null;
         }
         $label = trim(implode(' ', array_filter(array_map('strval', (array) ($transaction['remittance_information'] ?? [])))));

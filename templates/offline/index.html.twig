@@ -1,0 +1,112 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Hors ligne{% endblock %}
+
+{# L'ecran « Hors ligne »: ce que l'appareil garde pour ouvrir l'application sans reseau
+   (assets/controllers/offline_page_controller.js). Le service worker (public/sw.js) le montre aussi a la place d'une
+   page qui n'est pas gardee: le titre change alors, les reglages s'effacent et seules les rubriques disponibles
+   restent. #}
+{% block body %}
+<div data-controller="offline-page">
+    <header class="page-header mb-6">
+        <h1 class="text-2xl font-semibold tracking-tight text-slate-900" data-offline-page-target="title">Hors ligne</h1>
+        <p class="mt-1 max-w-3xl text-sm text-slate-500" data-offline-page-target="intro">Cet appareil garde une copie des pages de l'application : elles s'ouvrent aussi sans réseau, par exemple en magasin. Accueil, Banque et Nounou se lisent alors sans pouvoir être modifiés ; Courses, lui, reste utilisable : listes, catalogue, prix vus en rayon, photos de ticket et d'étiquette sont gardés ici et partent au retour du réseau.</p>
+    </header>
+
+    <div data-offline-page-target="missing" class="mb-6 hidden flex-wrap gap-2">
+        <button type="button" data-action="offline-page#back" class="btn btn-primary min-h-[44px]"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Retour</button>
+        <button type="button" data-action="offline-page#retry" class="btn btn-secondary min-h-[44px]"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Réessayer</button>
+    </div>
+
+    <div data-offline-page-target="settings">
+        <p data-offline-page-target="unsupported" class="mb-4 hidden rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"></p>
+        <section class="card mb-6" aria-labelledby="offline-kept">
+            <div class="card-header"><h2 id="offline-kept" class="card-title">Ce que cet appareil garde</h2></div>
+            {# Suivi de la synchronisation: etat, barre, groupe en cours et detail par groupe, remplis et tenus a jour sans
+               rechargement par offline_page_controller.js (messages du service worker). #}
+            <div class="space-y-4 px-5 py-4" data-offline-page-target="sync" data-state="inconnu">
+                <div class="flex items-start gap-3 rounded-lg border border-sky-200 bg-sky-100 px-4 py-3 text-sky-900" data-offline-page-target="state">
+                    <i class="fa-solid fa-circle-info mt-1 shrink-0" aria-hidden="true" data-offline-page-target="stateIcon"></i>
+                    <div class="min-w-0">
+                        <p class="font-semibold" data-offline-page-target="stateTitle">Vérification de ce que cet appareil garde…</p>
+                        <p class="mt-1 text-sm" data-offline-page-target="stateText"></p>
+                    </div>
+                </div>
+                <p class="sr-only" role="status" aria-live="polite" data-offline-page-target="announce"></p>
+                <div class="hidden" data-offline-page-target="gauge">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                        <span id="offline-sync-label" class="text-slate-600" data-offline-page-target="gaugeLabel">Adresses copiées sur cet appareil</span>
+                        <span class="font-medium tabular-nums text-slate-900" data-offline-page-target="gaugeText"></span>
+                    </div>
+                    <div class="mt-1 h-3 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-labelledby="offline-sync-label" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" data-offline-page-target="bar"><div class="h-full rounded-full bg-brand-600 transition-all" data-offline-page-target="barFill"></div></div>
+                    <p class="mt-2 text-sm text-slate-700" data-offline-page-target="now"></p>
+                </div>
+                <p class="text-sm text-slate-600">Comment cela marche : l'appareil copie les pages une par une, quand le serveur répond. Tant que la synchronisation n'est pas terminée, ce qui n'est pas encore copié ne s'ouvre pas sans réseau. Si l'application passe en arrière-plan ou si l'écran s'éteint, la synchronisation s'interrompt, puis reprend où elle en était.</p>
+                <div class="hidden" data-offline-page-target="detail">
+                    <h3 class="text-xs font-semibold uppercase tracking-wide text-slate-500">Détail : adresses copiées, groupe par groupe</h3>
+                    <ul class="mt-1 divide-y divide-slate-100 text-sm" data-offline-page-target="groups"></ul>
+                </div>
+            </div>
+            <dl class="grid gap-x-6 gap-y-3 border-t border-slate-100 px-5 py-4 text-sm sm:grid-cols-2">
+                <div><dt class="text-slate-500">Actions faites sans réseau dans Courses (photos de ticket et d'étiquette comprises), en attente d'envoi</dt><dd class="text-lg font-semibold tabular-nums text-slate-900" data-offline-page-target="pending">…</dd></div>
+                <div><dt class="text-slate-500">Place occupée sur cet appareil par l'application (estimation du navigateur)</dt><dd class="font-medium text-slate-900" data-offline-page-target="size">…</dd></div>
+            </dl>
+            <div class="flex flex-wrap items-center gap-2 border-t border-slate-100 px-5 py-4">
+                <button type="button" data-offline-page-target="refresh" data-action="offline-page#refresh" class="btn btn-primary min-h-[44px]"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Synchroniser maintenant</button>
+                <button type="button" data-offline-page-target="emptyButton" data-action="offline-page#wipe" class="btn btn-danger-outline min-h-[44px]"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Vider cet appareil</button>
+                <p class="w-full text-sm text-slate-600" role="status" aria-live="polite" data-offline-page-target="note"></p>
+            </div>
+            <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">La synchronisation se fait seule quand le serveur répond : au plus une fois toutes les 30 minutes pendant que l'application est ouverte. Ne sont jamais gardés : les images des tickets de caisse et leurs pièces jointes, les documents et exports, la connexion, l'administration et la synchronisation bancaire. À la déconnexion, tout est effacé, sauf : les réglages d'affichage de cet appareil (thème, écran allumé en magasin, blocs ouverts ou fermés, catalogue par type ou par article, aides et proposition d'installation masquées, menu replié), le numéro du dernier compte connecté et la date de la dernière déconnexion.</p>
+            {# Synchronisation application fermee (Periodic Background Sync): rempli par offline_page_controller.js. #}
+            <p class="border-t border-slate-100 px-5 py-3 text-sm text-slate-600" data-offline-page-target="periodic" data-remembered="{{ app.request.cookies.has('REMEMBERME') ? '1' : '0' }}">Synchronisation quand l'application est fermée : vérification…</p>
+        </section>
+    </div>
+
+    {# Tickets photographies sans reseau: gardes sur l'appareil jusqu'a leur envoi, puis retires
+       (assets/lib/offline.js, magasin « photos »). #}
+    <section class="card mb-6" aria-labelledby="offline-photos" data-offline-photos>
+        <div class="card-header"><h2 id="offline-photos" class="card-title">Tickets de caisse photographiés sans réseau</h2></div>
+        <div class="space-y-3 px-5 py-4 text-sm">
+            <p class="text-slate-600">Sans réseau, photographiez ici un ticket de caisse, un seul à la fois : la photo attend sur cet appareil, part seule au retour du réseau, puis est retirée de l'appareil. Le ticket se vérifie ensuite comme les autres, avec le réseau.</p>
+            <p class="font-medium text-slate-900" role="status" data-offline-page-target="photoCount">…</p>
+            <ul class="divide-y divide-slate-100" data-offline-page-target="photoList"></ul>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-action="offline-page#takePhoto" class="btn btn-primary min-h-[44px]"><i class="fa-solid fa-camera" aria-hidden="true"></i> Photographier un ticket</button>
+                <input type="file" accept="image/*" capture="environment" class="hidden" tabindex="-1" aria-hidden="true" data-offline-page-target="photoInput" data-action="change->offline-page#photoPicked">
+            </div>
+            <p class="text-slate-600" role="status" aria-live="polite" data-offline-page-target="photoStatus"></p>
+        </div>
+    </section>
+
+    {# Etiquettes de rayon photographiees sans reseau: lues a l'arrivee, puis a valider (magasin « etiquettes »). #}
+    <section class="card mb-6" aria-labelledby="offline-labels" data-offline-labels>
+        <div class="card-header"><h2 id="offline-labels" class="card-title">Étiquettes de rayon photographiées sans réseau</h2></div>
+        <div class="space-y-3 px-5 py-4 text-sm">
+            <p class="text-slate-600">Au retour du réseau, chaque photo est envoyée au serveur, lue, puis effacée de cet appareil. Le prix lu vous attend ensuite dans « Prix d'étiquettes à valider ». Le serveur efface aussi la photo, sauf si aucun prix n'y a été lu : elle y reste alors jusqu'à votre décision, 30 jours au plus. Dans tous les cas, aucun prix n'est enregistré avant votre validation.</p>
+            <p class="font-medium text-slate-900" role="status" data-offline-page-target="labelCount">…</p>
+            <ul class="divide-y divide-slate-100" data-offline-page-target="labelList"></ul>
+        </div>
+    </section>
+
+    <section class="card" aria-labelledby="offline-available">
+        <div class="card-header"><h2 id="offline-available" class="card-title">Ce qui s'ouvre sans réseau</h2></div>
+        <div class="space-y-5 px-5 py-4">
+            <p data-offline-page-target="none" class="hidden text-sm text-slate-600">Rien n'est encore gardé sur cet appareil. Les pages le seront à la prochaine synchronisation, quand le serveur répondra.</p>
+            {% for space in spaces %}
+                <div data-offline-page-target="space">
+                    <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500"><i class="fa-solid fa-{{ space.icon }} mr-1" aria-hidden="true"></i>{{ space.label }}</h3>
+                    <ul class="flex flex-wrap gap-2">
+                        {% for link in space.links %}
+                            {% if link.kept %}
+                                <li><a href="{{ link.url }}" data-offline-page-target="link" class="inline-flex min-h-[44px] items-center rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50">{{ link.label }}<span data-note class="font-normal text-slate-600"></span></a></li>
+                            {% else %}
+                                <li data-offline-page-target="never"><span class="inline-flex min-h-[44px] items-center rounded-md border border-dashed border-slate-300 px-3 text-sm text-slate-500">{{ link.label }}&nbsp;: demande toujours le réseau</span></li>
+                            {% endif %}
+                        {% endfor %}
+                    </ul>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+</div>
+{% endblock %}

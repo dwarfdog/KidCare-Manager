@@ -7,8 +7,10 @@ use App\Service\BankAccountManager;
 use App\Service\BankChoiceProvider;
 use App\Service\BankIncomingStore;
 use App\Service\BankRequestResolver;
+use App\Service\BankSyncException;
 use App\Service\BankSyncService;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -24,6 +26,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 final class SyncController extends AbstractController
 {
+    use \App\Controller\FreesSession;
+
     use BankControllerTrait;
 
     public function __construct(
@@ -33,7 +37,17 @@ final class SyncController extends AbstractController
         private readonly BankChoiceProvider $choices,
         private readonly BankAccountManager $accountManager,
         private readonly EntityManagerInterface $entityManager,
+        private readonly LoggerInterface $logger,
     ) {
+    }
+
+    /** Montre le message prevu pour l'utilisateur; une panne du serveur va au journal. */
+    private function sayFailure(\Throwable $exception): void
+    {
+        if (!$exception instanceof BankSyncException && !$exception instanceof \InvalidArgumentException) {
+            $this->logger->error('Synchronisation bancaire arretee.', ['exception' => $exception]);
+        }
+        $this->addFlash('error', BankSyncException::shown($exception));
     }
 
     #[Route('', name: '', methods: ['GET'])]
@@ -43,10 +57,11 @@ final class SyncController extends AbstractController
         $credential = $this->sync->credential($user);
         $banks = null;
         if ($credential !== null && $request->query->getBoolean('banks')) {
+            $this->freeSession($request);
             try {
                 $banks = $this->sync->banks($user);
             } catch (\RuntimeException|\InvalidArgumentException $exception) {
-                $this->addFlash('error', $exception->getMessage());
+                $this->sayFailure($exception);
             }
         }
 
@@ -97,6 +112,7 @@ final class SyncController extends AbstractController
     public function connect(Request $request): Response
     {
         $this->requireCsrf($request, 'bank_sync_connect');
+        $this->freeSession($request);
         try {
             $validity = $request->request->getInt('validity');
             $url = $this->sync->begin(
@@ -110,7 +126,7 @@ final class SyncController extends AbstractController
 
             return $this->redirect($url);
         } catch (\RuntimeException|\InvalidArgumentException $exception) {
-            $this->addFlash('error', $exception->getMessage());
+            $this->sayFailure($exception);
 
             return $this->redirectToRoute('app_bank_sync');
         }
@@ -123,6 +139,7 @@ final class SyncController extends AbstractController
         $user = $this->currentUser();
         $state = (string) $request->query->get('state', '');
         $code = (string) $request->query->get('code', '');
+        $this->freeSession($request);
         try {
             if ($request->query->has('error') || $code === '') {
                 $this->sync->abandon($user, $state);
@@ -131,10 +148,10 @@ final class SyncController extends AbstractController
             } else {
                 $connection = $this->sync->complete($user, $state, $code);
                 $this->entityManager->flush();
-                $this->addFlash('success', sprintf('%s connectée : associe maintenant ses comptes à ceux de l\'application.', $connection->getBankName()));
+                $this->addFlash('success', sprintf('%s connectée : associez maintenant ses comptes à ceux de l\'application.', $connection->getBankName()));
             }
         } catch (\RuntimeException|\InvalidArgumentException $exception) {
-            $this->addFlash('error', $exception->getMessage());
+            $this->sayFailure($exception);
         }
 
         return $this->redirectToRoute('app_bank_sync');
@@ -186,6 +203,7 @@ final class SyncController extends AbstractController
         $this->requireCsrf($request, 'bank_sync_fetch_' . $publicId);
         $user = $this->currentUser();
         $account = $this->resolver->account($user, $publicId);
+        $this->freeSession($request);
         try {
             $lines = $this->sync->fetch($user, $account);
             $this->entityManager->flush();
@@ -203,7 +221,7 @@ final class SyncController extends AbstractController
             return $this->redirectToRoute('app_bank_incoming', ['token' => $token]);
         } catch (\RuntimeException|\InvalidArgumentException $exception) {
             $this->entityManager->flush();
-            $this->addFlash('error', $exception->getMessage());
+            $this->sayFailure($exception);
 
             return $this->redirectToRoute('app_bank_sync');
         }

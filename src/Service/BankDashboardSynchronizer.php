@@ -5,6 +5,7 @@ namespace App\Service;
 use App\Entity\User;
 use App\Repository\BankGoalRepository;
 use App\Service\Course\CourseCategorySeeder;
+use App\Service\Course\CourseQueue;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\Persistence\ManagerRegistry;
@@ -16,6 +17,9 @@ use Psr\Log\LoggerInterface;
  *
  * La tache quotidienne (app:bank:generate) est le declencheur normal. L'ouverture du tableau de bord
  * l'appelle aussi, en secours: quand tout est a jour, l'appel ne fait que lire.
+ *
+ * Elle ecrit sous le verrou des ecritures de tickets du compte: une operation prevue qu'un ticket est en train de
+ * rattacher n'est ni retiree ni modifiee au meme moment. Verrou reste pris: rien n'est fait, l'appel suivant le fera.
  */
 final class BankDashboardSynchronizer
 {
@@ -31,13 +35,20 @@ final class BankDashboardSynchronizer
         private readonly EntityManagerInterface $entityManager,
         private readonly ManagerRegistry $registry,
         private readonly LoggerInterface $logger,
+        private readonly CourseQueue $queue,
     ) {
     }
 
-    /** @return array{generated: int, realized: int, discarded: int, anticipated: array{created: int, removed: int}, loans: array{created: int, updated: int, removed: int}} */
+    /** @return array{generated: int, realized: int, discarded: int, anticipated: array{created: int, removed: int}, loans: array{created: int, updated: int, removed: int}, skipped: bool} skipped: rien n'a ete fait, le verrou etait pris */
     public function synchronize(User $user): array
     {
-        $summary = ['generated' => 0, 'realized' => 0, 'discarded' => 0, 'anticipated' => ['created' => 0, 'removed' => 0], 'loans' => ['created' => 0, 'updated' => 0, 'removed' => 0]];
+        $summary = ['generated' => 0, 'realized' => 0, 'discarded' => 0, 'anticipated' => ['created' => 0, 'removed' => 0], 'loans' => ['created' => 0, 'updated' => 0, 'removed' => 0], 'skipped' => false];
+        $lock = $this->queue->receiptsWriteLock($user);
+        if (!CourseQueue::waitFor($lock, 10.0)) {
+            $this->logger->notice('Bank: synchronisation remise au prochain appel, un ticket ou une operation est en cours d\'enregistrement.');
+
+            return ['skipped' => true] + $summary;
+        }
 
         try {
             $this->categorySeeder->ensureForUser($user);
@@ -60,6 +71,8 @@ final class BankDashboardSynchronizer
             // Deux synchronisations simultanees: l'autre a deja cree l'occurrence, il n'y a rien a refaire.
             $this->logger->notice('Bank: synchronisation concurrente ignoree.', ['exception' => $exception->getMessage()]);
             $this->registry->resetManager();
+        } finally {
+            $lock->release();
         }
 
         return $summary;

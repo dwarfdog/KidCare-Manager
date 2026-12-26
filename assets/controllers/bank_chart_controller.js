@@ -1,5 +1,6 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS } from '../lib/money-text';
 
 // Donut des depenses par categorie: couleurs des categories, total au centre,
 // tooltips avec montant et pourcentage. La legende est rendue en HTML par le template.
@@ -19,7 +20,10 @@ export default class extends Controller {
             return;
         }
 
+        const turn = this.turn = (this.turn || 0) + 1;
         const { default: Chart } = await import('chart.js/auto');
+        // Le graphique a pu quitter la page pendant le chargement.
+        if (turn !== this.turn) return;
 
         if (this.typeValue === 'line') {
             this.renderLine(Chart);
@@ -87,12 +91,12 @@ export default class extends Controller {
             return (value) => `${hours.format(value)} h`;
         }
 
-        const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+        const euro = EUROS;
         return (value) => euro.format(value);
     }
 
     renderDoughnut(Chart) {
-        const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+        const euro = EUROS;
         const total = this.valuesValue.reduce((sum, value) => sum + value, 0);
         const colors = this.colorsValue.length === this.valuesValue.length
             ? this.colorsValue
@@ -161,6 +165,7 @@ export default class extends Controller {
     }
 
     disconnect() {
+        this.turn = (this.turn || 0) + 1;
         if (this.onThemeChange) {
             window.removeEventListener('theme:change', this.onThemeChange);
         }

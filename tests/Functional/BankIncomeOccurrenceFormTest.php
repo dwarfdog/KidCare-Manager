@@ -14,7 +14,9 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
  * Formulaire « Nouvelle opération »: case de remplacement de l'occurrence d'un revenu recurrent.
- * L'occurrence prend la date, le montant et le statut saisis et garde son libelle; sans la case, l'operation est separee.
+ *
+ * L'occurrence prend la date, le montant et le statut saisis et garde son libelle; sans la case, l'operation est
+ * separee.
  */
 final class BankIncomeOccurrenceFormTest extends WebTestCase
 {

@@ -2,6 +2,7 @@
 
 namespace App\Service\Course;
 
+use App\Entity\CoursePriceObservation;
 use App\Entity\CourseProduct;
 use App\Entity\CourseShoppingList;
 use App\Entity\CourseShoppingListItem;
@@ -10,35 +11,40 @@ use App\Repository\CourseSettingsRepository;
 use App\Service\BankEncryptionService;
 
 /**
- * Chiffre une liste de courses dans les magasins d'habitude: tout dans un seul magasin, ou en deux ou
- * trois magasins quand cela fait gagner assez (reglages: nombre de magasins au plus, gain minimal qui
- * justifie un magasin de plus). Pas d'itineraire: la repartition est un regroupement par magasin, pas
- * un trajet. Seuls les prix recents comptent: un prix plus vieux que le delai des reglages ne chiffre
- * rien, il est rendu a part pour etre verifie.
+ * Chiffre une liste de courses dans les magasins d'habitude: tout dans un seul magasin, ou en deux ou trois magasins
+ * quand cela fait gagner assez (reglages: nombre de magasins au plus, gain minimal qui justifie un magasin de plus).
  *
- * Une ligne de la liste designe un nom usuel (App\Entity\CourseProductGroup): dans chaque magasin,
- * c'est son article le moins cher dans l'unite de comparaison qui est retenu, sauf si la ligne est
- * restreinte a un article ou a une marque. Regles de chiffrage:
+ * Pas d'itineraire: la repartition est un regroupement par magasin, pas un trajet. Seuls les prix recents comptent: un
+ * prix plus vieux que le delai des reglages ne chiffre rien, il est rendu a part pour etre verifie.
+ *
+ * Une ligne de la liste designe un type de produit (App\Entity\CourseProductGroup): dans chaque magasin, c'est son
+ * article le moins cher dans l'unite de comparaison qui est retenu, sauf si la ligne est restreinte a un article ou a
+ * une marque. Regles de chiffrage:
  *  - quantite en pieces et article vendu a la piece: quantite x prix de la piece;
- *  - quantite en poids ou en volume: par le prix au kilo ou au litre (un paquet de 500 g a 1,00 € vaut
- *    2,00 € le kilo), sans arrondir au paquet entier;
- *  - quantite en pieces pour un article vendu au poids: non chiffre, jamais multiplie au hasard.
- * Quand un magasin n'a pas de prix pour un article mais qu'un autre magasin de la meme enseigne en a
- * un, ce prix est repris et signale. Un article libre (hors catalogue) n'est jamais chiffre.
+ *  - quantite en poids ou en volume, article vendu au poids ou au volume: en proportion;
+ *  - quantite en poids ou en volume, article vendu en paquets: en paquets entiers, arrondis au-dessus (300 g voulus,
+ *    paquets de 200 g: deux paquets comptes);
+ *  - quantite en pieces pour un article vendu au poids: non chiffre, aucune conversion n'etant possible.
+ * Quand un magasin n'a pas de prix pour un article, ou n'en a qu'un trop ancien, mais qu'un autre magasin
+ * de la meme enseigne en a un, ce prix est repris et signale (« prix vu chez ... »); un prix d'ici, meme ancien,
+ * ne cede qu'a un prix recent. Un article libre (hors catalogue) n'est jamais chiffre.
  */
 final class CourseShoppingListOptimizer
 {
-    /** Nombre de magasins au plus dans un parcours: au-dela, on ne fait plus ses courses, on fait une tournee. */
+    /** Nombre de magasins au plus dans un parcours. */
     public const MAX_ROUTE_STORES = 3;
+    /** Une unite de chaque sorte: d'une sorte a l'autre, un prix peut cesser de chiffrer la quantite. */
+    private const UNIT_KINDS = ['piece' => CourseProduct::UNIT_PIECE, 'mass' => CourseProduct::UNIT_G, 'volume' => CourseProduct::UNIT_ML];
 
     public function __construct(
         private readonly CourseCatalog $catalog,
         private readonly BankEncryptionService $encryption,
         private readonly CourseSettingsRepository $settings,
+        private readonly CourseTypeSuccession $succession,
     ) {
     }
 
-    /** Nom affiche d'une ligne: le nom usuel, l'article sans nom usuel, ou le texte libre. */
+    /** Nom affiche d'une ligne: le type de produit, l'article sans type, ou le texte libre. */
     public function name(CourseShoppingListItem $item): string
     {
         $group = $item->getGroup();
@@ -71,58 +77,24 @@ final class CourseShoppingListOptimizer
         $usual = array_filter($catalog['stores'], static fn (array $store): bool => $store['usual']);
         $settings = $this->settings->forUser($user);
 
+        // Unites demandees pour chaque produit encore a prendre.
+        $units = [];
+        $same = static fn (CourseShoppingListItem $item): string => $item->getGroup()?->getId() . '|' . $item->getProduct()?->getId();
+        foreach ($list->getItems() as $item) {
+            if (!$item->isChecked() && $same($item) !== '|') {
+                $units[$same($item)][$item->getUnit()] = true;
+            }
+        }
         $items = [];
         foreach ($list->getItems() as $item) {
             $entry = $this->entryOf($user, $item);
             $narrowed = $this->narrowing($item, $entry);
-            $prices = [];
-            $olds = [];
-            if ($entry !== null) {
-                foreach ($usual as $storeId => $store) {
-                    $price = $this->storePrice($entry, $narrowed, $storeId);
-                    $borrowed = null;
-                    if ($price === null) {
-                        // A defaut, le prix d'un autre magasin de la meme enseigne.
-                        foreach ($catalog['stores'] as $otherId => $other) {
-                            if ($otherId !== $storeId && $other['chainKey'] === $store['chainKey'] && ($candidate = $this->storePrice($entry, $narrowed, $otherId)) !== null && ($price === null || $candidate['date'] > $price['date'])) {
-                                $price = $candidate;
-                                $borrowed = $other['name'];
-                            }
-                        }
-                    }
-                    $total = $price !== null ? $this->cost($item, $price) : null;
-                    if ($price === null || $total === null) {
-                        continue;
-                    }
-                    $row = $this->catalog->priceRow($price, $entry, $catalog);
-                    $row = [
-                        'storeId' => $storeId,
-                        'total' => $total,
-                        'text' => $row['text'],
-                        'sold' => $row['sold'],
-                        'size' => $row['size'],
-                        'sizePhrase' => $row['sizePhrase'],
-                        'article' => $row['articleText'],
-                        'date' => $row['date'],
-                        'old' => $row['old'],
-                        'source' => $row['source'],
-                        'borrowed' => $borrowed,
-                    ];
-                    // Un prix ancien ne chiffre rien: il est montre a part, « a verifier ».
-                    if ($row['old']) {
-                        $olds[$storeId] = $row;
-                    } else {
-                        $prices[$storeId] = $row;
-                    }
-                }
-            }
-            uasort($prices, static fn (array $a, array $b): int => $a['total'] <=> $b['total']);
-            uasort($olds, static fn (array $a, array $b): int => $b['date'] <=> $a['date']);
+            [$prices, $olds, $uncosted, $byUnit] = $this->pricesOf($catalog, $usual, $item, $entry, $narrowed);
             $detail = '';
             if ($item->getProduct() !== null && $entry !== null && $entry['named']) {
                 foreach ($entry['articles'] as $article) {
                     if ($article['product'] === $item->getProduct()) {
-                        $detail = trim(($article['brand'] ?? '') . ' ' . $article['contentText']) ?: $article['name'];
+                        $detail = $this->articleLabel($article, true);
                     }
                 }
             } elseif ($item->getEncryptedBrand() !== null) {
@@ -135,6 +107,8 @@ final class CourseShoppingListOptimizer
                 'name' => $this->name($item),
                 'detail' => $detail,
                 'free' => $entry === null,
+                'split' => $entry === null && $item->getGroup() !== null ? $this->succession->choices($user, $item->getGroup()) : [],
+                'otherUnit' => !$item->isChecked() && count($units[$same($item)] ?? []) > 1,
                 'quantity' => $item->getDesiredQuantity(),
                 'unit' => $item->getUnit(),
                 'quantityText' => CourseUnits::quantity($item->getDesiredQuantity(), $item->getUnit()),
@@ -144,10 +118,15 @@ final class CourseShoppingListOptimizer
                 'familyId' => $entry['family'] ?? null,
                 'prices' => $prices,
                 'olds' => $olds,
+                'uncosted' => $uncosted,
+                'byUnit' => $byUnit,
                 'best' => $prices !== [] ? array_key_first($prices) : null,
             ];
         }
-        usort($items, static fn (array $a, array $b): int => [$a['family'] === 'Hors catalogue', $a['family'], mb_strtolower($a['name'])] <=> [$b['family'] === 'Hors catalogue', $b['family'], mb_strtolower($b['name'])]);
+        // Les familles dans l'ordre de tous les ecrans; ce qui n'en a pas, puis ce qui n'est pas au catalogue, a la
+        // fin.
+        $last = ['Sans famille' => 1, 'Hors catalogue' => 2];
+        usort($items, fn (array $a, array $b): int => ($last[$a['family']] ?? 0) <=> ($last[$b['family']] ?? 0) ?: CourseOrder::compare($a['family'], $b['family']) ?: CourseOrder::compare($a['name'], $b['name']));
 
         // Ce qui n'entre dans aucun total: les articles dont tous les prix sont anciens, et ceux qui n'en ont aucun.
         $stale = [];
@@ -182,7 +161,7 @@ final class CourseShoppingListOptimizer
                 }
             }
             if ($row['covered'] > 0) {
-                $row['total'] = round($row['total'], 2);
+                $row['total'] = CourseUnits::cents($row['total']);
                 $single[] = $row;
             }
         }
@@ -199,7 +178,8 @@ final class CourseShoppingListOptimizer
         }));
 
         $routes = $this->routes($items, $single, $usual);
-        // Le parcours conseille: un magasin de plus seulement tant qu'il fait gagner le gain minimal, dans la limite des reglages.
+        // Le parcours conseille: un magasin de plus seulement tant qu'il fait gagner le gain minimal, dans la limite
+        // des reglages.
         $advised = $routes === [] ? 0 : 1;
         while ($advised > 0 && $advised < min($settings->getRouteMaxStores(), count($routes)) && $routes[$advised]['gain'] >= $settings->getRouteMinGain()) {
             ++$advised;
@@ -256,12 +236,12 @@ final class CourseShoppingListOptimizer
                     $best = $route;
                 }
             }
-            $gain = $best !== null ? round($previous['same'] - $best['same'], 2) : 0.0;
+            $gain = $best !== null ? CourseUnits::cents($previous['same'] - $best['same']) : 0.0;
             if ($best === null || $gain < 0.01) {
                 break;
             }
             $best['gain'] = $gain;
-            $best['saving'] = round($routes[0]['same'] - $best['same'], 2);
+            $best['saving'] = CourseUnits::cents($routes[0]['same'] - $best['same']);
             $routes[] = $best;
         }
 
@@ -269,9 +249,10 @@ final class CourseShoppingListOptimizer
     }
 
     /**
-     * Un parcours dans les magasins donnes: chaque article la ou il est le moins cher parmi eux (a prix egal,
-     * le magasin le mieux classe). Null si un article du panier n'y a pas de prix, ou si un des magasins n'y
-     * prend aucun article du panier.
+     * Un parcours dans les magasins donnes: chaque article la ou il est le moins cher parmi eux (a prix egal, le
+     * magasin le mieux classe).
+     *
+     * Null si un article du panier n'y a pas de prix, ou si un des magasins n'y prend aucun article du panier.
      *
      * @param list<array<string, mixed>>       $items
      * @param list<int>                        $stores magasins, du mieux classe au moins bien
@@ -318,7 +299,7 @@ final class CourseShoppingListOptimizer
             $assign[$item['id']] = $chosen;
             $rows[$chosen] ??= ['store' => $usual[$chosen], 'storeId' => $chosen, 'total' => 0.0, 'items' => []];
             $rows[$chosen]['items'][] = $item['id'];
-            $rows[$chosen]['total'] = round($rows[$chosen]['total'] + $total, 2);
+            $rows[$chosen]['total'] = CourseUnits::cents($rows[$chosen]['total'] + $total);
         }
         if (count($used) < count($stores)) {
             return null;
@@ -329,10 +310,10 @@ final class CourseShoppingListOptimizer
             'count' => count($stores),
             'stores' => $rows,
             'assign' => $assign,
-            'total' => round($same + $extraTotal, 2),
-            'same' => round($same, 2),
+            'total' => CourseUnits::cents($same + $extraTotal),
+            'same' => CourseUnits::cents($same),
             'extra' => $extra,
-            'extraTotal' => round($extraTotal, 2),
+            'extraTotal' => CourseUnits::cents($extraTotal),
             'missing' => $missing,
             'elsewhere' => $elsewhere,
             'gain' => null,
@@ -366,6 +347,169 @@ final class CourseShoppingListOptimizer
         }
 
         return $item->getProduct() !== null ? $this->catalog->entry($user, $this->catalog->keyOf($item->getProduct())) : null;
+    }
+
+    /**
+     * Les prix d'une ligne dans chaque magasin d'habitude: ceux qui la chiffrent (le moins cher d'abord), les prix
+     * anciens (montres « à vérifier », jamais comptes) et ceux qui ne chiffrent pas la quantite voulue.
+     *
+     * « byUnit »: le prix que la ligne prendrait dans une autre sorte d'unite (UNIT_KINDS), la ou ce n'est pas le meme. Un
+     * prix ancien laisse la place a celui d'un magasin de la meme enseigne seulement si celui-ci chiffre la quantite: le
+     * choix depend donc de l'unite, et l'appareil doit pouvoir la changer sans reseau (assets/alpine/shop/pricing.js).
+     *
+     * @param array<string, mixed>           $catalog
+     * @param array<int, array<string, mixed>> $usual
+     * @param array<string, mixed>|null      $entry
+     * @param list<string>|null              $narrowed
+     * @return array{0: array<int, array<string, mixed>>, 1: array<int, array<string, mixed>>, 2: array<int, array<string, mixed>>, 3: array<int, array<string, array<string, mixed>>>}
+     */
+    private function pricesOf(array $catalog, array $usual, CourseShoppingListItem $item, ?array $entry, ?array $narrowed): array
+    {
+        $prices = [];
+        $olds = [];
+        $uncosted = [];
+        $byUnit = [];
+        if ($entry !== null) {
+            foreach ($usual as $storeId => $store) {
+                $own = $this->storePrice($entry, $narrowed, $storeId);
+                // Aucun prix ici, ou seulement un prix trop ancien: ceux des autres magasins de la meme enseigne.
+                $others = [];
+                foreach ($own === null || $own['old'] ? $catalog['stores'] : [] as $otherId => $other) {
+                    $candidate = $otherId !== $storeId && $other['chainKey'] === $store['chainKey'] ? $this->storePrice($entry, $narrowed, $otherId) : null;
+                    if ($candidate !== null) {
+                        $others[] = [$candidate, $other['name']];
+                    }
+                }
+                [$price, $borrowed] = $this->chosen($item, $own, $others);
+                if ($price === null) {
+                    continue;
+                }
+                $row = $this->priced($item, $storeId, $price, $borrowed, $entry, $catalog);
+                foreach ($own !== null && $others !== [] ? self::UNIT_KINDS : [] as $kind => $unit) {
+                    $line = (new CourseShoppingListItem())->setDesiredQuantity(1)->setUnit($unit);
+                    $choice = $this->chosen($line, $own, $others);
+                    if ($kind !== (CourseUnits::family($item->getUnit()) ?? $item->getUnit()) && $choice !== [$price, $borrowed]) {
+                        $byUnit[$storeId][$kind] = $this->priced($line, $storeId, $choice[0], $choice[1], $entry, $catalog);
+                    }
+                }
+                if ($row['total'] === null) {
+                    $uncosted[$storeId] = $row;
+                } elseif ($row['old']) {
+                    // Un prix ancien ne chiffre rien: il est montre a part, « à vérifier ».
+                    $olds[$storeId] = $row;
+                } else {
+                    $prices[$storeId] = $row;
+                }
+            }
+        }
+        uasort($prices, static fn (array $a, array $b): int => $a['total'] <=> $b['total']);
+        uasort($olds, static fn (array $a, array $b): int => $b['date'] <=> $a['date']);
+
+        return [$prices, $olds, $uncosted, $byUnit];
+    }
+
+    /**
+     * Le prix retenu dans un magasin, et le nom du magasin de la meme enseigne d'ou il vient (null: d'ici). Le plus recent
+     * des autres; quand un prix ancien est connu ici, seulement un prix recent qui chiffre la quantite voulue.
+     *
+     * @param array<string, mixed>|null                    $own
+     * @param list<array{0: array<string, mixed>, 1: string}> $others
+     *
+     * @return array{0: array<string, mixed>|null, 1: ?string}
+     */
+    private function chosen(CourseShoppingListItem $item, ?array $own, array $others): array
+    {
+        $price = $own;
+        $borrowed = null;
+        foreach ($others as [$candidate, $name]) {
+            if ($own !== null && ($candidate['old'] || $this->cost($item, $candidate) === null)) {
+                continue;
+            }
+            if ($borrowed === null || [!$candidate['old'], $candidate['date']] > [!$price['old'], $price['date']]) {
+                $price = $candidate;
+                $borrowed = $name;
+            }
+        }
+
+        return [$price, $borrowed];
+    }
+
+    /**
+     * Un prix pour la quantite de la ligne. Total null: prix connu, mais qui ne chiffre pas la quantite voulue; il est
+     * montre avec sa raison, jamais compte.
+     *
+     * @param array<string, mixed> $price
+     * @param array<string, mixed> $entry
+     * @param array<string, mixed> $catalog
+     * @return array<string, mixed>
+     */
+    private function priced(CourseShoppingListItem $item, int $storeId, array $price, ?string $borrowed, array $entry, array $catalog): array
+    {
+        $total = $this->cost($item, $price);
+        $row = ['storeId' => $storeId, 'total' => $total, 'borrowed' => $borrowed] + $this->describe($price, $entry, $catalog);
+        if ($total === null) {
+            $row['reason'] = $price['unit'] !== CourseProduct::UNIT_PIECE
+                ? 'Quantité en pièces, article vendu au ' . (CourseUnits::family($price['unit']) === 'volume' ? 'volume' : 'poids') . ' : ligne non chiffrée'
+                : ($price['content'] === null ? 'Contenu de l\'article à compléter : ligne non chiffrée pour cette quantité' : 'Quantité et contenu de l\'article dans deux unités différentes : ligne non chiffrée');
+        }
+
+        return $row;
+    }
+
+    /**
+     * Tous les prix d'une ligne, ou d'une fiche du releve: ceux de son unite et ceux des autres sortes d'unite.
+     *
+     * @param array<string, mixed> $row ligne de plan(), ou fiche de book()
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function rowsOf(array $row): array
+    {
+        return [...$row['prices'], ...$row['olds'], ...$row['uncosted'], ...array_merge(...array_map('array_values', array_values($row['byUnit'])))];
+    }
+
+    /** Total de la ligne avec un article precis dans un magasin precis; null: pas de prix qui la chiffre. */
+    public function articleTotal(User $user, CourseShoppingListItem $item, ?string $articleId, int $storeId): ?float
+    {
+        $catalog = $this->catalog->build($user);
+        if ($articleId === null || !isset($catalog['stores'][$storeId])) {
+            return null;
+        }
+        [$prices] = $this->pricesOf($catalog, [$storeId => $catalog['stores'][$storeId]], $item, $this->entryOf($user, $item), [$articleId]);
+
+        return $prices[$storeId]['total'] ?? null;
+    }
+
+    /**
+     * Releve des prix garde sur l'appareil pour chiffrer une ligne ajoutee sans reseau (assets/alpine/shop/offline.js):
+     * pour chaque fiche du catalogue, les prix d'une unite (l'unite de la fiche) dans les magasins d'habitude, pour la
+     * fiche entiere et pour chacun de ses articles quand elle en a plusieurs.
+     *
+     * Le meme calcul que plan(): l'ecran refait le total pour la quantite de la ligne. Une fiche sans aucun prix y est
+     * aussi: une offre peut lui en donner un plus tard.
+     *
+     * @return array<string, array{unit: string, prices: array<int, array<string, mixed>>, olds: array<int, array<string, mixed>>, uncosted: array<int, array<string, mixed>>, articles: array<string, array{prices: array<int, array<string, mixed>>, olds: array<int, array<string, mixed>>, uncosted: array<int, array<string, mixed>>}>}>
+     */
+    public function book(User $user): array
+    {
+        $catalog = $this->catalog->build($user);
+        $usual = array_filter($catalog['stores'], static fn (array $store): bool => $store['usual']);
+        $book = [];
+        foreach ($catalog['entries'] as $key => $entry) {
+            $unit = in_array($entry['unit'], [CourseProduct::UNIT_KG, CourseProduct::UNIT_L], true) ? $entry['unit'] : CourseProduct::UNIT_PIECE;
+            $line = (new CourseShoppingListItem())->setDesiredQuantity(1)->setUnit($unit);
+            [$prices, $olds, $uncosted, $byUnit] = $this->pricesOf($catalog, $usual, $line, $entry, null);
+            $articles = [];
+            if (count($entry['articles']) > 1) {
+                foreach ($entry['articles'] as $article) {
+                    [$own, $ownOlds, $ownUncosted, $ownByUnit] = $this->pricesOf($catalog, $usual, $line, $entry, [$article['id']]);
+                    $articles[$article['id']] = ['prices' => $own, 'olds' => $ownOlds, 'uncosted' => $ownUncosted, 'byUnit' => $ownByUnit];
+                }
+            }
+            $book[(string) $key] = ['unit' => $unit, 'prices' => $prices, 'olds' => $olds, 'uncosted' => $uncosted, 'byUnit' => $byUnit, 'articles' => $articles];
+        }
+
+        return $book;
     }
 
     /**
@@ -409,12 +553,14 @@ final class CourseShoppingListOptimizer
             return $entry['byStore'][$storeId] ?? null;
         }
         $best = null;
+        $rivals = 0;
         foreach ($entry['articles'] as $article) {
             $price = in_array($article['id'], $narrowed, true) ? ($article['prices'][$storeId] ?? null) : null;
             if ($price === null) {
                 continue;
             }
             $price['comparable'] = $price['compare'] !== null && $price['compare']['unit'] === $entry['unit'];
+            $rivals += $price['comparable'] ? 1 : 0;
             if ($best === null
                 || ($price['comparable'] && !$best['comparable'])
                 || ($price['comparable'] === $best['comparable'] && $price['old'] !== $best['old'] && !$price['old'])
@@ -423,7 +569,103 @@ final class CourseShoppingListOptimizer
             }
         }
 
-        return $best;
+        // « Le moins cher » se dit a partir de deux prix comparables, comme dans CourseCatalog::build().
+        return $best !== null ? ['cheapest' => $best['comparable'] && $rivals > 1] + $best : null;
+    }
+
+    /**
+     * Ce qui se dit d'un prix de la liste: le prix de l'article tel qu'il est vendu (« sold »), le meme ramene
+     * a l'unite de mesure (« unitText », ou « unitNote »: pourquoi il ne l'est pas), l'article concerne, et ce
+     * qu'il faut savoir du prix (ancien, promotion, source).
+     *
+     * @param array<string, mixed> $price
+     * @param array<string, mixed> $entry
+     * @param array<string, mixed> $catalog
+     * @return array<string, mixed>
+     */
+    private function describe(array $price, array $entry, array $catalog): array
+    {
+        $row = $this->catalog->priceRow($price, $entry, $catalog);
+        [$unitText, $unitNote] = $this->measurePrice($price, $entry, (bool) $row['comparable'], $row['size']);
+        $until = $row['until'] !== null ? ' jusqu\'au ' . $row['until']->format('d/m/Y') : '';
+        $promo = null;
+        if ($row['source'] === CoursePriceObservation::SOURCE_OFFER) {
+            $promo = 'Promotion' . $until;
+        } elseif ($price['discounted'] ?? false) {
+            $promo = 'Promotion vue sur le web';
+        } elseif ($row['promoText'] !== null) {
+            // Le prix compte reste le prix normal: la remise du dernier ticket peut ne plus avoir cours.
+            $promo = 'Prix normal, hors promotion : payé ' . $row['promoText'] . ' le ' . $row['date']->format('d/m/Y');
+        }
+
+        return [
+            'text' => $row['text'],
+            'sold' => $row['sold'],
+            'size' => $row['size'],
+            'sizePhrase' => $row['sizePhrase'],
+            'article' => $row['article'] !== null ? $this->articleLabel($row['article'], $entry['named'], $row['size']) : $row['articleText'],
+            'articleId' => $row['article']['id'] ?? null,
+            'comparable' => (bool) $row['comparable'],
+            // Le moins cher d'au moins deux articles aux prix comparables dans ce magasin.
+            'cheapest' => (bool) $row['cheapest'],
+            'unitText' => $unitText,
+            'unitNote' => $unitNote,
+            'weighed' => $price['unit'] !== CourseProduct::UNIT_PIECE,
+            // Consigne d'un paquet de cet article, dite a cote du prix: jamais dans un total ni dans le choix du moins
+            // cher.
+            'deposit' => $price['unit'] === CourseProduct::UNIT_PIECE && $row['article'] !== null && (float) $row['article']['product']->getDepositAmount() > 0 ? $row['article']['product']->getDepositAmount() : null,
+            'promo' => $promo,
+            'date' => $row['date'],
+            'old' => $row['old'],
+            'source' => $row['source'],
+            // Dernier jour d'une offre: ce que le prix devient ensuite est joint a la copie de l'appareil
+            // (CourseOfferEnds).
+            'until' => $row['until'],
+            // De quoi recalculer le total d'une ligne sans reseau (assets/alpine/shop/pricing.js).
+            'unitPrice' => $price['unitPrice'],
+            'priceUnit' => $price['unit'],
+            'content' => $price['content'],
+        ];
+    }
+
+    /**
+     * Nom d'un article dans la liste, « Marque · précision · contenu », pour la ligne comme pour ses prix. $size: le
+     * contenu du prix montre, quand le ticket en donne un autre que la fiche.
+     *
+     * @param array<string, mixed> $article article d'une fiche de CourseCatalog::build()
+     */
+    private function articleLabel(array $article, bool $named, string $size = ''): string
+    {
+        // Sans marque ni precision, son libelle; un article sans type de produit le porte deja en titre de ligne.
+        return CourseUnits::article($article['brand'], $article['precision'], $size !== '' ? $size : $article['contentText'], $named ? $article['name'] : '');
+    }
+
+    /**
+     * Prix ramene a l'unite de mesure, et ce qu'il faut en dire.
+     *
+     * Un prix « à la pièce » faute de contenu n'est pas un prix ramene: il repeterait le prix de l'article.
+     *
+     * @param array<string, mixed> $price
+     * @param array<string, mixed> $entry
+     * @return array{0: ?string, 1: ?string} le prix ecrit (« 4,20 € / kg ») ou null, et la remarque ou null
+     */
+    private function measurePrice(array $price, array $entry, bool $comparable, string $size): array
+    {
+        $compare = $price['compare'];
+        if ($compare !== null && ($compare['exact'] || CourseUnits::family($compare['unit']) !== null)) {
+            return [CourseUnits::price($compare['price'], $compare['label']), $comparable ? null : 'Prix non comparé : les autres articles de ce type se comparent ' . CourseUnits::per($entry['unitLabel'])];
+        }
+        // L'unite de la fiche ne convient pas a ce prix: au kilo ou au litre s'il s'y prete, sinon a l'unite comptee.
+        $reference = CourseUnits::reference($price['unitPrice'], $price['unit'], $price['content']);
+        if ($reference !== null) {
+            return [CourseUnits::price($reference['price'], CourseUnits::label($reference['unit'])), 'Prix non comparé : les autres articles de ce type se comparent ' . CourseUnits::per($entry['unitLabel'])];
+        }
+        $counted = $price['count'] ?? ($price['content'] !== null && $price['content']['unit'] === CourseProduct::UNIT_PIECE ? $price['content']['quantity'] : null);
+        if (!$entry['unitChosen'] && $counted !== null && $counted > 0) {
+            return [CourseUnits::price(round($price['unitPrice'] / $counted, 4), CourseUnits::countLabel($entry['compareLabel'])), null];
+        }
+
+        return [null, sprintf('Prix %s inconnu : %s', $entry['unitChosen'] ? '/ ' . $entry['unitLabel'] : 'au kilo, au litre ou à l\'unité', $size !== '' ? 'le contenu connu est « ' . $size . ' »' : 'contenu de l\'article à compléter')];
     }
 
     /**
@@ -435,13 +677,15 @@ final class CourseShoppingListOptimizer
         $unit = $item->getUnit();
         $direct = CourseUnits::convert($quantity, $unit, $price['unit']);
         if ($direct !== null) {
-            return round($price['unitPrice'] * $direct, 2);
+            return CourseUnits::cents($price['unitPrice'] * $direct);
         }
-        // Quantite en poids ou en volume, article vendu a la piece: par sa contenance.
+        // Quantite en poids ou en volume, article vendu en paquets: seuls des paquets entiers s'achetent. Meme calcul
+        // sans reseau dans assets/alpine/shop/pricing.js (packs).
         if ($unit !== CourseProduct::UNIT_PIECE && $price['unit'] === CourseProduct::UNIT_PIECE && $price['content'] !== null && $price['content']['quantity'] > 0) {
             $wanted = CourseUnits::convert($quantity, $unit, $price['content']['unit']);
 
-            return $wanted !== null ? round($price['unitPrice'] * $wanted / $price['content']['quantity'], 2) : null;
+            // L'arrondi a six decimales efface les restes de calcul: 0,3 kg en paquets de 100 g font 3 paquets, pas 4.
+            return $wanted !== null ? CourseUnits::cents($price['unitPrice'] * max(1.0, ceil(round($wanted / $price['content']['quantity'], 6)))) : null;
         }
 
         return null;

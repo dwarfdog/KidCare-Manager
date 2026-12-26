@@ -11,17 +11,19 @@ import { Controller } from '@hotwired/stimulus';
 //   </div>
 //
 // data-sort: "text", "number" ou "date" (jj/mm/aaaa, mm/aaaa, ou valeur ISO). La valeur d'une cellule est son
-// data-sort-value s'il existe, sinon son texte. Une ligne peut porter data-sort-<cle> (prioritaire), et les cartes
-// du telephone doivent le porter. Une ligne data-sort-fixed (total) reste en bas ; une ligne data-sort-attached
-// (detail depliable) suit la ligne qui la precede. Clic: croissant, puis decroissant, puis ordre d'origine.
-// Avec des cartes (ou data-table-sort-select-value="true"), un selecteur « Trier par » est ajoute au-dessus (telephone).
+// data-sort-value s'il existe, sinon son texte. Une ligne peut porter data-sort-<cle> (prioritaire), et les cartes du
+// telephone doivent le porter. Une ligne data-sort-fixed (total) reste en bas; une ligne data-sort-attached (detail
+// depliable) suit la ligne qui la precede. Clic: croissant, puis decroissant, puis ordre d'origine. Avec des cartes (ou
+// data-table-sort-select-value="true"), un selecteur « Trier par » est ajoute au-dessus (telephone).
 const DIRECTIONS = ['ascending', 'descending'];
 const MINUS = '−';
 
 export default class extends Controller {
     static targets = ['header', 'body', 'cards'];
     // select: ajoute le selecteur « Trier par » meme sans cartes (lignes affichees en blocs sur telephone).
-    static values = { select: Boolean };
+    // url: le tri choisi est garde dans l'adresse (« tri »), pour etre retrouve au retour dans la liste.
+    // selectHidden: classe qui cache ce selecteur quand le tableau a ses colonnes.
+    static values = { select: Boolean, selectHidden: { type: String, default: 'md:hidden' }, url: Boolean };
 
     connect() {
         this.state = { index: null, direction: null };
@@ -31,6 +33,11 @@ export default class extends Controller {
         });
         this.headerTargets.forEach((header, index) => this.decorate(header, index));
         if (this.hasCardsTarget || this.selectValue) this.addSelect();
+        if (this.urlValue) {
+            const [index, direction] = (new URL(window.location.href).searchParams.get('tri') || '').split('-');
+            const known = { asc: 'ascending', desc: 'descending' }[direction];
+            if (known && this.headerTargets[Number(index)]) this.apply(Number(index), known);
+        }
     }
 
     decorate(header, index) {
@@ -39,7 +46,7 @@ export default class extends Controller {
         button.type = 'button';
         button.dataset.sortButton = '';
         // Sur telephone, cible tactile de 44 px, meme pour un intitule court.
-        button.className = 'inline-flex items-center gap-1 rounded text-left font-semibold hover:text-slate-900 max-md:min-h-[2.75rem] max-md:min-w-[2.75rem]';
+        button.className = 'inline-flex items-center gap-1 rounded text-left font-semibold hover:text-slate-900 touch:min-h-[2.75rem] touch:min-w-[2.75rem]';
         // Un element interactif de l'en-tete (bulle d'aide, lien) reste a cote du bouton, jamais dedans.
         const interactive = 'a, button, input, select, textarea, [tabindex]';
         const kept = [];
@@ -68,7 +75,7 @@ export default class extends Controller {
     addSelect() {
         const first = this.hasCardsTarget ? this.cardsTargets[0] : this.element;
         const wrapper = document.createElement('label');
-        wrapper.className = 'mb-2 flex items-center gap-2 text-sm md:hidden';
+        wrapper.className = 'mb-2 flex items-center gap-2 text-sm ' + this.selectHiddenValue;
         const text = document.createElement('span');
         text.className = 'shrink-0 text-slate-600';
         text.textContent = 'Trier par';
@@ -78,7 +85,7 @@ export default class extends Controller {
         this.headerTargets.forEach((header, index) => {
             if (this.hasCardsTarget && !header.dataset.sortKey) return;
             const name = this.label(header);
-            // Même type par défaut que le tri lui-même (texte).
+            // Meme type par defaut que le tri lui-meme (texte).
             const type = header.dataset.sort || 'text';
             const words = { text: [' (A à Z)', ' (Z à A)'], date: [" (plus ancien d'abord)", " (plus récent d'abord)"], number: [' (croissant)', ' (décroissant)'] }[type] || [' (A à Z)', ' (Z à A)'];
             select.add(new Option(name + words[0], index + ':ascending'));
@@ -115,8 +122,22 @@ export default class extends Controller {
             }
         });
         if (this.select) this.select.value = index === null ? '' : index + ':' + direction;
+        if (this.urlValue) {
+            const url = new URL(window.location.href);
+            if (index === null) url.searchParams.delete('tri');
+            else url.searchParams.set('tri', index + '-' + (direction === 'ascending' ? 'asc' : 'desc'));
+            window.history.replaceState(window.history.state, '', url.pathname + url.search);
+        }
         this.bodyTargets.forEach((body) => this.sortContainer(body, index, direction, true));
         this.cardsTargets.forEach((cards) => this.sortContainer(cards, index, direction, false));
+        // Pour une liste a en-tetes de groupe (receipt_periods_controller.js).
+        this.dispatch('sorted', { detail: { type: index === null ? null : (this.headerTargets[index].dataset.sort || 'text') } });
+    }
+
+    // Des lignes ont ete ajoutees (row_search_controller.js, qui leur donne leur rang d'origine): l'ordre choisi est
+    // refait.
+    again() {
+        this.apply(this.state.index, this.state.direction);
     }
 
     sortContainer(container, index, direction, isTable) {

@@ -14,7 +14,7 @@ use App\Repository\BankTransactionSplitRepository;
  *
  * Remplacable: occurrence d'une recurrence d'entree (pas un virement), sur le meme compte, ni archivee, ni ventilee, ni
  * deja confirmee par la banque (ni importee, ni verifiee). Prevue: jusqu'a 10 jours d'ecart; deja passee en reelle
- * (toute seule a sa date, ou a la main): jusqu'a 4 jours, comme le rapprochement a l'import.
+ * (automatiquement a sa date, ou manuellement): jusqu'a 4 jours, comme le rapprochement a l'import.
  */
 final class BankIncomeOccurrenceMatcher
 {
@@ -79,7 +79,8 @@ final class BankIncomeOccurrenceMatcher
     }
 
     /**
-     * Occurrences remplacables proches d'aujourd'hui, pour le formulaire de saisie (la case de remplacement de l'occurrence).
+     * Occurrences remplacables proches d'aujourd'hui, pour le formulaire de saisie (la case de remplacement de
+     * l'occurrence).
      *
      * @return list<array{id: string, account: string, date: string, status: string, label: string, amount: float}>
      */

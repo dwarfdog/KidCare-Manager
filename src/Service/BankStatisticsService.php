@@ -82,8 +82,8 @@ final class BankStatisticsService
                 $plannedByAccount[$accountId]['period'] += $transaction->getAmount();
             }
         }
-        // Reservation d'une charge anticipee encore en attente aujourd'hui (dernier jour de sa periode, ou date avancee a
-        // la main): la depense peut encore avoir lieu, elle reste comptee.
+        // Reservation d'une charge anticipee encore en attente aujourd'hui (dernier jour de sa periode, ou date avancee
+        // manuellement): la depense peut encore avoir lieu, elle reste comptee.
         foreach ($this->anticipated->pendingReservations($user, $today) as $transaction) {
             $accountId = (int) $transaction->getAccount()->getId();
             $plannedByAccount[$accountId] ??= ['month' => 0.0, 'period' => 0.0];
@@ -202,9 +202,9 @@ final class BankStatisticsService
      * Date du prochain salaire.
      *
      * C'est la date reelle de la prochaine occurrence prevue d'une recurrence "repere de salaire":
-     * si l'occurrence a ete deplacee, la periode de vie suit la date choisie. A defaut d'occurrence
-     * enregistree, la date theorique de la regle; a defaut de repere, le revenu recurrent mensuel le plus eleve (a defaut,
-     * le revenu recurrent le plus proche).
+     * si l'occurrence a ete deplacee, la periode de vie suit sa nouvelle date. A defaut d'occurrence enregistree, la
+     * date theorique de la regle; a defaut de repere, le revenu recurrent mensuel le plus eleve (a defaut, le revenu
+     * recurrent le plus proche).
      */
     public function nextSalaryDate(User $user, \DateTimeImmutable $today): ?\DateTimeImmutable
     {
@@ -221,7 +221,8 @@ final class BankStatisticsService
                 if ($rule->getId() !== null && isset($planned[$rule->getId()])) {
                     $next = new \DateTimeImmutable($planned[$rule->getId()]);
                 } else {
-                    // Aucune occurrence prevue enregistree: premiere date theorique dont l'occurrence n'existe pas deja.
+                    // Aucune occurrence prevue enregistree: premiere date theorique dont l'occurrence n'existe pas
+                    // deja.
                     if ($rule->getId() !== null && $known === []) {
                         $known = $this->transactionRepository->occurrenceDatesByRule($user);
                     }

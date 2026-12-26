@@ -88,6 +88,10 @@ final class BankCsvAnalyzerTest extends TestCase
         yield 'parentheses' => ['(12,30)', -12.3];
         yield 'signe plus' => ['+7', 7.0];
         yield 'euro' => ['45,00 €', 45.0];
+        yield 'signe apres le symbole' => ['12,30- €', -12.3];
+        yield 'groupe de deux chiffres' => ['12.5,0', null];
+        yield 'espace hors des milliers' => ['12 95', null];
+        yield 'point final' => ['3,50.', null];
         yield 'vide' => ['', null];
         yield 'texte' => ['abc', null];
     }

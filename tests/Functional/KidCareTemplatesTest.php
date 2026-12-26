@@ -94,7 +94,8 @@ final class KidCareTemplatesTest extends WebTestCase
             ['06:45-08:00 1 Matin', '12:30-14:00 1 Midi', '17:00-18:15 0 '],
             array_map(static fn (CareSlotPreset $preset): string => sprintf('%s-%s %d %s', $preset->getStartTime(), $preset->getEndTime(), $preset->getMealsCount(), $preset->getLabel()), $active),
         );
-        // Sans colonne "Pour": une nouvelle vignette vaut pour toutes les nounous, les autres restent comme elles etaient.
+        // Sans colonne "Pour": une nouvelle vignette vaut pour toutes les nounous, les autres restent comme elles
+        // etaient.
         foreach ($active as $preset) {
             self::assertNull($preset->getNanny());
         }
@@ -182,13 +183,13 @@ final class KidCareTemplatesTest extends WebTestCase
         $text = preg_replace('/\s+/', ' ', $crawler->filter('dl')->text());
         self::assertStringContainsString('Jours avec garde 1 sur 7', $text);
         self::assertStringContainsString('2,58 h en 2 créneaux', $text);
-        self::assertStringContainsString('12,32 €', $text);
+        self::assertStringContainsString('12,32 €', $text);
         self::assertStringContainsString('07:00 - 08:05', $crawler->filter('section[aria-label="Semaine type"]')->text());
 
         // La liste: meme chiffres, dans le sous-onglet des semaines types.
         $crawler = $this->client->request('GET', '/care-template?tab=semaines');
         self::assertSame('true', $crawler->filter('#subtab-semaines')->attr('aria-selected'));
-        self::assertStringContainsString('2 créneaux · 2,58 h · 1 repas · 12,32 € par semaine', preg_replace('/\s+/', ' ', $crawler->filter('#panel-semaines')->text()));
+        self::assertStringContainsString('2 créneaux · 2,58 h · 1 repas · 12,32 € par semaine', preg_replace('/\s+/', ' ', $crawler->filter('#panel-semaines')->text()));
 
         // Le formulaire de modification reprend la semaine enregistree.
         $crawler = $this->client->request('GET', '/care-template/' . $template->getPublicId() . '/edit');
@@ -207,7 +208,7 @@ final class KidCareTemplatesTest extends WebTestCase
         self::assertSame($child->getPublicId(), $crawler->filter('[data-controller="calendar"]')->attr('data-calendar-default-child-value'));
         self::assertNotSame('', (string) $crawler->filter('[data-controller="calendar"]')->attr('data-calendar-preset-token-value'));
 
-        // Ajout rapide depuis le planning: la vignette est creee et l'on revient sur la meme periode.
+        // Ajout rapide depuis le planning: la vignette est creee et la page revient sur la meme periode.
         $this->client->request('POST', '/care/presets', [
             '_token' => $crawler->filter('[data-controller="calendar"]')->attr('data-calendar-preset-token-value'),
             'nanny' => $this->nanny->getPublicId(),

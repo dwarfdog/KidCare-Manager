@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'var', 'e2e-fixture.json'), 'utf8'));
+const fixture = () => JSON.parse(fs.readFileSync(process.env.E2E_FIXTURE || path.join(__dirname, '..', '..', 'var', 'e2e-fixture.json'), 'utf8'));
 
 test.beforeEach(async ({ page }) => {
     await page.goto('/login');
@@ -78,6 +78,40 @@ test('the category list follows the direction of the operation', async ({ page }
     await expect(page.locator('select[name="bank_transaction[nature]"]')).toBeHidden();
 });
 
+test('the categories offered follow the direction and the nature, and a chosen one is never replaced', async ({ page }) => {
+    for (const [name, type] of [['Bricolage', 'expense'], ['Loisirs', 'expense'], ['Primes', 'income']]) {
+        await page.goto('/bank/categories');
+        await page.locator('input[name="bank_category[name]"]').fill(name);
+        await page.locator('select[name="bank_category[type]"]').selectOption(type);
+        await page.locator('form[name="bank_category"]').getByRole('button', { name: 'Ajouter' }).click();
+        await expect(page.locator('main')).toContainText(name);
+    }
+    await page.goto('/bank/transactions/new');
+    const category = page.locator('select[name="bank_transaction[category]"]');
+    await expect(category.locator('optgroup[label="Dépenses"]')).toBeEnabled();
+    await expect(category.locator('optgroup[label="Revenus"]')).toBeDisabled();
+    await page.getByRole('button', { name: 'Entrée', exact: true }).click();
+    await expect(category.locator('optgroup[label="Dépenses"]')).toBeDisabled();
+    await expect(category.locator('optgroup[label="Revenus"]')).toBeEnabled();
+    await page.getByRole('button', { name: /Plus d'options/ }).click();
+    await page.locator('select[name="bank_transaction[nature]"]').selectOption('refund');
+    await expect(category.locator('optgroup[label="Dépenses"]')).toBeEnabled();
+    await expect(category.locator('optgroup[label="Revenus"]')).toBeDisabled();
+
+    // Une categorie choisie reste visible et choisie quand le sens change; les autres du groupe disparaissent.
+    const expense = category.locator('optgroup[label="Dépenses"] option').first();
+    const chosen = await expense.getAttribute('value');
+    await category.selectOption(chosen);
+    await page.locator('select[name="bank_transaction[nature]"]').selectOption('income');
+    await expect(category).toHaveValue(chosen);
+    await expect(category.locator('optgroup[label="Dépenses"] option:enabled')).toHaveCount(1);
+
+    await page.goto('/bank/recurring');
+    const recurring = page.locator('select[name="bank_recurring_rule[category]"]');
+    await expect(recurring.locator('optgroup[label="Revenus"]')).toBeDisabled();
+    await expect(recurring.locator('optgroup[label="Dépenses"]')).toBeEnabled();
+});
+
 test('an operation is verified in one click, undone, and batch actions follow the selection', async ({ page }) => {
     await page.goto('/bank/transactions?range=all');
     const pending = page.locator('form[data-controller="bank-verify"]');
@@ -124,4 +158,30 @@ test('the entry panel opens over the list and the dark theme follows on every pa
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     await page.goto('/care/planning');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('the bank categories page asks for the internal transfer category on a narrow screen', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto('/bank/transfers/new');
+    const notice = page.locator('[data-reference-notice="transfer"]');
+    await expect(notice).toBeVisible();
+    await notice.getByRole('link').click();
+    await expect(page).toHaveURL(/\/bank\/categories#categorie-transfer/);
+    const question = page.locator('[data-reference-question="transfer"]');
+    await expect(question).toContainText('créez-en une');
+
+    await page.locator('input[name="bank_category[name]"]').fill('Mouvements');
+    await page.locator('select[name="bank_category[type]"]').selectOption('transfer');
+    await page.locator('form[name="bank_category"]').getByRole('button', { name: 'Ajouter' }).click();
+    const select = question.locator('select');
+    await expect(select).toHaveValue('');
+    for (const control of [select, question.getByRole('button')]) {
+        expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+    await select.selectOption({ label: 'Mouvements' });
+    await question.getByRole('button').click();
+    await expect(question).toHaveCount(0);
+    await page.goto('/bank/transfers/new');
+    await expect(notice).toHaveCount(0);
 });

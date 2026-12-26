@@ -1,6 +1,7 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 import { parseTime } from './time_input_controller.js';
+import { decimalText, roundTo, withSymbol } from '../lib/money-text';
 
 /*
  * Planning des gardes d'une nounou.
@@ -65,7 +66,7 @@ export default class extends Controller {
         this.Swal = Swal;
         this.notyf = new Notyf({ duration: 3500, position: { x: 'right', y: 'top' } });
         this.listMode = false;
-        const isMobile = window.matchMedia('(max-width: 767px)').matches;
+        const isMobile = window.matchMedia('(max-width: 47.99em)').matches;
         this.lastDrop = 0;
 
         this.calendar = new Calendar(this.calendarTarget, {
@@ -83,7 +84,7 @@ export default class extends Controller {
             contentHeight: 'auto',
             expandRows: false,
             dayMaxEvents: 4,
-            // Telephone: on glisse et on selectionne apres un appui court, pas apres une seconde.
+            // Telephone: le glisser et la selection commencent apres un appui court, au lieu d'une seconde.
             longPressDelay: 300,
             eventLongPressDelay: 300,
             selectLongPressDelay: 300,
@@ -94,8 +95,14 @@ export default class extends Controller {
             allDaySlot: false,
             eventOverlap: true,
             eventDisplay: 'block',
-            // Les jours feries existent en deux exemplaires: journee entiere (vue Mois) et horaire (vues Semaine et Jour).
-            eventClassNames: (arg) => (arg.event.extendedProps.timed && arg.view.type === 'dayGridMonth' ? ['hidden'] : []),
+            // Jours feries et vacances existent en deux exemplaires: journee entiere (vue Mois) et horaire (vues
+            // Semaine et Jour); chaque vue cache l'autre. « care-day- » + nature: leurs noms ne se couvrent pas
+            // (space-nanny.css).
+            eventClassNames: (arg) => {
+                if (arg.event.display !== 'background') return [];
+                const timed = Boolean(arg.event.extendedProps.timed);
+                return timed === (arg.view.type === 'dayGridMonth') ? ['hidden'] : ['care-day-' + arg.event.extendedProps.kind];
+            },
             events: (info, success, failure) => this.loadEvents(info).then(success).catch(failure),
             select: (info) => this.openCreateDialog(info.start, info.allDay ? null : info.end),
             dateClick: (info) => this.openCreateDialog(info.date, null),
@@ -129,7 +136,7 @@ export default class extends Controller {
         }
     }
 
-    // ------------------------------------------------------------------ Chargement
+    // Chargement.
 
     loadEvents(info) {
         const url = new URL(this.eventsUrlValue, window.location.origin);
@@ -219,12 +226,12 @@ export default class extends Controller {
     }
 
     renderSummary(data) {
-        const money = (value) => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' ' + data.currency;
+        const money = (value) => withSymbol(decimalText(value), data.currency);
         const hours = (value) => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value) + ' h';
         const cell = (label, value, hint) => '<div class="min-w-0"><p class="text-xs font-medium text-slate-600">' + label + '</p><p class="text-lg font-semibold tabular-nums text-slate-900">' + value + '</p><p class="text-xs text-slate-600">' + hint + '</p></div>';
         let payment = '<div class="min-w-0"><p class="text-xs font-medium text-slate-600">Paiement du mois</p><p class="text-sm text-slate-600">Aucune garde réalisée ce mois</p></div>';
         if (data.payment) {
-            const remaining = Math.round((data.payment.due - data.payment.paid) * 100) / 100;
+            const remaining = roundTo(data.payment.due - data.payment.paid);
             let state;
             if (data.payment.settled) {
                 state = 'Soldé';
@@ -234,7 +241,7 @@ export default class extends Controller {
             } else {
                 state = data.payment.paid > 0 ? 'Reste ' + money(Math.max(remaining, 0)) + ' à verser' : 'À solder';
             }
-            const hint = (data.payment.adjustment !== 0 ? 'dont reliquat ' + (data.payment.adjustment > 0 ? '+' : '−') + money(Math.abs(data.payment.adjustment)) + ' · ' : '') + 'versé ' + money(data.payment.paid);
+            const hint = (data.payment.adjustment !== 0 ? 'dont reliquat ' + (data.payment.adjustment > 0 ? '+' : '-') + money(Math.abs(data.payment.adjustment)) + ' · ' : '') + 'versé ' + money(data.payment.paid);
             payment = '<div class="min-w-0"><p class="text-xs font-medium text-slate-600">Paiement du mois</p><p class="text-lg font-semibold text-slate-900">' + state + '</p><p class="text-xs text-slate-600">' + hint + ' · <a class="font-medium text-brand-700 hover:text-brand-900" href="' + data.payment.url + '">voir le paiement</a></p></div>';
         }
         this.summaryTarget.innerHTML =
@@ -276,7 +283,7 @@ export default class extends Controller {
         this.notesTarget.classList.toggle('hidden', parts.length === 0);
     }
 
-    // ------------------------------------------------------------------ Barre d'outils
+    // Barre d'outils.
 
     previous() {
         this.calendar.prev();
@@ -336,14 +343,14 @@ export default class extends Controller {
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
 
-    /** Affiche une erreur, sauf quand l'utilisateur a lui-meme renonce a la modification. */
+    /** Affiche une erreur, sauf quand la modification a ete abandonnee depuis la demande de confirmation. */
     fail(error) {
         if (!error || !error.abandoned) {
             this.notyf.error(error ? error.message : 'La demande a échoué.');
         }
     }
 
-    // ------------------------------------------------------------------ Saisie
+    // Saisie.
 
     /** Clic ou selection dans la grille: une garde ce jour-la. */
     async openCreateDialog(start, end) {
@@ -635,7 +642,7 @@ export default class extends Controller {
             .finally(() => this.reload());
     }
 
-    // ------------------------------------------------------------------ Templates
+    // Templates.
 
     async applyTemplate(event) {
         const button = event.currentTarget;
@@ -650,7 +657,7 @@ export default class extends Controller {
         const created = preview.accepted_count;
         const refusedCount = preview.rejected_count;
         const plural = (count, one, many) => count + ' ' + (count > 1 ? many : one);
-        // Chaque creneau refuse est montre avec son motif; sans motif detaille, on garde la liste des conflits.
+        // Chaque creneau refuse est montre avec son motif; sans motif detaille, la liste des conflits est affichee.
         const details = preview.rejected.length > 0 ? preview.rejected : preview.conflicts;
         const refused = details.length > 0
             ? '<div class="mt-3 max-h-72 overflow-y-auto text-left text-sm"><p class="mb-1 font-medium text-slate-800">Créneaux qui ne seront pas créés :</p><ul class="space-y-1 text-slate-700">' + details.map((item) => '<li><span class="font-medium tabular-nums">' + this.escapeHtml(item.label) + '</span>' + (item.reason ? ' <span class="text-slate-600">— ' + this.escapeHtml(item.reason) + '</span>' : '') + '</li>').join('') + '</ul></div>'
@@ -704,7 +711,7 @@ export default class extends Controller {
         return this.addDays(monday, Number.isInteger(offset) ? offset * 7 : 0);
     }
 
-    // ------------------------------------------------------------------ Dialogues
+    // Dialogues.
 
     careDialog(title, options) {
         const suggestions = this.escapeHtml(JSON.stringify(this.suggestionsValue || []));
@@ -805,7 +812,7 @@ export default class extends Controller {
         field.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
-    /** Etat en un geste: « Prevue » et « Realisee » s'appliquent tout de suite; « Non realisee » demande son motif. */
+    /** Etat en un geste: « Prévue » et « Réalisée » s'appliquent tout de suite; « Non réalisée » demande son motif. */
     async quickStatus(event, state) {
         if (state === 'cancelled') {
             await this.statusDialog(event, 'cancelled');
@@ -868,7 +875,7 @@ export default class extends Controller {
             .finally(() => this.reload());
     }
 
-    // ------------------------------------------------------------------ Echanges avec le serveur
+    // Echanges avec le serveur.
 
     payload(day, values) {
         const start = this.dateWithTime(this.parseDate(day), values.startTime);
@@ -920,7 +927,7 @@ export default class extends Controller {
         return data;
     }
 
-    // ------------------------------------------------------------------ Affichage
+    // Affichage.
 
     renderList() {
         if (!this.hasListTarget || !this.calendar) {
@@ -1035,7 +1042,7 @@ export default class extends Controller {
         const event = arg.event;
         const container = document.createElement('div');
         container.className = 'relative leading-tight' + (event.extendedProps.displayOnly ? '' : ' pr-[1.5rem]');
-        // Premiere ligne: l'horaire, ce que l'on cherche d'abord. La duree est dans l'infobulle et la liste.
+        // Premiere ligne: l'horaire. La duree est dans l'infobulle et la liste.
         const title = document.createElement('div');
         title.className = 'text-xs font-semibold leading-[15px]';
         title.textContent = event.extendedProps.displayOnly ? event.title : this.formatTime(event.start) + ' - ' + this.formatTime(event.end);
@@ -1058,7 +1065,8 @@ export default class extends Controller {
             container.appendChild(node);
         }
         if (!event.extendedProps.displayOnly) {
-            // Sur ecran tactile la croix disparait (trop petite): « Supprimer cette garde » est dans la fenetre de la garde.
+            // Sur ecran tactile la croix disparait (trop petite): « Supprimer cette garde » est dans la fenetre de la
+            // garde.
             const deleteButton = document.createElement('button');
             deleteButton.type = 'button';
             deleteButton.className = 'care-event-delete absolute right-0 top-0 inline-flex h-6 w-6 items-center justify-center rounded text-white/90 hover:bg-white/20';
@@ -1073,7 +1081,7 @@ export default class extends Controller {
         return { domNodes: [container] };
     }
 
-    // ------------------------------------------------------------------ Outils
+    // Outils.
 
     hiddenInput(name, value) {
         const input = document.createElement('input');

@@ -1,0 +1,21 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Rien n'a été enregistré{% endblock %}
+
+{% block body %}
+{{ include('components/_page_header.html.twig', {title: 'Rien n\'a été enregistré', back: {url: back, label: 'Retour'}}) }}
+
+<div class="card max-w-2xl space-y-4 p-5" data-bank-busy>
+    <p>{{ message }}</p>
+    <p class="text-sm text-slate-500">« Réessayer » renvoie exactement ce que vous aviez saisi.</p>
+    <form method="post" action="{{ action }}" class="flex flex-wrap items-center gap-3">
+        <input type="hidden" name="_form_start" value="1">
+        {% for field in fields %}
+            <input type="hidden" name="{{ field.name }}" value="{{ field.value }}">
+        {% endfor %}
+        <input type="hidden" name="_form_end" value="1">
+        <button class="btn btn-primary min-h-[2.75rem]">Réessayer</button>
+        <a href="{{ back }}" class="btn btn-secondary min-h-[2.75rem]">Retour sans enregistrer</a>
+    </form>
+</div>
+{% endblock %}

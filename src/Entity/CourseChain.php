@@ -3,6 +3,8 @@
 namespace App\Entity;
 
 use App\Repository\CourseChainRepository;
+use App\Service\Course\CourseChains;
+use App\Service\Course\CourseTextKey;
 use App\Service\UlidGenerator;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
@@ -13,7 +15,7 @@ use Doctrine\ORM\Mapping as ORM;
  * "Auchan Drive" sont deux magasins de la meme enseigne.
  */
 #[ORM\Entity(repositoryClass: CourseChainRepository::class)]
-#[ORM\UniqueConstraint(name: 'UNIQ_COURSE_CHAIN_USER_KEY', columns: ['user_id', 'chain_key'])]
+#[ORM\UniqueConstraint(name: 'UNIQ_COURSE_CHAIN_USER_KEY', columns: ['user_id', 'name_key'])]
 class CourseChain
 {
     #[ORM\Id]
@@ -28,11 +30,8 @@ class CourseChain
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
-
-    #[ORM\Column(length: 120)]
-    private string $chainKey = '';
 
     /** Identifiant public du logo (App\Entity\CoursePicture). */
     #[ORM\Column(length: 26, nullable: true)]
@@ -44,6 +43,10 @@ class CourseChain
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
+
+    /** Empreinte de la cle de l'enseigne: une seule fiche par enseigne. */
+    #[ORM\Column(name: 'name_key', length: 64, nullable: true)]
+    private ?string $textKey = null;
 
     public function __construct()
     {
@@ -87,14 +90,13 @@ class CourseChain
 
     public function getChainKey(): string
     {
-        return $this->chainKey;
+        return CourseChains::fold($this->name);
     }
 
-    public function setChainKey(string $chainKey): static
+    /** Cle de la fiche qui porterait ce nom, coupe a la longueur gardee. */
+    public static function keyOf(string $name): string
     {
-        $this->chainKey = $chainKey;
-
-        return $this;
+        return (new self())->setName($name)->getChainKey();
     }
 
     public function getPictureRef(): ?string
@@ -119,5 +121,14 @@ class CourseChain
         $this->logoCheckedAt = new \DateTime();
 
         return $this;
+    }
+
+    /** Remet l'empreinte en accord avec le texte (App\EventListener\CourseTextKeyListener); vrai si elle change. */
+    public function refreshTextKey(CourseTextKey $keys): bool
+    {
+        $before = $this->textKey;
+        $this->textKey = $keys->of($this->user?->getId() ?? throw new \LogicException('Le compte doit etre enregistre avant ses fiches: leur empreinte depend de lui.'), CourseTextKey::CHAIN, $this->getChainKey());
+
+        return $this->textKey !== $before;
     }
 }

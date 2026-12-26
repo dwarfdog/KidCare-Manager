@@ -26,7 +26,7 @@ class CourseCategory
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
 
     #[ORM\ManyToOne]
@@ -41,6 +41,10 @@ class CourseCategory
 
     #[ORM\Column(options: ['default' => false])]
     private bool $isDefault = false;
+
+    /** Vrai: les types de cette famille ne sont jamais proposes dans « À racheter bientôt » (Reglages des courses). */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $rebuyExcluded = false;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -126,9 +130,10 @@ class CourseCategory
         return $this->icon;
     }
 
-    public function setIcon(string $icon): static
+    /** Vide: l'icone de depart. */
+    public function setIcon(?string $icon): static
     {
-        $this->icon = $icon;
+        $this->icon = trim((string) $icon) !== '' ? trim((string) $icon) : 'shopping-basket';
 
         return $this;
     }
@@ -141,6 +146,18 @@ class CourseCategory
     public function setDefault(bool $isDefault): static
     {
         $this->isDefault = $isDefault;
+
+        return $this;
+    }
+
+    public function isRebuyExcluded(): bool
+    {
+        return $this->rebuyExcluded;
+    }
+
+    public function setRebuyExcluded(bool $rebuyExcluded): static
+    {
+        $this->rebuyExcluded = $rebuyExcluded;
 
         return $this;
     }

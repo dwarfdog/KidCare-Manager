@@ -94,7 +94,7 @@ export default class extends Controller {
                 replacement.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
                 replacement.querySelector('[data-bank-transaction-list-target="heading"]')?.focus({ preventScroll: true });
             } else if (focusedName) {
-                // Un filtre vient d'etre change: on rend le focus au meme champ, dans la liste rechargee.
+                // Changement d'un filtre: le focus revient au meme champ, dans la liste rechargee.
                 replacement.querySelector(`[name="${focusedName}"]`)?.focus({ preventScroll: true });
             }
         } catch (error) {

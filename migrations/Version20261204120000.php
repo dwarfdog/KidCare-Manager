@@ -8,17 +8,17 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Courses: les libelles appris (alias de produits et de magasins) ne tiennent compte ni des accents ni
- * de la ponctuation. « Crème UHT 18% » et « CREME UHT 18 % » deviennent le meme libelle, « COCA-COLA » et
- * « COCA COLA » aussi. La regle est celle de App\Entity\CourseStoreAlias::normalize(), recopiee ici pour
- * que la migration reste la meme si le code change: accents retires, tout signe qui n'est ni une lettre ni
- * un chiffre devient un espace, minuscules.
+ * Courses: les libelles appris (alias de produits et de magasins) ne tiennent compte ni des accents ni de la
+ * ponctuation. « Crème UHT 18% » et « CREME UHT 18 % » deviennent le meme libelle, « COCA-COLA » et « COCA COLA »
+ * aussi. La regle est celle de App\Entity\CourseStoreAlias::normalize(), recopiee ici pour que la migration reste la
+ * meme si le code change: accents retires, tout signe qui n'est ni une lettre ni un chiffre devient un espace,
+ * minuscules.
  *
  * Deux alias d'un meme magasin qui deviennent identiques:
  *  - vers le meme produit (ou, pour les magasins, vers le meme magasin): le plus ancien est garde;
- *  - vers deux produits differents: la base n'en accepte qu'un. Le choix n'est pas fait ici: il est ecrit
+ *  - vers deux produits differents: la base n'en accepte qu'un. Le choix est ecrit
  *    dans DECISIONS. Un cas qui n'y figure pas arrete la
- *    migration AVANT toute ecriture, avec la liste des cas a trancher.
+ *    migration avant toute ecriture, avec la liste des cas a trancher.
  *
  * Les tickets, leurs lignes et les produits ne sont pas touches: seuls les alias le sont.
  */
@@ -64,7 +64,7 @@ final class Version20261204120000 extends AbstractMigration
         foreach ($this->connection->fetchAllAssociative('SELECT id, user_id, store_id, product_id, normalized_label FROM course_product_alias ORDER BY id') as $row) {
             $label = self::normalize((string) $row['normalized_label']);
             if ($label === '') {
-                // Un libelle fait de signes seulement ne designe rien: laisse tel quel, il ne sert plus.
+                // Un libelle fait de signes seulement ne designe rien: il est laisse tel quel, sans usage.
                 continue;
             }
             $groups[$row['user_id'] . '|' . $row['store_id'] . '|' . $label][] = $row + ['label' => $label];
@@ -104,7 +104,7 @@ final class Version20261204120000 extends AbstractMigration
         foreach ($groups as $rows) {
             $stores = array_values(array_unique(array_map(static fn (array $row): string => (string) $row['store_id'], $rows)));
             if (count($stores) > 1) {
-                // Deja possible avant cette migration pour deux libelles identiques: seuls les cas qu'elle cree arretent.
+                // Deux libelles deja identiques sont admis: seuls les cas crees par cette migration l'interrompent.
                 if (count(array_unique(array_map(static fn (array $row): string => (string) $row['normalized_label'], $rows))) > 1) {
                     $unknown[] = sprintf('libellé de magasin « %s » : %s', $rows[0]['label'], implode(' / ', array_map(static fn (array $row): string => sprintf('alias %s « %s » -> magasin %s', $row['id'], $row['normalized_label'], $row['store_id']), $rows)));
                 }
@@ -149,7 +149,7 @@ final class Version20261204120000 extends AbstractMigration
     /**
      * @param list<array<string, mixed>> $rows deux alias qui deviennent identiques
      *
-     * @return array<string, mixed>|null l'alias a garder, ou null si l'utilisateur n'a pas tranche ce cas
+     * @return array<string, mixed>|null l'alias a garder, ou null si DECISIONS ne contient pas ce cas
      */
     private static function decision(array $rows): ?array
     {

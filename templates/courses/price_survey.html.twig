@@ -1,0 +1,86 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Relevé de prix{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{{ include('components/_page_header.html.twig', {title: 'Relevé de prix', subtitle: 'Téléchargez un fichier Excel de vos articles, notez les prix en magasin (imprimé et au stylo, ou dans un tableur), puis importez le fichier rempli : chaque prix devient un prix vu en rayon.'}) }}
+
+<div class="space-y-6" data-controller="course-price-survey" data-course-price-survey-product-columns-value="{{ columns.product }}" data-course-price-survey-store-columns-value="{{ columns.store }}" data-course-price-survey-max-value="{{ maxPrices }}">
+    {# Le telechargement et l'import demandent le serveur: sans reseau, c'est dit et les boutons attendent. #}
+    <p data-course-price-survey-target="offline" role="status" class="hidden rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-plane-circle-xmark" aria-hidden="true"></i> Hors ligne : télécharger et importer un relevé demandent le réseau. Les boutons reviendront avec lui.</p>
+
+    <form method="post" action="{{ path('app_courses_price_survey_file') }}" class="card" data-submit-again data-action="change->course-price-survey#refresh submit->course-price-survey#send"><input type="hidden" name="_form_start" value="1">
+        <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
+        <input type="hidden" name="picks" value="" data-course-price-survey-target="picks">
+        <div class="card-header"><h2 class="card-title">1. Préparer le fichier</h2></div>
+        <div class="grid gap-6 p-5 text-sm lg:grid-cols-2">
+            <fieldset>
+                <legend class="mb-2 font-semibold text-slate-900">Quels articles ?</legend>
+                <div class="space-y-1">
+                    {% if lists is not empty %}
+                        <label class="flex min-h-[2.75rem] items-center gap-3"><input type="radio" name="scope" value="list" class="h-5 w-5 shrink-0" {{ scope == 'list' ? 'checked' }} data-course-price-survey-target="scope"> Ceux d'une liste de courses</label>
+                        <div data-course-price-survey-target="listPanel" class="{{ scope == 'list' ? '' : 'hidden' }} pb-2 pl-8">
+                            <label class="sr-only" for="survey-list">Liste de courses</label>
+                            <select id="survey-list" name="list" class="field min-h-[2.75rem]" data-course-price-survey-target="list">
+                                {% for list in lists %}<option value="{{ list.id }}" data-articles="{{ list.articles }}" data-without="{{ list.without }}" {{ list.id == selectedList ? 'selected' }}>{{ list.name }} ({{ list.articles }} article{{ list.articles > 1 ? 's' }})</option>{% endfor %}
+                            </select>
+                            <p class="field-help">Une ligne sans article précis donne tous les articles de son type de produit. <span data-course-price-survey-target="without"></span></p>
+                        </div>
+                    {% endif %}
+                    <label class="flex min-h-[2.75rem] items-center gap-3"><input type="radio" name="scope" value="usual" class="h-5 w-5 shrink-0" {{ scope == 'usual' ? 'checked' }} data-articles="{{ counts.usual }}" data-course-price-survey-target="scope"> <span>Mes habituels <span class="text-slate-500">(types de produit achetés {{ usualWords }} : {{ counts.usual }} article{{ counts.usual > 1 ? 's' }})</span></span></label>
+                    <label class="flex min-h-[2.75rem] items-center gap-3"><input type="radio" name="scope" value="choice" class="h-5 w-5 shrink-0" data-course-price-survey-target="scope"> Des familles, sous-catégories ou types choisis</label>
+                    <div data-course-price-survey-target="choicePanel" class="hidden max-h-[28rem] overflow-y-auto rounded-md border border-slate-200 p-2">
+                        {% for family in tree %}
+                            <details data-survey-branch>
+                                <summary class="flex min-h-[2.75rem] cursor-pointer items-center gap-3 rounded px-2 hover:bg-slate-50"><i class="fa-solid fa-chevron-down w-3 text-xs text-slate-500" aria-hidden="true"></i><label class="-mx-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center" data-action="click->course-price-survey#tick"><input type="checkbox" class="h-5 w-5 shrink-0" data-survey-parent aria-label="Toute la famille {{ family.name }}"></label> <span class="font-semibold">{{ family.name }}</span></summary>
+                                <div class="pl-6">
+                                    {% for sub in family.subs %}
+                                        <details data-survey-branch>
+                                            <summary class="flex min-h-[2.75rem] cursor-pointer items-center gap-3 rounded px-2 hover:bg-slate-50"><i class="fa-solid fa-chevron-down w-3 text-xs text-slate-500" aria-hidden="true"></i><label class="-mx-3 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center" data-action="click->course-price-survey#tick"><input type="checkbox" class="h-5 w-5 shrink-0" data-survey-parent aria-label="Toute la sous-catégorie {{ sub.name }}"></label> {{ sub.name }}</summary>
+                                            <div class="pl-8">
+                                                {% for type in sub.types %}
+                                                    <label class="flex min-h-[2.75rem] items-center gap-3 rounded px-2 hover:bg-slate-50"><input type="checkbox" class="h-5 w-5 shrink-0" value="{{ type.key }}" data-articles="{{ type.articles }}" data-course-price-survey-target="type"> <span>{{ type.name }} <span class="text-slate-500">({{ type.articles }} article{{ type.articles > 1 ? 's' }})</span></span></label>
+                                                {% endfor %}
+                                            </div>
+                                        </details>
+                                    {% endfor %}
+                                </div>
+                            </details>
+                        {% else %}
+                            <p class="px-2 py-3 text-slate-500">Votre catalogue est vide.</p>
+                        {% endfor %}
+                    </div>
+                    <label class="flex min-h-[2.75rem] items-center gap-3"><input type="radio" name="scope" value="all" class="h-5 w-5 shrink-0" {{ scope == 'all' ? 'checked' }} data-articles="{{ counts.all }}" data-course-price-survey-target="scope"> <span>Tout le catalogue <span class="text-slate-500">({{ counts.all }} article{{ counts.all > 1 ? 's' }})</span></span></label>
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend class="mb-2 font-semibold text-slate-900">Quels magasins ?</legend>
+                <div class="grid gap-x-4 sm:grid-cols-2">
+                    {% for store in stores %}
+                        <label class="flex min-h-[2.75rem] items-center gap-3"><input type="checkbox" name="stores[]" value="{{ store.id }}" class="h-5 w-5 shrink-0" {{ store.usual ? 'checked' }} data-course-price-survey-target="store"> <span>{{ store.name }}{% if store.usual %} <span class="text-slate-500">(habituel)</span>{% endif %}</span></label>
+                    {% else %}
+                        <p class="text-slate-500">Aucun magasin : ajoutez-en un dans <a href="{{ path('app_courses_stores') }}" class="font-medium text-brand-700 underline">Magasins</a>.</p>
+                    {% endfor %}
+                </div>
+                <p class="field-help">Au-delà de quatre magasins, l'impression passe sur plusieurs feuilles côte à côte, avec les articles répétés.</p>
+            </fieldset>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-4 text-sm">
+            <p data-course-price-survey-target="size" role="status" class="font-medium text-slate-900"></p>
+            <button type="submit" class="btn btn-primary min-h-[2.75rem] max-sm:w-full" disabled data-course-price-survey-target="download"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Télécharger le fichier Excel</button>
+        </div>
+    <input type="hidden" name="_form_end" value="1"></form>
+
+    <form method="post" action="{{ path('app_courses_price_survey_preview') }}" enctype="multipart/form-data" class="card">
+        <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
+        <div class="card-header"><h2 class="card-title">2. Importer le fichier rempli</h2></div>
+        <div class="space-y-3 p-5 text-sm">
+            <label class="field-label" for="survey-file">Fichier .xlsx rempli ({{ maxUpload }} Mo au plus)</label>
+            <input id="survey-file" type="file" name="survey" required accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="file-field min-h-[2.75rem]">
+            <p class="text-slate-500">Vous verrez d'abord un aperçu de chaque prix. Rien n'est enregistré avant votre confirmation.</p>
+            <button type="submit" class="btn btn-primary min-h-[2.75rem] max-sm:w-full" data-course-price-survey-target="upload"><i class="fa-solid fa-eye" aria-hidden="true"></i> Voir l'aperçu</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

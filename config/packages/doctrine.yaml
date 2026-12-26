@@ -2,14 +2,20 @@ doctrine:
     dbal:
         url: '%env(resolve:DATABASE_URL)%'
 
-        # IMPORTANT: You MUST configure your server version,
-        # either here or in the DATABASE_URL env var (see .env file)
-        #server_version: '16'
+        # La version du serveur de base de donnees doit etre configuree, ici (server_version) ou dans la variable
+        # d'environnement DATABASE_URL (fichier .env).
 
         profiling_collect_backtrace: '%kernel.debug%'
         use_savepoints: true
+        # Colonnes chiffrees des Courses, lues et ecrites en clair par les entites (App\Doctrine\EncryptedTextType).
+        types:
+            encrypted_text: App\Doctrine\EncryptedTextType
+            encrypted_name: App\Doctrine\EncryptedNameType
+            encrypted_json: App\Doctrine\EncryptedJsonType
     orm:
-        auto_generate_proxy_classes: true
+        # Les classes proxy ne sont ecrites que si elles manquent ou si leur entite a change: les reecrire a chaque page
+        # fait echouer sous Windows deux pages demandees en meme temps (fichier remplace pendant sa lecture).
+        auto_generate_proxy_classes: FILE_NOT_EXISTS_OR_CHANGED
         enable_lazy_ghost_objects: true
         enable_native_lazy_objects: false
         report_fields_where_declared: true
@@ -24,10 +30,18 @@ doctrine:
                 prefix: 'App\Entity'
                 alias: App
 
+when@dev:
+    doctrine:
+        dbal:
+            # Le profileur de Symfony n'enregistre pas les requetes SQL: leurs valeurs seraient lisibles dans
+            # var/cache/dev/profiler.
+            profiling: false
+            logging: false
+
 when@test:
     doctrine:
         dbal:
-            # "TEST_TOKEN" is typically set by ParaTest
+            # TEST_TOKEN est habituellement defini par ParaTest.
             dbname_suffix: '_test%env(default::TEST_TOKEN)%'
             # Pas de pile d'appels gardee pour chaque requete SQL pendant les tests: elle retient en
             # memoire les objets de chaque test, et la suite complete frole la limite de 512 Mo.

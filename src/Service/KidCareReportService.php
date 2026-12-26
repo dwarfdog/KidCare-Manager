@@ -128,14 +128,14 @@ final class KidCareReportService
 
     public function csv(array $report, string $filename): StreamedResponse
     {
-        $response = new StreamedResponse(function () use ($report): void { $h = fopen('php://output', 'w'); fwrite($h, "\xEF\xBB\xBF"); fputcsv($h, ['Date','Nounou','Enfant','Début','Fin','Heures','Repas','État','Montant'], ';'); foreach ($report['rows'] as $row) { $c=$row['care']; fputcsv($h, [$c->getDate()->format('Y-m-d'),$row['nanny'],$row['child'],$c->getStartTime()->format('H:i'),$c->getEndTime()->format('H:i'),$c->getHoursCount(),$c->getMealsCount(),$row['status'],$row['amount']], ';'); } fclose($h); });
+        $response = new StreamedResponse(function () use ($report): void { $h = fopen('php://output', 'w'); fwrite($h, "\xEF\xBB\xBF"); TabularExport::csv($h, ['Date','Nounou','Enfant','Début','Fin','Heures','Repas','État','Montant']); foreach ($report['rows'] as $row) { $c=$row['care']; TabularExport::csv($h, [$c->getDate()->format('Y-m-d'),$row['nanny'],$row['child'],$c->getStartTime()->format('H:i'),$c->getEndTime()->format('H:i'),$c->getHoursCount(),$c->getMealsCount(),$row['status'],$row['amount']]); } fclose($h); });
         $response->headers->set('Content-Type','text/csv; charset=UTF-8'); $response->headers->set('Content-Disposition',$response->headers->makeDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT,$filename.'.csv')); return $response;
     }
 
     public function xlsx(array $report, string $filename): StreamedResponse
     {
         $spreadsheet = new Spreadsheet(); $sheet = $spreadsheet->getActiveSheet(); $sheet->fromArray(['Date','Nounou','Enfant','Début','Fin','Heures','Repas','État','Montant'], null, 'A1'); $line=2;
-        foreach ($report['rows'] as $row) { $c=$row['care']; $sheet->fromArray([$c->getDate()->format('Y-m-d'),$row['nanny'],$row['child'],$c->getStartTime()->format('H:i'),$c->getEndTime()->format('H:i'),$c->getHoursCount(),$c->getMealsCount(),$row['status'],$row['amount']], null, 'A'.$line++); }
+        foreach ($report['rows'] as $row) { $c=$row['care']; TabularExport::xlsx($sheet, $line++, [$c->getDate()->format('Y-m-d'),$row['nanny'],$row['child'],$c->getStartTime()->format('H:i'),$c->getEndTime()->format('H:i'),$c->getHoursCount(),$c->getMealsCount(),$row['status'],$row['amount']]); }
         $response = new StreamedResponse(static function () use ($spreadsheet): void { (new Xlsx($spreadsheet))->save('php://output'); }); $response->headers->set('Content-Type','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'); $response->headers->set('Content-Disposition',$response->headers->makeDisposition(ResponseHeaderBag::DISPOSITION_ATTACHMENT,$filename.'.xlsx')); return $response;
     }
 

@@ -54,7 +54,7 @@ export default class extends Controller {
         this.displayFlashes();
     }
 
-    // Le bouton de fermeture de Notyf n'a pas de nom: on lui en donne un, pour les lecteurs d'ecran.
+    // Le bouton de fermeture de Notyf n'a pas de nom: un nom lui est donne pour les lecteurs d'ecran.
     labelDismissButtons() {
         const container = document.querySelector('.notyf');
         if (!container) {

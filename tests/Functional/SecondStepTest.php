@@ -10,14 +10,18 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Clock;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Seconde etape de connexion: activation dans le compte (QR code, mot de passe, premier code), code demande
- * apres le mot de passe mais pas au retour par « se souvenir de moi », codes de secours a usage unique, code
- * deja servi refuse, limite d'essais, retrait par l'utilisateur, par l'administrateur et par la commande.
+ * Seconde etape de connexion: activation dans le compte (QR code, mot de passe, premier code), code demande apres le
+ * mot de passe mais pas au retour par « se souvenir de moi », codes de secours a usage unique, code deja servi refuse,
+ * limite d'essais, retrait par l'utilisateur, par l'administrateur et par la commande.
+ *
  * Tout est invente.
  */
 final class SecondStepTest extends WebTestCase
@@ -69,7 +73,7 @@ final class SecondStepTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Non activée', $crawler->filter('#seconde-etape')->text());
 
-        // Le secret est prepare dans la session: rien n'est encore activé.
+        // Le secret est prepare dans la session: rien n'est encore active.
         $this->client->submit($crawler->filter('#seconde-etape form')->form());
         self::assertResponseRedirects('/account/second-step/setup');
         $crawler = $this->client->followRedirect();
@@ -146,10 +150,13 @@ final class SecondStepTest extends WebTestCase
         // L'ecran du code: ni menu, ni identite, ni cloche.
         $crawler = $this->client->request('GET', '/2fa');
         self::assertResponseIsSuccessful();
+        // Pas encore connecte: la page ne porte pas la marque « rendue pour un utilisateur connecte » (le service
+        // worker n'en garde rien, et n'en conclut pas que ce compte est la).
+        self::assertFalse($this->client->getResponse()->headers->has(\App\EventSubscriber\OfflineCopySubscriber::HEADER));
         self::assertStringContainsString('Seconde étape', $crawler->filter('h1')->text());
         self::assertCount(0, $crawler->filter('a[href="/account"], a[href="/notifications"]'));
 
-        // Code faux: on reste a la porte.
+        // Code faux: retour a l'ecran du code.
         $this->client->submit($this->codeForm($crawler), ['_auth_code' => $this->wrong($secret)]);
         self::assertResponseRedirects('/2fa');
         $crawler = $this->client->followRedirect();
@@ -191,7 +198,7 @@ final class SecondStepTest extends WebTestCase
         self::assertResponseRedirects('/2fa');
         $crawler = $this->client->followRedirect();
         self::assertStringContainsString('vient déjà de servir', $crawler->filter('[role="alert"]')->text());
-        // On peut abandonner: retour a la connexion.
+        // Abandon possible: retour a la connexion.
         $this->client->request('GET', (string) $crawler->selectLink('Annuler et revenir à la connexion')->attr('href'));
         self::assertResponseRedirects();
         $this->client->request('GET', '/account');
@@ -285,21 +292,19 @@ final class SecondStepTest extends WebTestCase
             self::assertStringContainsString('Trop de codes faux', $crawler->filter('[role="alert"]')->text());
         }
         self::assertSame(9, $this->secondStep()->backupCodesLeft($this->user('lea')));
-        // Depuis la meme adresse, meme le mot de passe est refuse: les codes faux y comptent comme des essais de connexion.
-        $this->client->restart();
-        $crawler = $this->client->request('GET', '/login');
-        $this->client->submit($crawler->filter('input[name="_username"]')->closest('form')->form(['_username' => 'lea', '_password' => self::PASSWORD]));
-        self::assertResponseRedirects();
-        self::assertStringContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
-        // Depuis une autre adresse, le mot de passe passe, mais le compte reste ferme aux codes: se reconnecter
-        // ne remet pas le compteur a zero.
-        $this->client->restart();
-        $this->client->setServerParameter('REMOTE_ADDR', '203.0.113.9');
-        $this->password('lea');
-        $crawler = $this->client->request('GET', '/2fa');
-        $this->client->submit($this->codeForm($crawler), ['_auth_code' => $this->code($secret)]);
-        self::assertResponseRedirects('/2fa');
-        self::assertStringContainsString('Trop de codes faux', $this->client->followRedirect()->filter('[role="alert"]')->text());
+        // De la meme adresse comme d'une autre, le mot de passe passe (depuis scheb/2fa-bundle 7.17, les codes ont leur
+        // propre compte d'essais, qu'une connexion ne remet pas a zero), mais le compte reste ferme aux codes, meme
+        // justes.
+        foreach (['127.0.0.1', '203.0.113.9'] as $address) {
+            $this->client->restart();
+            $this->client->setServerParameter('REMOTE_ADDR', $address);
+            $this->password('lea');
+            $crawler = $this->client->request('GET', '/2fa');
+            $this->client->submit($this->codeForm($crawler), ['_auth_code' => $this->code($secret)]);
+            self::assertResponseRedirects('/2fa');
+            self::assertStringContainsString('Trop de codes faux', $this->client->followRedirect()->filter('[role="alert"]')->text());
+            self::assertGreaterThan(0, $this->secondStep()->blockedMinutes($this->user('lea')));
+        }
         $this->client->request('GET', '/2fa');
 
         // Le delai passe (ici: compteur remis a zero), un code juste ouvre de nouveau et efface les essais.
@@ -309,6 +314,51 @@ final class SecondStepTest extends WebTestCase
         self::assertResponseRedirects();
         self::assertStringNotContainsString('/2fa', (string) $this->client->getResponse()->headers->get('Location'));
         self::assertSame(0, $this->secondStep()->blockedMinutes($this->user('lea')));
+    }
+
+    /**
+     * Cinq minutes au plus entre le mot de passe et le code (scheb/2fa-bundle 7.17): ensuite, le mot de passe est
+     * redemande.
+     */
+    public function testTheCodeScreenExpiresAndThePasswordIsAskedAgain(): void
+    {
+        [$secret] = $this->enable('lea');
+        try {
+            foreach ([true, false] as $byOpeningTheScreen) {
+                Clock::set(new NativeClock());
+                $this->client->restart();
+                $this->password('lea');
+                $crawler = $this->client->request('GET', '/2fa');
+                Clock::set(new MockClock('+4 minutes'));
+                $this->client->request('GET', '/2fa');
+                self::assertResponseIsSuccessful();
+                Clock::set(new MockClock('+6 minutes'));
+                if ($byOpeningTheScreen) {
+                    $this->client->request('GET', '/2fa');
+                } else {
+                    $this->client->submit($this->codeForm($crawler), ['_auth_code' => $this->code($secret)]);
+                }
+                self::assertResponseRedirects();
+                self::assertStringContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
+                // La page de connexion dit pourquoi, une seule fois; une page demandee d'avance ne fait pas perdre la
+                // phrase.
+                $this->client->request('GET', '/login', [], [], ['HTTP_SEC_PURPOSE' => 'prefetch']);
+                $login = $this->client->request('GET', '/login');
+                self::assertSame('L\'écran du code est resté ouvert plus de 5 minutes : saisissez de nouveau votre mot de passe.', trim($login->filter('[data-code-expired]')->text()));
+                self::assertCount(0, $login->filter('[role="alert"]'));
+                self::assertCount(0, $this->client->request('GET', '/login')->filter('[data-code-expired]'));
+                $this->client->request('GET', '/account');
+                self::assertStringContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
+            }
+        } finally {
+            Clock::set(new NativeClock());
+        }
+        // Une nouvelle connexion suffit.
+        $this->password('lea');
+        $this->client->submit($this->codeForm($this->client->request('GET', '/2fa')), ['_auth_code' => $this->code($secret)]);
+        self::assertResponseRedirects();
+        self::assertStringNotContainsString('/2fa', (string) $this->client->getResponse()->headers->get('Location'));
+        self::assertStringNotContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
     }
 
     public function testTheUserRenewsHisBackupCodesAndTurnsItOffWithHisPasswordAndAValidCode(): void

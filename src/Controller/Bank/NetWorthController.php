@@ -6,6 +6,7 @@ use App\Entity\BankAsset;
 use App\Repository\BankAssetRepository;
 use App\Service\BankNetWorthService;
 use App\Service\BankRequestResolver;
+use App\Service\FrenchNumber;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -39,7 +40,7 @@ final class NetWorthController extends AbstractController
                     throw new \InvalidArgumentException('Élément de patrimoine introuvable.');
                 }
                 $name = trim((string) $request->request->get('name'));
-                $value = BankRequestResolver::parseAmount($request->request->get('value'));
+                $value = FrenchNumber::typed($request->request->get('value'));
                 $date = BankRequestResolver::parseDate((string) $request->request->get('date')) ?? new \DateTimeImmutable('today');
                 if ($name === '') {
                     throw new \InvalidArgumentException('Le nom est obligatoire.');
@@ -69,6 +70,8 @@ final class NetWorthController extends AbstractController
             'assets' => $assets,
             'snapshot' => $this->netWorth->snapshot($user),
             'history' => $this->netWorth->history($user, $assets),
+            // Apres un refus, la saisie reste dans la page (un enregistrement renvoie a une page neuve).
+            'typed' => array_filter($request->request->all(), 'is_scalar'),
         ]);
     }
 

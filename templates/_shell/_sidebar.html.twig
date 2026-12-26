@@ -5,7 +5,8 @@
      le premier groupe, sans titre (pages principales), reste au bord;
    - Accueil et pages hors espace (Mon compte, Archives...): les raccourcis, premier groupe de chaque espace.
    Une rubrique peut porter un compteur « a faire » (AppNavigationExtension::badge). #}
-{% set closed_groups = app.request.cookies.get('nav_closed', '')|split(',') %}
+{% set nav_closed = app.request.cookies.all.nav_closed|default('') %}
+{% set closed_groups = (nav_closed is iterable ? '' : nav_closed)|split(',') %}
 <aside aria-label="Barre latérale" class="app-sidebar fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-slate-200 bg-white lg:flex print:hidden">
     <a href="{{ path('app_home') }}" class="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-100 px-5">
         <span class="app-logo-mark flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-sm text-white shadow-sm" aria-hidden="true"><i class="fa-solid fa-house-chimney-user"></i></span>
@@ -15,7 +16,7 @@
         <ul class="grid grid-cols-2 gap-1.5" aria-label="Espaces">
             {% for space in nav.spaces %}
                 <li>
-                    <a href="{{ space.url }}" {{ space.active and nav.page is null ? 'aria-current="page"' : '' }} class="app-nav-space flex min-h-[2.5rem] items-center gap-2 rounded-lg border px-2.5 text-sm font-medium {{ space.active ? 'is-active border-brand-300 bg-brand-50 text-brand-800' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900' }}">
+                    <a href="{{ space.url }}" {{ space.active and nav.page is null ? 'aria-current="page"' : '' }} class="app-nav-space flex min-h-[2.5rem] touch:min-h-[2.75rem] items-center gap-2 rounded-lg border px-2.5 text-sm font-medium {{ space.active ? 'is-active border-brand-300 bg-brand-50 text-brand-800' : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900' }}">
                         <i class="fa-solid fa-{{ space.icon }} w-4 shrink-0 text-center {{ space.active ? 'text-brand-700' : 'text-slate-400' }}" aria-hidden="true"></i>
                         <span class="truncate">{{ space.label }}</span>
                     </a>
@@ -31,7 +32,7 @@
                         </ul>
                     {% else %}
                         <details class="app-nav-group group" data-nav-group="{{ group.key }}" {{ group.active or group.key not in closed_groups ? 'open' : '' }}>
-                            <summary class="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-800 [&::-webkit-details-marker]:hidden">
+                            <summary class="flex cursor-pointer list-none items-center justify-between rounded-md px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500 hover:text-slate-800 touch:min-h-[2.75rem] [&::-webkit-details-marker]:hidden">
                                 {{ group.label }}
                                 <i class="fa-solid fa-chevron-down text-[10px] transition-transform group-open:rotate-180" aria-hidden="true"></i>
                             </summary>
@@ -54,8 +55,8 @@
         </div>
     </nav>
     <div class="shrink-0 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
-        <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-800">Confidentialité</a>
+        <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-800 touch:inline-flex touch:min-h-[2.75rem] touch:items-center">Confidentialité</a>
         <span aria-hidden="true">·</span>
-        <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-800">Conditions</a>
+        <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-800 touch:inline-flex touch:min-h-[2.75rem] touch:items-center">Conditions</a>
     </div>
 </aside>

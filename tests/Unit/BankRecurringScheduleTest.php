@@ -79,7 +79,8 @@ final class BankRecurringScheduleTest extends TestCase
     {
         $schedule = new BankRecurringSchedule();
         $monthly = $this->rule('2026-01-15', BankRecurringRule::FREQUENCY_MONTHLY);
-        // Une occurrence generee quand la regle tombait le 8 occupe toujours le mois, meme si la regle tombe ensuite le 15.
+        // Une occurrence generee quand la regle tombait le 8 occupe toujours le mois, meme si la regle tombe ensuite le
+        // 15.
         self::assertSame($schedule->slotKey($monthly, new \DateTimeImmutable('2026-11-08')), $schedule->slotKey($monthly, new \DateTimeImmutable('2026-11-15')));
         self::assertNotSame($schedule->slotKey($monthly, new \DateTimeImmutable('2026-11-15')), $schedule->slotKey($monthly, new \DateTimeImmutable('2026-12-15')));
 

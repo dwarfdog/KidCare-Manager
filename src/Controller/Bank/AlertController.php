@@ -11,6 +11,7 @@ use App\Service\BankLoanCalculator;
 use App\Service\BankNaturalSorter;
 use App\Service\BankRecurringRuleManager;
 use App\Service\BankTransactionManager;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -35,8 +36,9 @@ final class AlertController extends AbstractController
     ) {
     }
 
+    /** @param array<string, string> $typed saisie d'un formulaire refuse */
     #[Route('/alerts', name: 'alerts', methods: ['GET'])]
-    public function alerts(BankTransactionRepository $transactionRepository, BankTransactionManager $transactionManager): Response
+    public function alerts(BankTransactionRepository $transactionRepository, BankTransactionManager $transactionManager, array $typed = []): Response
     {
         $user = $this->currentUser();
         $targets = $this->targets();
@@ -57,6 +59,7 @@ final class AlertController extends AbstractController
             'pending' => $transactionRepository->findUnverifiedGenerated($user, null, 50),
             'transactionManager' => $transactionManager,
             'maxDelay' => BankAlertSetting::MAX_DELAY_DAYS,
+            'typed' => $typed,
         ]);
     }
 
@@ -67,10 +70,10 @@ final class AlertController extends AbstractController
         $user = $this->currentUser();
         $targetType = (string) $request->request->get('target_type', BankAlertSetting::TARGET_GLOBAL);
         $targetId = (string) $request->request->get('target_public_id', '');
-        $delay = $request->request->getInt('delay', BankAlertSetting::DEFAULT_DELAY_DAYS);
+        $delay = RequestText::whole($request->request->get('delay', (string) BankAlertSetting::DEFAULT_DELAY_DAYS));
 
         try {
-            if ($delay < 0 || $delay > BankAlertSetting::MAX_DELAY_DAYS) {
+            if ($delay === null || $delay > BankAlertSetting::MAX_DELAY_DAYS) {
                 throw new \InvalidArgumentException(sprintf('Le délai doit être compris entre 0 et %d jours.', BankAlertSetting::MAX_DELAY_DAYS));
             }
             if ($targetType === BankAlertSetting::TARGET_GLOBAL) {
@@ -87,6 +90,8 @@ final class AlertController extends AbstractController
             $this->addFlash('success', 'Réglage enregistré.');
         } catch (\InvalidArgumentException $exception) {
             $this->addFlash('error', $exception->getMessage());
+
+            return $this->refusedForm($request, 'alerts', 'app_bank_alerts');
         }
 
         return $this->redirectToRoute('app_bank_alerts');

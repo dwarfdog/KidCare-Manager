@@ -10,6 +10,8 @@ use App\Service\BankBudgetSuggester;
 use App\Service\BankRequestResolver;
 use App\Repository\BankCategoryRepository;
 use App\Service\BankChoiceProvider;
+use App\Service\FrenchCount;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -30,8 +32,9 @@ final class BudgetController extends AbstractController
     ) {
     }
 
+    /** @param array<string, mixed> $typed montants proposes refuses: selected et amounts, tels que saisis */
     #[Route('/budgets', name: 'budgets', methods: ['GET', 'POST'])]
-    public function budgets(Request $request, BankBudgetCalculator $budgetCalculator, BankBudgetSuggester $suggester): Response
+    public function budgets(Request $request, BankBudgetCalculator $budgetCalculator, BankBudgetSuggester $suggester, array $typed = []): Response
     {
         $user = $this->currentUser();
         $budget = (new BankBudget())->setUser($user);
@@ -51,6 +54,7 @@ final class BudgetController extends AbstractController
             'budgetRows' => $budgetCalculator->rows($user),
             'form' => $form,
             'suggestions' => $suggester->suggestions($user),
+            'typed' => $typed,
         ]);
     }
 
@@ -99,20 +103,32 @@ final class BudgetController extends AbstractController
     {
         $this->requireCsrf($request, 'bank_budgets_suggested');
         $user = $this->currentUser();
-        $amounts = $request->request->all('amounts');
-        $selected = array_map('strval', $request->request->all('selected'));
+        $amounts = RequestText::all($request->request->all('amounts'));
+        $selected = RequestText::all($request->request->all('selected'));
         $created = 0;
+        $refused = [];
         foreach ($suggester->suggestions($user)['rows'] as $row) {
             $id = $row['category']->getPublicId();
+            if (!in_array($id, $selected, true)) {
+                continue;
+            }
             $amount = BankRequestResolver::parseAmount($amounts[$id] ?? null);
-            if (!in_array($id, $selected, true) || $amount === null || $amount <= 0) {
+            if ($amount === null || $amount < 0.005) {
+                $refused[$id] = sprintf('%s (« %s »)', $row['category']->getName(), mb_substr(trim($amounts[$id] ?? ''), 0, 40));
                 continue;
             }
             $this->entityManager->persist((new BankBudget())->setUser($user)->setCategory($row['category'])->setPeriodType(BankBudget::PERIOD_MONTH)->setAmount($amount));
             ++$created;
         }
         $this->entityManager->flush();
-        $this->addFlash($created > 0 ? 'success' : 'warning', $created > 0 ? sprintf('%d budget(s) mensuel(s) créé(s).', $created) : 'Aucun budget coché.');
+        if ($created > 0 || $refused === []) {
+            $this->addFlash($created > 0 ? 'success' : 'warning', $created > 0 ? FrenchCount::format('%d budget(s) mensuel(s) créé(s).', $created) : 'Aucun budget coché.');
+        }
+        if ($refused !== []) {
+            $this->addFlash('error', (count($refused) > 1 ? count($refused) . ' budgets cochés n\'ont pas été créés' : '1 budget coché n\'a pas été créé') . ' : ' . implode(', ', $refused) . '. Indiquez un montant plus grand que zéro, par exemple 85,50.');
+
+            return $this->refusedForm($request, 'budgets', 'app_bank_budgets', more: ['selected' => array_keys($refused), 'amounts' => $amounts]);
+        }
 
         return $this->redirectToRoute('app_bank_budgets');
     }

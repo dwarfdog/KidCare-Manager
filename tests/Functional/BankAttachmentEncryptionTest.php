@@ -17,8 +17,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DomCrawler\Field\FileFormField;
 
 /**
- * Pieces jointes de la Banque chiffrees dans la base: une nouvelle piece est chiffree, une
- * piece enregistree en clair reste lisible, et app:bank:encrypt-attachments chiffre les pieces en clair sans toucher aux autres.
+ * Pieces jointes de la Banque chiffrees dans la base: une nouvelle piece est chiffree, une piece enregistree en clair
+ * reste lisible, et app:bank:encrypt-attachments chiffre les pieces en clair sans toucher aux autres.
  */
 final class BankAttachmentEncryptionTest extends WebTestCase
 {

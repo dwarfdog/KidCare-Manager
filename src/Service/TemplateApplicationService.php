@@ -45,7 +45,7 @@ final class TemplateApplicationService
             $months = [];
             $created = [];
 
-            // Comme pour une garde saisie a la main: l'enfant par defaut regle sur la fiche de la nounou.
+            // Comme pour une garde saisie manuellement: l'enfant par defaut regle sur la fiche de la nounou.
             $child = $this->assignmentRepository?->findActive($user, $nanny)?->getDefaultChild();
             foreach ($result['accepted'] as $candidate) {
                 foreach ($candidate['segments'] as $segment) {

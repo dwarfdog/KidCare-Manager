@@ -3,5 +3,10 @@
 <meta name="theme-color" content="#4f44c9">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Courses">
+<meta name="apple-mobile-web-app-title" content="Maisonnée">
 <link rel="apple-touch-icon" href="{{ asset('icons/apple-touch-icon.png') }}">
+{% if app.user %}
+{# Page retrouvee par « Précédent » (cache ou memoire du navigateur) apres une deconnexion ou pour un autre compte:
+   masquee avant son affichage, puis redemandee au serveur. « maisonnee-depart »: assets/lib/device.js. #}
+<script>(function (account) { var root = document.documentElement; var read = function () { try { return window.localStorage.getItem('maisonnee-depart'); } catch (e) { return null; } }; var first = read(); var other = function (stamp) { return stamp !== null && (stamp.split(' ')[1] || '') !== account; }; var leave = function () { root.style.visibility = 'hidden'; root.dataset.quitte = '1'; window.location.reload(); }; var entry = window.performance.getEntriesByType('navigation')[0]; if (entry && entry.type === 'back_forward' && other(first) && root.dataset.copie === undefined) { leave(); } window.addEventListener('pageshow', function (event) { if (event.persisted && (root.dataset.quitte || (read() !== first && other(read())))) { leave(); } }); })('{{ app.user.id }}');</script>
+{% endif %}

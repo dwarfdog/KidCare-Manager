@@ -1,0 +1,8 @@
+{# Avertissement affiche sans categorie de la Banque par defaut active. question:
+   App\Service\Course\CourseBankFallback::question(), null si elle est definie. #}
+{% if question|default(null) %}
+    <div class="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-bank-fallback-notice>
+        <p>{{ question.reason|slice(0, 1)|upper ~ question.reason|slice(1) }}. Rien n'est pris à sa place sans votre choix : un ticket dont un montant n'a pas de famille vous demandera sa catégorie, et restera à relire s'il n'y a personne pour répondre.</p>
+        <a href="{{ path('app_courses_categories') }}#categorie-par-defaut" class="inline-flex min-h-[2.75rem] items-center font-semibold underline">Choisir la catégorie par défaut</a>
+    </div>
+{% endif %}

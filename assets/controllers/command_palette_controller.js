@@ -2,11 +2,11 @@
 import { Controller } from '@hotwired/stimulus';
 
 /*
- * Recherche rapide (Ctrl+K, ou le bouton « Rechercher » de la barre du haut).
- * Elle cherche dans les pages de l'application, les actions de creation, puis, a la premiere ouverture, dans les
- * elements du compte (comptes bancaires, nounous, magasins, produits) fournis par /search/index. Ces noms restent
- * en memoire le temps de la page: rien n'est garde dans le navigateur.
- * Les libelles viennent des donnees de l'utilisateur: ils sont toujours ecrits comme du texte.
+ * Recherche rapide (Ctrl+K, ou le bouton « Rechercher » de la barre du haut). Elle cherche dans les pages de
+ * l'application, les actions de creation, puis, a la premiere ouverture, dans les elements du compte (comptes
+ * bancaires, nounous, magasins, produits) fournis par /search/index. Ces noms restent en memoire le temps de la page:
+ * rien n'est garde dans le navigateur. Les libelles viennent de donnees saisies: ils sont toujours ecrits comme du
+ * texte.
  */
 const fold = (text) => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const PER_GROUP = 6;
@@ -163,7 +163,7 @@ export default class extends Controller {
         if (this.results.length === 0) {
             const empty = document.createElement('li');
             empty.className = 'px-3 py-8 text-center text-sm text-slate-500';
-            empty.textContent = this.loading ? 'Recherche dans vos comptes, nounous, magasins et produits…' : 'Aucun résultat pour « ' + this.inputTarget.value.trim() + ' ».';
+            empty.textContent = this.loading ? 'Recherche dans vos comptes, nounous, magasins et articles…' : 'Aucun résultat pour « ' + this.inputTarget.value.trim() + ' ».';
             this.listTarget.append(empty);
         }
         const count = this.results.length;

@@ -8,7 +8,7 @@ use App\Entity\User;
 use App\Repository\BankAccountRepository;
 
 /**
- * Evolution des prets mois par mois, pour la fenetre « Evolution » de la page Prets et de la fiche d'un pret:
+ * Evolution des prets mois par mois, pour la fenetre « Évolution » de la page Prets et de la fiche d'un pret:
  * capital restant du, mensualites (part de capital, d'interets, d'assurance), taux d'endettement, reste a vivre.
  *
  * Passe: les echeances realisees de tous les prets, en cours, termines et clotures. Le capital d'avant le capital

@@ -7,3 +7,5 @@ export const app = startStimulusApp(require.context(
 ));
 
 app.debug = false;
+// Lu par le code qui retient un envoi trop tot (templates/_early_submit.html.twig).
+window.Stimulus = app;

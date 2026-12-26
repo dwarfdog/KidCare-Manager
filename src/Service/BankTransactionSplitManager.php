@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
 use App\Entity\BankTransactionSplit;
 use App\Entity\User;
@@ -25,7 +26,35 @@ final class BankTransactionSplitManager
     }
 
     /**
-     * Remplace la ventilation de l'operation.
+     * Refuse une ligne dont la categorie ne convient pas au sens de l'operation (regle de BankChoiceProvider). Une
+     * categorie deja portee par la ventilation enregistree est acceptee.
+     *
+     * @param array<int, mixed> $rows lignes saisies: category (identifiant public)
+     */
+    public function assertDirection(User $user, BankTransaction $transaction, array $rows): void
+    {
+        $kept = $this->currentCategories($transaction);
+        foreach ($rows as $row) {
+            $category = is_array($row) ? $this->categories->findOneForUserByPublicId($user, RequestText::of($row['category'] ?? null)) : null;
+            if ($category === null || in_array($category, $kept, true)) {
+                continue;
+            }
+            $refusal = BankChoiceProvider::categoryRefusal($category, $transaction->getType(), $transaction->getNature());
+            if ($refusal !== null) {
+                throw new \InvalidArgumentException($refusal);
+            }
+        }
+    }
+
+    /** @return list<BankCategory> categories portees par la ventilation enregistree */
+    private function currentCategories(BankTransaction $transaction): array
+    {
+        return array_values(array_filter(array_map(static fn (BankTransactionSplit $split): ?BankCategory => $split->getCategory(), $this->splits->findForTransaction($transaction))));
+    }
+
+    /**
+     * Remplace la ventilation de l'operation. Une categorie archivee n'est acceptee que si la ventilation la porte
+     * deja.
      *
      * @param array<int, mixed> $rows lignes saisies: label, amount (positif), category (identifiant public)
      *
@@ -35,24 +64,30 @@ final class BankTransactionSplitManager
     {
         $this->assertEditable($transaction);
 
+        $kept = $this->currentCategories($transaction);
         $normalized = [];
         $sum = 0.0;
         foreach ($rows as $row) {
             if (!is_array($row)) {
                 continue;
             }
-            $amount = abs((float) str_replace(',', '.', (string) ($row['amount'] ?? 0)));
+            $typed = $row['amount'] ?? null;
+            $amount = FrenchNumber::typed($typed) ?? 0.0;
+            if (is_string($typed) && $amount < 0) {
+                throw new \InvalidArgumentException(sprintf('Un montant négatif (« %s ») n\'est pas accepté : chaque ligne prend le sens de l\'opération.', mb_substr(trim($typed), 0, 40)));
+            }
+            $amount = abs($amount);
             if ($amount < 0.005) {
                 continue;
             }
             // Chaque ligne porte le signe de l'operation: une depense se ventile en depenses.
             $amount = $transaction->getAmount() < 0 ? -$amount : $amount;
 
-            $category = $this->categories->findOneForUserByPublicId($user, (string) ($row['category'] ?? ''));
-            if ($category === null || $category->isArchived()) {
+            $category = $this->categories->findOneForUserByPublicId($user, RequestText::of($row['category'] ?? null));
+            if ($category === null || ($category->isArchived() && !in_array($category, $kept, true))) {
                 throw new \InvalidArgumentException('Chaque ligne doit avoir une catégorie valide.');
             }
-            $label = trim((string) ($row['label'] ?? ''));
+            $label = trim(RequestText::of($row['label'] ?? null));
             $normalized[] = [
                 'amount' => $amount,
                 'label' => $label !== '' ? $label : $this->encryption->decrypt($transaction->getEncryptedLabel()),
@@ -66,9 +101,9 @@ final class BankTransactionSplitManager
         }
         if ((int) round($sum * 100) !== (int) round($transaction->getAmount() * 100)) {
             throw new \InvalidArgumentException(sprintf(
-                'La somme des lignes (%s €) doit être égale au montant de l\'opération (%s €).',
-                number_format(abs($sum), 2, ',', ' '),
-                number_format($transaction->getAbsoluteAmount(), 2, ',', ' '),
+                'La somme des lignes (%s) doit être égale au montant de l\'opération (%s).',
+                FrenchNumber::money(abs($sum)),
+                FrenchNumber::money($transaction->getAbsoluteAmount()),
             ));
         }
 

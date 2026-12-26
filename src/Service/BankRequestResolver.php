@@ -14,7 +14,7 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Lecture des identifiants et des dates recus par les controleurs Bank.
- * Tout est filtre par utilisateur; un element archive n'est accessible que si on le demande.
+ * Tout est filtre par utilisateur; un element archive n'est accessible que sur demande explicite de l'appelant.
  */
 final class BankRequestResolver
 {
@@ -95,11 +95,32 @@ final class BankRequestResolver
         return $date !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0)) ? $date : null;
     }
 
-    /** Montant saisi avec une virgule ou un point; null si la saisie n'est pas un nombre. */
+    /** Montant saisi ou copie d'une page (FrenchNumber::parse); null si la saisie n'est pas un nombre. */
     public static function parseAmount(mixed $value): ?float
     {
-        $value = str_replace([' ', "\u{00A0}", "\u{202F}", ','], ['', '', '', '.'], trim((string) $value));
+        return FrenchNumber::parse($value);
+    }
 
-        return is_numeric($value) ? (float) $value : null;
+    /**
+     * Montant d'un champ facultatif: null s'il est vide.
+     *
+     * @param string $what nom du champ, en tete du message de refus
+     * @param bool   $signed vrai: un montant negatif est accepte
+     *
+     * @throws \InvalidArgumentException une saisie illisible ou, sauf $signed, negative; le message la montre
+     */
+    public static function typedAmount(mixed $value, string $what = '', bool $signed = false, bool $percent = false): ?float
+    {
+        $prefix = $what !== '' ? $what . ' : ' : '';
+        try {
+            $amount = FrenchNumber::typed($value, $percent);
+        } catch (\InvalidArgumentException $refusal) {
+            throw new \InvalidArgumentException($prefix . $refusal->getMessage(), 0, $refusal);
+        }
+        if (!$signed && $amount !== null && $amount < 0) {
+            throw new \InvalidArgumentException(sprintf('%sun montant négatif (« %s ») n\'est pas accepté.', $prefix, mb_substr(trim(RequestText::of($value)), 0, 40)));
+        }
+
+        return $amount;
     }
 }

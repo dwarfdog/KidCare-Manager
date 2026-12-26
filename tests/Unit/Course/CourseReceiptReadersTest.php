@@ -12,9 +12,10 @@ use App\Service\Course\Reader\ConfigurableReader;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Lecteurs de tickets par enseigne. Les textes sont des extraits ecrits a la forme de vrais tickets
- * (memes colonnes, memes mots, memes defauts de lecture optique), avec des magasins, des articles et
- * des numeros inventes: aucun ticket reel n'est copie ici.
+ * Lecteurs de tickets par enseigne.
+ *
+ * Les textes sont des extraits ecrits a la forme de vrais tickets (memes colonnes, memes mots, memes defauts de lecture
+ * optique), avec des magasins, des articles et des numeros inventes: aucun ticket reel n'est copie ici.
  */
 final class CourseReceiptReadersTest extends TestCase
 {
@@ -133,6 +134,48 @@ final class CourseReceiptReadersTest extends TestCase
         // La remise posee sous un article va a cet article; celle d'apres le sous-total porte sur tout le panier.
         self::assertSame(0.2, $receipt->lines[4]->discount);
         self::assertSame([CourseReceiptLine::KIND_ADJUSTMENT, -5.0], [$receipt->lines[5]->kind, $receipt->lines[5]->lineTotal]);
+    }
+
+    /** Une remise sur tout le panier est sure quand les lignes tombent juste avec le total; sinon elle est « lecture incertaine ». */
+    public function testABasketDiscountIsCertainOnlyWhenTheReceiptBalances(): void
+    {
+        foreach (['Summe 9,00' => CourseReceiptLine::CONFIDENCE_HIGH, 'Summe 9,50' => CourseReceiptLine::CONFIDENCE_MEDIUM, "Summe\nKartenzahlung 9,00" => CourseReceiptLine::CONFIDENCE_HIGH] as $total => $confidence) {
+            $receipt = $this->parser->parse("Kaufland\nPreis EUR\nPAIN EXEMPLE 10,00 A\nZwischensumme 10,00\nRabatt -1,00\n" . $total);
+            self::assertSame([[CourseReceiptLine::KIND_PRODUCT, CourseReceiptLine::CONFIDENCE_HIGH], [CourseReceiptLine::KIND_ADJUSTMENT, $confidence]], array_map(static fn (CourseParsedLine $line): array => [$line->kind, $line->confidence], $receipt->lines), $total);
+        }
+        // Un article incertain le reste, meme quand le ticket tombe juste.
+        $auchan = $this->parser->parse("AUCHAN\nHôtesse 12\nPAIN EXEMPLE.. 4,00\nTotal 4,00");
+        self::assertSame([true, CourseReceiptLine::CONFIDENCE_MEDIUM], [$auchan->balanced(), $auchan->lines[0]->confidence]);
+    }
+
+    /** Auchan Drive: un prix a l'unite illisible est calcule, et la ligne est « lecture incertaine ». */
+    public function testAComputedDriveUnitPriceIsUncertain(): void
+    {
+        $receipt = $this->parser->parse("Auchan Drive\nCaisse : 1 Ticket : 2\nPAIN EXEMPLE 2 4,ü0 8,00\nLAIT EXEMPLE 2 1,00 2,00\nTOTAL 4 PRODUITS 10,00 €");
+        self::assertSame([[2.0, 4.0, CourseReceiptLine::CONFIDENCE_MEDIUM], [2.0, 1.0, CourseReceiptLine::CONFIDENCE_HIGH]], array_map(static fn (CourseParsedLine $line): array => [$line->quantity, $line->unitPrice, $line->confidence], $receipt->lines));
+    }
+
+    public function testKauflandKeepsALabelWhosePriceWasNotRead(): void
+    {
+        $labels = fn (string $body): array => array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->lineTotal], $this->parser->parse("Kaufland\nPreis EUR\n" . $body)->lines);
+
+        self::assertSame([['Apfel rot', 0.0], ['Brot', 1.0]], $labels("Apfel rot\nBrot 1,00 B\nSumme 3,00\nBar 3,00"));
+        self::assertSame([['Brot', 1.0], ['Apfel rot', 0.0]], $labels("Brot 1,00 B\nApfel rot\nZwischensumme 3,00\nSumme 3,00\nBar 3,00"));
+        self::assertSame([['Apfel rot', 0.0], ['Brot', 2.0]], $labels("Apfel rot\nBrot 2 * 1,00 2,00 B\nSumme 4,00\nBar 4,00"));
+        // Le libelle suivi de sa ligne « quantite * prix » reste un seul article.
+        self::assertSame([['Apfel rot', 2.0]], $labels("Apfel rot\n2 * 1,00 2,00 B\nSumme 2,00\nBar 2,00"));
+    }
+
+    public function testAnAmountOverAThousandIsReadWhole(): void
+    {
+        $read = fn (string $text): array => [($receipt = $this->parser->parse($text))->total, array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->quantity, $line->lineTotal], $receipt->lines), $this->payments($receipt->payments)];
+
+        self::assertSame([1299.0, [['TV', 1.0, 1299.0]], [[CourseParsedPayment::KIND_CARD, 1299.0]]], $read("MAGASIN TEST\nTV 1 299,00\nTOTAL 1 299,00\nCB 1 299,00"));
+        self::assertSame([1299.0, [['TV', 1.0, 1299.0]], [[CourseParsedPayment::KIND_CARD, 1299.0]]], $read("MAGASIN TEST\nTV 1.299,00\nTOTAL 1.299,00\nCB 1.299,00"));
+        self::assertSame([2598.0, [['TV', 2.0, 2598.0]], []], $read("MAGASIN TEST\nTV 2 X 1 299,00 2 598,00\nTOTAL 2 598,00"));
+        // Le nombre fait partie du libelle, ou compte les articles, quand le total ou le paiement le dit.
+        self::assertSame([123.0, [['PILES 2', 1.0, 123.0]], []], $read("MAGASIN TEST\nPILES 2 123,00\nTOTAL 123,00"));
+        self::assertSame([129.0, [['TABLE', 1.0, 129.0]], [[CourseParsedPayment::KIND_CARD, 129.0]]], $read("MAGASIN TEST\nTABLE 129,00\nTOTAL 3 129,00\nCB 129,00"));
     }
 
     public function testDmKikNormaActionAndGifiAreRead(): void
@@ -291,7 +334,7 @@ final class CourseReceiptReadersTest extends TestCase
     {
         $text = "MARCHE EXEMPLE\n99000 EXEMPLEVILLE\nArticle PU Qte Montant\nPommes golden 2,10 2 4,20 A\nRemise fidélité -0,50\nPain complet 1,80 1 1,80 A\nTOTAL A REGLER 5,50\nCarte 5,50\n12/10/2026 09:12";
         // Sans format: le lecteur de repli ne comprend pas ces colonnes.
-        self::assertFalse($this->parser->parse($text)->balanced());
+        self::assertSame(['Pommes golden 2,10 2', 1.0], [$this->parser->parse($text)->lines[0]->rawLabel, $this->parser->parse($text)->lines[0]->quantity]);
 
         $format = new ConfigurableReader('F1', 'Marché Exemple', 'MARCHE EXEMPLE', 'FR', ['start' => 'Article', 'end' => 'TOTAL', 'totalWord' => 'A REGLER', 'label' => 'same', 'after' => ['unit', 'qty', 'total', 'skip?']]);
         $receipt = $this->parser->parse($text, [$format]);
@@ -327,7 +370,7 @@ final class CourseReceiptReadersTest extends TestCase
         $gifi = $this->parser->parse("SAS GIFI MAG\n1 RUE DE L'EXEMPLE\n99000 EXEMPLEVILLE\nSABLIER VER,PP 6.99E\n0000000649007 / 3617170662104\n=TOTAL( 1 6.99E\nESPECES 10.00E\nRENDU 3.01E\n001 / 000015 / 26/11/2026 / 09:45:38");
         self::assertSame(['gifi', [[CourseParsedPayment::KIND_CASH, 6.99]]], [$gifi->format, $this->payments($gifi->payments)]);
 
-        // dm: « Rückgeld » n'est pas lu comme un second paiement.
+        // Chez dm: « Rückgeld » n'est pas lu comme un second paiement.
         $dm = $this->parser->parse("dm-drogerie markt\nBeispielweg 1\n99999 Beispielstadt\n25.09.2026 16:26 0000/1 000000/5 1265\nLabello Kirsche 2,95 1\nSUMME EUR 2,95\nBAR EUR -20,00\nRückgeld EUR 17,05\nMwSt-Satz Brutto Netto MwSt");
         self::assertSame(['dm', [[CourseParsedPayment::KIND_CASH, 2.95]]], [$dm->format, $this->payments($dm->payments)]);
 
@@ -365,5 +408,129 @@ final class CourseReceiptReadersTest extends TestCase
     private function payments(array $payments): array
     {
         return array_map(static fn (CourseParsedPayment $payment): array => [$payment->kind, $payment->amount], $payments);
+    }
+
+    public function testADescribedFormatReadsItemsAndDiscountsWithAVatCode(): void
+    {
+        foreach (['', ' A', ' € A', ' (A)', ' € (A)', ' T1', ' 20%', ' 5,5 %'] as $code) {
+            foreach ([['total'], ['total', 'skip?']] as $after) {
+                $format = new ConfigurableReader('F5', 'Marché Exemple', 'MARCHE EXEMPLE', 'FR', ['label' => 'same', 'after' => $after]);
+                $receipt = $this->parser->parse(str_replace('#', $code, "MARCHE EXEMPLE\nLAIT 1,20#\nPAIN 2,00#\nREMISE -0,20#\nTOTAL 3,00"), [$format]);
+
+                self::assertSame([['LAIT', 1.2, 0.0], ['PAIN', 2.0, 0.2]], array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->lineTotal, $line->discount], $receipt->lines), 'code « ' . $code . ' »');
+            }
+        }
+    }
+
+    /**
+     * @dataProvider shopItemsWithAVatCode
+     */
+    public function testAShopReaderReadsAnItemAndItsDiscountWithAVatCode(string $format, string $text, string $code): void
+    {
+        $result = (new CourseReceiptParser())->parse(str_replace('#', $code, $text));
+
+        self::assertSame($format, $result->format);
+        self::assertSame(
+            [['PAIN EXEMPLE', 4.0, 0.5], ['LAIT EXEMPLE', 1.15, 0.0]],
+            array_map(static fn ($line): array => [$line->rawLabel, $line->lineTotal, $line->discount], $result->lines),
+        );
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function shopItemsWithAVatCode(): iterable
+    {
+        $texts = [
+            'action' => "Action France\n1234567 4,00 1 1 4,00#\nPAIN EXEMPLE\nRemise -0,50#\n1234568 1,15 1 1 1,15#\nLAIT EXEMPLE\nTOTAL TTC 4,65",
+            'auchan' => "AUCHAN\nHôtesse 12\nPAIN EXEMPLE 4,00#\nRemise -0,50#\nLAIT EXEMPLE 1,15#\nTotal 4,65",
+            'auchan_drive_ticket' => "Auchan Drive\nCaisse : 1 Ticket : 2\nPAIN EXEMPLE 1 4,00 4,00#\nPAIN -0,50#\nLAIT EXEMPLE 1 1,15 1,15#\nTOTAL 2 PRODUITS 4,65",
+            'dm' => "dm-drogerie markt\n25.09.2026 16:26 0000/1\nPAIN EXEMPLE 4,00#\nRabatt -0,50#\nLAIT EXEMPLE 1,15#\nSUMME EUR 4,65",
+            'gifi' => "GIFI\nPAIN EXEMPLE 4,00€#\nRemise -0,50€#\nLAIT EXEMPLE 1,15€#\nTOTAL 4,65€",
+            'kaufland' => "Kaufland\nPreis EUR\nPAIN EXEMPLE 4,00#\nRabatt -0,50#\nLAIT EXEMPLE 1,15#\nSumme 4,65",
+            'kik' => "KiK\nPAIN EXEMPLE\n1x 4,00 4,00#\nRabatt -0,50#\nLAIT EXEMPLE\n1x 1,15 1,15#\nSumme 4,65",
+            'lidl' => "Lidl\nArticle P.U. EUR\nPAIN EXEMPLE 4,00 1 4,00#\nRemise -0,50#\nLAIT EXEMPLE 1,15#\nA payer 4,65",
+            'norma' => "NORMA\nLu - Sa 8h - 20h\nPAIN EXEMPLE 4,00#\nRemise -0,50#\nLAIT EXEMPLE 1,15#\nS/Total EUR 4,65",
+            'stokomani' => "STOKOMANI\nPAIN EXEMPLE 3012345678901 4,00#\nRemise -0,50#\nLAIT EXEMPLE 3012345678902 1,15#\nTOTAL 4,65",
+            'super_u' => "SUPER U\n*** VENTE ***\nPAIN EXEMPLE 4,00#\nRemise -0,50#\nLAIT EXEMPLE 1,15#\nNombre de lignes 2\nTOTAL [2] Articles 4,65",
+        ];
+        foreach ($texts as $format => $text) {
+            foreach (['', ' B', ' (A)', ' T1', ' 20%'] as $code) {
+                yield $format . ' «' . $code . ' »' => [$format, $text, $code];
+            }
+        }
+    }
+
+    /**
+     * Le « 1 » de la colonne des quantites est parfois lu avec un chiffre de plus (« 71 »): le prix a l'unite egal au
+     * montant de la ligne dit que la quantite est 1.
+     *
+     * @dataProvider misreadSingleQuantities
+     */
+    public function testAQuantityOfOneReadWithAnExtraDigitIsOne(string $text): void
+    {
+        $line = $this->parser->parse($text)->lines[0];
+        self::assertSame([1.0, 6.99, 6.99, 0.0, CourseReceiptLine::CONFIDENCE_HIGH], [$line->quantity, $line->unitPrice, $line->lineTotal, $line->discount, $line->confidence]);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function misreadSingleQuantities(): iterable
+    {
+        yield 'lidl' => ["Lidl\nArticle P.U. EUR\nLAMPE EXEMPLE 6,99 71 6,99 B\nA payer 6,99"];
+        yield 'kaufland' => ["Kaufland\nPreis EUR\nLAMPE EXEMPLE 71 * 6,99 6,99 B\nSumme 6,99"];
+        yield 'dm' => ["dm-drogerie markt\n25.09.2026 16:26 0000/1\n71x 6,99 LAMPE EXEMPLE 6,99\nSUMME EUR 6,99"];
+        yield 'kik' => ["KiK\nLAMPE EXEMPLE\n71x 6,99 6,99\nSumme 6,99"];
+        yield 'action' => ["Action France\n1234567 6,99 71 1 6,99\nLAMPE EXEMPLE\nTOTAL TTC 6,99"];
+        yield 'auchan' => ["AUCHAN\nHôtesse 12\nLAMPE EXEMPLE 71*6,99 6,99\nTotal 6,99"];
+        yield 'auchan drive' => ["Auchan Drive\nCaisse : 1 Ticket : 2\nLAMPE EXEMPLE 71 6,99 6,99\nTOTAL 1 PRODUIT 6,99"];
+        yield 'enseigne inconnue' => ["BAZAR EXEMPLE\nLAMPE EXEMPLE 71 x 6,99 6,99\nTOTAL 6,99"];
+    }
+
+    /** Une autre quantite dont le prix ne redonne pas le montant reste telle que lue, « lecture incertaine ». */
+    public function testAnotherQuantityThatDoesNotFitItsAmountIsKeptAndMarked(): void
+    {
+        $lines = $this->parser->parse("Lidl\nArticle P.U. EUR\nPAIN EXEMPLE 2,00 2 2,00 A\nLAIT EXEMPLE 0,50 21 10,50 A\nA payer 12,50")->lines;
+        self::assertSame([[2.0, CourseReceiptLine::CONFIDENCE_MEDIUM], [21.0, CourseReceiptLine::CONFIDENCE_HIGH]], array_map(static fn (CourseParsedLine $line): array => [$line->quantity, $line->confidence], $lines));
+    }
+
+    /**
+     * Le bas d'un ticket Auchan dont la ligne « Total » est mal lue (tableau de TVA, paiements, compte de fidelite) ne
+     * donne pas d'articles.
+     *
+     * @dataProvider auchanFooters
+     */
+    public function testAnUnreadableAuchanTotalStillEndsTheArticles(string $footer): void
+    {
+        $receipt = $this->parser->parse("AUCHAN\nHôtesse 12\nPAIN EXEMPLE.. 4,00\nTOTAL REPAIR CREME.. 2,10\nLAIT EXEMPLE.. 1,15\n" . $footer . "\n5,50 0,38 6,87 7,25\n16, Où 1,41 14,09 15,50\nReçu CARTE BANCAIRE 7,25\n(UT, ARFICLES ELIGIBLES TR 5,15\nVOIRE COMPTE WAAOH 1\nVotre solde était..: 1,72\n| Jusqu'au 31/01/27 2,41");
+        self::assertSame('auchan', $receipt->format);
+        self::assertSame(['PAIN EXEMPLE', 'TOTAL REPAIR CREME', 'LAIT EXEMPLE'], array_map(static fn (CourseParsedLine $line): string => $line->rawLabel, $receipt->lines));
+        self::assertSame([[CourseParsedPayment::KIND_CARD, 7.25]], $this->payments($receipt->payments));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function auchanFooters(): iterable
+    {
+        yield 'total mal lu' => ["Totat SO ,7EH €\nIVAX IVa Net Brut"];
+        yield 'total sans montant' => ["Total €\nTVA% TVA Net Brut"];
+        yield 'total absent' => ['TVA% TVA Net Brut'];
+        yield 'total et tableau absents' => ["VOTRE COMPTE WAAOH !"];
+    }
+
+    /** « Sous-Totai » et « TOTAI »: une lettre mal lue n'en fait pas un article, et la remise du dessous reste une remise. */
+    public function testAMisreadTotalWordStillEndsTheArticles(): void
+    {
+        $drive = $this->parser->parse("Auchan Drive\nCaisse : 1 Ticker : 2\nPAIN EXEMPLE 2 4,00 8,00\nSous-Totai 2 PRODUITS 8,00\nPAIN -0,50\nTOTAI 2 PRODUITS 7,50 €\nPaiement CARTE BANCAIRE 7,50 €");
+        self::assertSame([['PAIN EXEMPLE', 8.0, 0.5]], array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->lineTotal, $line->discount], $drive->lines));
+        self::assertSame(7.5, $drive->total);
+        $column = $this->parser->parse("Auchan Drive\nCaisse : 1 Ticket : 2\nPAIN EXEMPLE 2 4,00 8,00\nSous-Totai 2 4,00 8,00\nPAIN -0,50\nTOTAL 2 PRODUITS 7,50 €");
+        self::assertCount(1, $column->lines);
+
+        // Une quantite illisible se deduit du prix a l'unite et du montant quand elle tombe juste.
+        $unread = $this->parser->parse("AuchernDrive EXEMPLEVILLE\nAuchanDrive\nCaisse : 1 Ticket : 2\nPAIN EXEMPLE ê 4,00 8,00\nLAIT EXEMPLE Î 1,08 1,08\nSous-Totai 3 PRODUITS 9,08\nPAIN =0,50\nTOTAL 3 PRODUITS 8,58 €");
+        self::assertSame([['PAIN EXEMPLE', 2.0, 8.0, 0.5, CourseReceiptLine::CONFIDENCE_MEDIUM], ['LAIT EXEMPLE', 1.0, 1.08, 0.0, CourseReceiptLine::CONFIDENCE_MEDIUM]], array_map(static fn (CourseParsedLine $line): array => [$line->rawLabel, $line->quantity, $line->lineTotal, $line->discount, $line->confidence], $unread->lines));
+        self::assertSame(['Auchan Drive Exempleville', true], [$unread->storeNameGuess, $unread->balanced()]);
+
+        foreach (['GIFI' => "GIFI\nPAIN EXEMPLE 4,00€\nTOTAI 4,00€\nCB 4,00€", 'STOKOMANI' => "STOKOMANI\nPAIN EXEMPLE 3012345678901 4,00\nT0TAL 4,00\nCB 4,00", 'Action' => "Action France\n1234567 4,00 1 1 4,00\nPAIN EXEMPLE\nTOTAI TTC 4,00\nCarte 4,00"] as $shop => $text) {
+            $receipt = $this->parser->parse($text);
+            self::assertSame([['PAIN EXEMPLE'], 4.0, 1], [array_map(static fn (CourseParsedLine $line): string => $line->rawLabel, $receipt->lines), $receipt->total, count($receipt->payments)], $shop);
+        }
     }
 }

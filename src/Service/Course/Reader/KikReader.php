@@ -5,9 +5,7 @@ namespace App\Service\Course\Reader;
 use App\Entity\CourseProduct;
 use App\Model\CourseParsedReceipt;
 
-/**
- * Ticket KiK (Allemagne): numero d'article, libelle, puis "1x 9.99 9.99".
- */
+/** Ticket KiK (Allemagne): numero d'article, libelle, puis "1x 9.99 9.99". */
 final class KikReader extends AbstractReceiptReader
 {
     public function name(): string
@@ -27,14 +25,14 @@ final class KikReader extends AbstractReceiptReader
         $label = null;
         for ($index = 0; $index < $end; ++$index) {
             $line = $lines[$index];
-            if (preg_match('/^(?<qty>\d{1,3})\s?x\s*(?<unit>' . self::M . ')\s+(?<total>-?\s?' . self::M . ')$/i', $line, $m) === 1) {
+            if (preg_match('/^(?<qty>\d{1,3})\s?x\s*(?<unit>' . self::M . ')\s+(?<total>-?\s?' . self::M . ')' . self::VAT_CODE . '$/iu', $line, $m) === 1) {
                 if ($label !== null) {
                     $items[] = $this->product($label, (float) $m['qty'], CourseProduct::UNIT_PIECE, $this->money($m['unit']), $this->money($m['total']));
                 }
                 $label = null;
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 continue;
             }
@@ -44,7 +42,7 @@ final class KikReader extends AbstractReceiptReader
             $label = $this->label($line);
         }
 
-        $total = isset($lines[$end]) && preg_match('/(' . self::M . ')/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($lines[$end]) ? $this->amountIn($lines[$end]) : null;
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 5); $index < $stop; ++$index) {
             if (preg_match('/^(?<label>ec Karte|Karte|Bar|Barzahlung|Gutschein|Kartenzahlung)\s+(?<amount>' . self::M . ')$/i', $lines[$index], $m) === 1) {

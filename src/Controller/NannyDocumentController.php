@@ -21,7 +21,7 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 final class NannyDocumentController extends AbstractController
 {
     #[Route('/{publicId}/documents', name: 'documents', methods: ['GET', 'POST'])]
-    public function documents(string $publicId, Request $request, NannyRepository $nannies, NannyDocumentRepository $documents, NannyDocumentManager $manager, EntityManagerInterface $entityManager, KidCareContext $context): Response
+    public function documents(string $publicId, Request $request, NannyRepository $nannies, NannyDocumentRepository $documents, NannyDocumentManager $manager, EntityManagerInterface $entityManager, KidCareContext $context, \Psr\Log\LoggerInterface $logger): Response
     {
         $nanny = $this->nanny($publicId, $nannies);
         $context->remember($nanny);
@@ -30,11 +30,19 @@ final class NannyDocumentController extends AbstractController
             try {
                 $file = $request->files->get('document');
                 if (!$file) { throw new \InvalidArgumentException('Sélectionnez un document PDF.'); }
-                $expiresAt = trim((string) $request->request->get('expires_at')) !== '' ? new \DateTime((string) $request->request->get('expires_at')) : null;
+                $expires = trim((string) $request->request->get('expires_at'));
+                $expiresAt = $expires !== '' ? \DateTime::createFromFormat('!Y-m-d', $expires) : null;
+                if ($expiresAt === false || $expiresAt?->format('Y-m-d') !== ($expires !== '' ? $expires : null)) { throw new \InvalidArgumentException('La date d\'expiration n\'est pas valide.'); }
                 $manager->add($this->getUser(), $nanny, $file, (string) $request->request->get('type'), $expiresAt);
                 $entityManager->flush(); $this->addFlash('success', 'Document privé chiffré et ajouté.');
                 return $this->redirectToRoute('app_nanny_documents', ['publicId' => $publicId]);
-            } catch (\Throwable $exception) { $this->addFlash('error', $exception->getMessage()); }
+            } catch (\InvalidArgumentException $exception) {
+                $this->addFlash('error', $exception->getMessage());
+            } catch (\RuntimeException $exception) {
+                // Chiffrement impossible (cle absente du serveur): la raison technique va au journal.
+                $logger->error('Document de la nounou non enregistre.', ['exception' => $exception]);
+                $this->addFlash('error', 'Le serveur n\'a pas pu chiffrer ce document : il n\'a pas été enregistré.');
+            }
         }
         $rows = array_map(fn (NannyDocument $document): array => ['document' => $document, 'name' => $manager->name($document)], $documents->findActiveFor($this->getUser(), $nanny));
         return $this->render('nanny/documents.html.twig', ['nanny' => $nanny, 'rows' => $rows, 'types' => NannyDocument::TYPES]);

@@ -1,0 +1,8 @@
+{# Les trois listes de « Articles à compléter »: `active` (contenu | prix | consignes), `missing`, `checks` et
+   `deposits` (nombres de lignes). #}
+{% set tab = 'tap-box inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border px-3.5 text-sm font-medium sm:min-h-[2.25rem]' %}
+<nav class="mb-3 flex flex-wrap gap-2" aria-label="Listes à compléter ou à vérifier">
+    {% for one in [{key: 'contenu', label: 'Contenu manquant', count: missing, url: path('app_courses_complete')}, {key: 'prix', label: 'Prix à vérifier', count: checks, url: path('app_courses_complete_prices')}, {key: 'consignes', label: 'Consignes à valider', count: deposits, url: path('app_courses_complete_deposits')}] %}
+        <a href="{{ one.url }}" {% if active == one.key %}aria-current="page"{% endif %} class="{{ tab }} {{ active == one.key ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}">{{ one.label }} <span class="font-bold tabular-nums" {% if one.key == 'prix' and active == 'prix' %}data-row-search-target="total"{% endif %}>{{ one.count }}</span></a>
+    {% endfor %}
+</nav>

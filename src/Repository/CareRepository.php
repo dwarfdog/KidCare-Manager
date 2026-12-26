@@ -99,8 +99,8 @@ class CareRepository extends ServiceEntityRepository
             ->leftJoin('App\Entity\MonthlyPayment', 'mp', 'WITH', 'mp.user = c.user AND mp.nanny = c.nanny AND mp.month = c.month')
             ->andWhere('c.user = :user')
             ->andWhere('c.nanny = :nanny')
-            // Bloquent le detachement: une garde a venir non annulee, ou une garde facturable d'un mois pas encore paye.
-            // Une garde annulee non remuneree, ou restee "prevue" dans le passe, ne doit rien et ne bloque rien.
+            // Bloquent le detachement: une garde a venir non annulee, ou une garde facturable d'un mois pas encore
+            // paye. Une garde annulee non remuneree, ou restee "prevue" dans le passe, ne doit rien et ne bloque rien.
             ->andWhere('((c.date >= :today AND c.status != :cancelled) OR ((c.status = :realized OR (c.status = :cancelled AND c.remuneratedOverride = true)) AND (mp.id IS NULL OR mp.isPaid = false)))')
             ->andWhere('c.archivedAt IS NULL')
             ->setParameter('user', $user)
@@ -165,9 +165,7 @@ class CareRepository extends ServiceEntityRepository
         return array_map(static fn(array $row): string => $row['month'], $qb->getQuery()->getArrayResult());
     }
 
-    /**
-     * Detect a shared-nanny conflict without returning another family's data.
-     */
+    /** Detecte un conflit d'horaire sur une nounou partagee sans renvoyer les donnees d'une autre famille. */
     public function overlapsNannySchedule(Nanny $nanny, \DateTimeImmutable $start, \DateTimeImmutable $end, ?Care $ignoredCare = null): bool
     {
         if ($end <= $start) {

@@ -24,7 +24,7 @@ final class BankTransferType extends AbstractType
             ->add('target', ChoiceType::class, ['label' => 'Compte destination', 'choices' => $options['account_choices']])
             ->add('date', DateType::class, ['label' => 'Date', 'widget' => 'single_text'])
             ->add('label', TextType::class, ['label' => 'Libellé', 'constraints' => [new NotBlank()]])
-            ->add('amount', NumberType::class, ['label' => 'Montant', 'scale' => 2, 'html5' => true, 'constraints' => [new GreaterThan(0)]]);
+            ->add('amount', NumberType::class, ['label' => 'Montant', 'scale' => 2, 'constraints' => [new NotBlank(['message' => 'Indiquez le montant.']), new GreaterThan(0)]]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

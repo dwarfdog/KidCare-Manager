@@ -2,13 +2,45 @@
 
 {% block title %}{{ title }}{% endblock %}
 
+{% import 'courses/_receipt_splits.html.twig' as splits %}
+
+{# Tickets dont la repartition n'est jamais refaite avec les autres: modifiee dans la Banque, ou operation verifiee. #}
+{% macro untouched(rows) %}
+    {% import 'courses/_receipt_splits.html.twig' as splits %}
+    {% if rows.byHand|length %}<p class="mt-1">{{ accord('%d ticket(s)', rows.byHand|length) }} dont la répartition a été modifiée dans la Banque, laissée telle quelle : {{ splits.receipts(rows.byHand, '.') }}</p>{% endif %}
+    {% if rows.verified|length %}<p class="mt-1">{{ accord('%d ticket(s)', rows.verified|length) }} dont l'opération est vérifiée, laissée telle quelle : {{ splits.receipts(rows.verified, '.') }}</p>{% endif %}
+{% endmacro %}
+
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-<div class="mx-auto max-w-xl">
+{{ include('components/_page_header.html.twig', {title: title, back: {url: path('app_courses_categories'), label: 'Familles'}}) }}
+<div class="max-w-xl space-y-4">
+    {% set gap = gap|default(null) %}
+    {% if gap and (gap.redo|length or gap.byHand|length or gap.verified|length) %}
+        <div class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-family-splits>
+            <p>Des tickets confirmés de cette famille n'ont pas, dans la Banque, la répartition par catégorie que donnent leurs lignes aujourd'hui.</p>
+            {% if gap.redo|length %}
+                <p class="mt-1">{{ accord('%d ticket(s) {garde|gardent}', gap.redo|length) }} la répartition écrite avant le changement de catégorie : {{ splits.receipts(gap.redo, '.') }}</p>
+            {% endif %}
+            {{ _self.untouched(gap) }}
+            {% if gap.redo|length %}
+                <form method="post" action="{{ path('app_courses_category_redo_splits', {publicId: category.publicId}) }}" class="mt-2" data-controller="confirm" data-confirm-title-value="Refaire la répartition de {{ accord('%d ticket(s) confirmé(s)', gap.redo|length) }} ?" data-confirm-text-value="Leurs opérations de la Banque seront réparties d'après les catégories actuelles des familles." data-confirm-confirm-text-value="La refaire" data-action="confirm#submit">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_category_redo_splits_' ~ category.publicId) }}">
+                    <button class="btn btn-secondary btn-sm min-h-[2.75rem]">Refaire la répartition de {{ accord('%d ticket(s)', gap.redo|length) }}</button>
+                </form>
+            {% endif %}
+        </div>
+    {% endif %}
     <div class="rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
-        <h1 class="mb-6 text-lg font-semibold">{{ title }}</h1>
         {{ form_start(form) }}
             {{ form_widget(form) }}
+            {% if question|default(null) %}
+                {% set body %}
+                    <p>La famille n'est pas encore enregistrée. {{ accord('%d ticket(s) confirmé(s) {a|ont}', question.redo|length) }} dans la Banque une répartition écrite avec l'ancienne catégorie : {{ splits.receipts(question.redo, '.') }}</p>
+                    {{ _self.untouched(question) }}
+                {% endset %}
+                {{ splits.question('Refaire la répartition des tickets confirmés ?', body, 'Refaire la répartition de ' ~ accord('%d ticket(s)', question.redo|length) ~ ' avec la nouvelle catégorie', (question.redo|length > 1 ? 'Garder leur' : 'Garder sa') ~ ' répartition actuelle dans la Banque') }}
+            {% endif %}
             <div class="mt-4 flex flex-wrap gap-3">
                 <button class="btn btn-primary">Enregistrer</button>
                 <a href="{{ path('app_courses_categories') }}" class="btn btn-secondary">Annuler</a>

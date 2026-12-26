@@ -39,7 +39,7 @@ final class NotificationController extends AbstractController
         ]);
     }
 
-    /** Marque une notification comme lue; « stay » garde l'utilisateur sur la liste, sinon on ouvre son lien. */
+    /** Marque une notification comme lue; « stay » garde l'utilisateur sur la liste, sinon son lien est ouvert. */
     #[Route('/{publicId}/read', name: 'read', methods: ['POST'])]
     public function read(string $publicId, Request $request, UserNotificationRepository $repository, EntityManagerInterface $entityManager): Response
     {

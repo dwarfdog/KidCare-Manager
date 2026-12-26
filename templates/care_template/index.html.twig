@@ -28,7 +28,7 @@
         </div>
     </div>
 
-    {# ------------------------------------------------------------------ Vignettes #}
+    {# Vignettes. #}
     <section id="panel-vignettes" role="tabpanel" aria-labelledby="subtab-vignettes" x-show="tab === 'vignettes'" {{ tab != 'vignettes' ? 'x-cloak' : '' }} class="space-y-4">
         <div>
             <h2 class="text-lg font-semibold text-slate-900">Vignettes</h2>
@@ -37,7 +37,7 @@
         {% if nannies|length == 0 %}
             {{ include('components/_empty_state.html.twig', {icon: 'user-plus', title: 'Ajoutez d\'abord une nounou', text: 'Les vignettes se rattachent à une nounou, ou à toutes.', action: {url: path('app_nanny_new'), label: 'Nouvelle nounou', icon: 'plus'}}) }}
         {% else %}
-            <form method="post" action="{{ path('app_care_preset_batch') }}" class="card p-4" x-data="presetTable()">
+            <form method="post" action="{{ path('app_care_preset_batch') }}" class="card p-4" x-data="presetTable()"><input type="hidden" name="_form_start" value="1">
                 <input type="hidden" name="_token" value="{{ csrf_token('care_preset_batch') }}">
                 <div class="hidden gap-3 border-b border-slate-200 pb-2 text-xs font-semibold uppercase tracking-wide text-slate-600 md:grid {{ preset_grid }}">
                     <span>Début</span><span>Fin</span><span>Durée</span><span>Repas</span><span>Nom (facultatif)</span>{% if several %}<span>Pour</span>{% endif %}<span class="sr-only">Retirer</span>
@@ -52,7 +52,7 @@
                             <label class="text-xs font-medium text-slate-700"><span class="md:sr-only">Fin</span>
                                 <input type="text" name="rows[{{ preset.publicId }}][end_time]" value="{{ preset.endTime }}" x-model="end" :readonly="gone" required class="{{ cell }}" :class="gone ? 'line-through' : ''" data-controller="time-input" data-time-input-compact-value="true" data-time-input-suggestions-value="{{ suggestions|e('html_attr') }}">
                             </label>
-                            <p class="order-last col-span-3 text-sm tabular-nums text-slate-700 md:order-none md:col-span-1"><span class="text-xs font-medium text-slate-700 md:sr-only">Durée : </span><span x-text="gone ? 'Sera retirée' : duration(start, end)">{{ preset.hours|number_format(2, ',', ' ') }} h</span></p>
+                            <p class="order-last col-span-3 text-sm tabular-nums text-slate-700 md:order-none md:col-span-1"><span class="text-xs font-medium text-slate-700 md:sr-only">Durée : </span><span x-text="gone ? 'Sera retirée' : duration(start, end)">{{ preset.hours|decimal }} h</span></p>
                             <label class="text-xs font-medium text-slate-700"><span class="md:sr-only">Repas</span>
                                 <input type="number" name="rows[{{ preset.publicId }}][meals]" min="0" max="9" value="{{ preset.mealsCount }}" :readonly="gone" class="{{ cell }}">
                             </label>
@@ -110,11 +110,11 @@
                         <button class="btn btn-primary">Enregistrer les vignettes</button>
                     </div>
                 </div>
-            </form>
+            <input type="hidden" name="_form_end" value="1"></form>
         {% endif %}
     </section>
 
-    {# ------------------------------------------------------------------ Semaines types #}
+    {# Semaines types. #}
     <section id="panel-semaines" role="tabpanel" aria-labelledby="subtab-semaines" x-show="tab === 'semaines'" {{ tab != 'semaines' ? 'x-cloak' : '' }} class="space-y-4">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -133,13 +133,13 @@
                         <p class="text-sm text-slate-600">{{ template.nanny.fullName }}</p>
                     </div>
 
-                    {# La semaine en un coup d'oeil: un jour avec creneau est plein, les autres sont estompes. #}
+                    {# Apercu de la semaine: un jour avec creneau est plein, les autres sont estompes. #}
                     <div class="mt-3 grid grid-cols-7 gap-1 text-center" aria-label="Jours avec créneau">
                         {% for day, label in days %}
                             {% set info = row.days[day] %}
                             <div class="rounded-md px-0.5 py-1 {{ info.slots|length > 0 ? 'bg-brand-50 text-brand-800 ring-1 ring-inset ring-brand-600/20' : 'bg-slate-50 text-slate-600' }}" {% if info.slots|length > 0 %}data-tippy-content="{{ label }} : {% for slot in info.slots %}{{ slot.start }} - {{ slot.end }}{{ not loop.last ? ', ' : '' }}{% endfor %}"{% endif %}>
                                 <span class="block text-xs font-semibold">{{ label|slice(0, 3) }}</span>
-                                <span class="block text-xs tabular-nums">{{ info.slots|length > 0 ? info.hours|number_format(2, ',', ' ') ~ ' h' : '-' }}</span>
+                                <span class="block text-xs tabular-nums">{{ info.slots|length > 0 ? info.hours|decimal ~ ' h' : '-' }}</span>
                             </div>
                         {% endfor %}
                     </div>
@@ -148,7 +148,7 @@
                         {% if row.slots == 0 %}
                             <span class="text-amber-800">Aucun créneau</span>
                         {% else %}
-                            <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|number_format(2, ',', ' ') }} h</span>{% if row.meals > 0 %} · {{ row.meals }} repas{% endif %}{% if row.cost is not null %} · <span class="font-semibold tabular-nums text-slate-900">{{ row.cost|number_format(2, ',', ' ') }} {{ currency }}</span> par semaine{% else %} · <span class="text-amber-800">aucun tarif en vigueur</span>{% endif %}
+                            <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|decimal }} h</span>{% if row.meals > 0 %} · {{ row.meals }} repas{% endif %}{% if row.cost is not null %} · <span class="font-semibold tabular-nums text-slate-900">{{ row.cost|money(2, currency) }}</span> par semaine{% else %} · <span class="text-amber-800">aucun tarif en vigueur</span>{% endif %}
                         {% endif %}
                     </p>
 
@@ -156,7 +156,7 @@
                     {% if row.slots > 0 %}
                         <details class="mt-4 rounded-md border border-slate-200 bg-slate-50">
                             <summary class="flex min-h-[44px] cursor-pointer items-center gap-2 px-3 py-2 text-sm font-semibold text-brand-700 hover:text-brand-900 md:min-h-0"><i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>Appliquer au planning…</summary>
-                            <form method="post" action="{{ path('app_care_template_apply_batch') }}" class="grid grid-cols-[minmax(0,1fr)_5.5rem] items-end gap-3 border-t border-slate-200 p-3">
+                            <form method="post" action="{{ path('app_care_template_apply_batch') }}" class="grid grid-cols-[minmax(0,1fr)_5.5rem] items-end gap-3 border-t border-slate-200 p-3"><input type="hidden" name="_form_start" value="1">
                                 <input type="hidden" name="_token" value="{{ csrf_token('template_batch') }}">
                                 <input type="hidden" name="templates[]" value="{{ template.publicId }}">
                                 <label class="field-label">À partir de la semaine du
@@ -167,7 +167,7 @@
                                 </label>
                                 <p class="col-span-2 text-xs text-slate-600">Un créneau déjà occupé, ou dans un mois soldé, n'est pas créé.</p>
                                 <button class="btn btn-primary col-span-2">Appliquer</button>
-                            </form>
+                            <input type="hidden" name="_form_end" value="1"></form>
                         </details>
                     {% endif %}
 
@@ -200,14 +200,14 @@
         </div>
     </section>
 
-    {# ------------------------------------------------------------------ Application en lot #}
+    {# Application en lot. #}
     <section id="panel-lot" role="tabpanel" aria-labelledby="subtab-lot" x-show="tab === 'lot'" {{ tab != 'lot' ? 'x-cloak' : '' }} class="space-y-4">
         <div>
             <h2 class="text-lg font-semibold text-slate-900">Appliquer en lot</h2>
             <p class="text-sm text-slate-600">Cochez les semaines types et le nombre de semaines à préparer. Un créneau déjà occupé par une garde n'est pas recréé.</p>
         </div>
         {% if rows|length > 0 %}
-            <form method="post" action="{{ path('app_care_template_apply_batch') }}" class="card space-y-4 p-5">
+            <form method="post" action="{{ path('app_care_template_apply_batch') }}" class="card space-y-4 p-5"><input type="hidden" name="_form_start" value="1">
                 <input type="hidden" name="_token" value="{{ csrf_token('template_batch') }}">
                 <fieldset>
                     <legend class="field-label">Semaines types</legend>
@@ -217,7 +217,7 @@
                                 <input type="checkbox" name="templates[]" value="{{ row.template.publicId }}" class="mt-0.5 rounded border-slate-300">
                                 <span class="min-w-0">
                                     <span class="block font-medium text-slate-900">{{ row.template.name }}</span>
-                                    <span class="block text-xs text-slate-600">{{ row.template.nanny.fullName }} · <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|number_format(2, ',', ' ') }} h{% if row.cost is not null %} · {{ row.cost|number_format(2, ',', ' ') }} {{ currency }} par semaine{% endif %}</span></span>
+                                    <span class="block text-xs text-slate-600">{{ row.template.nanny.fullName }} · <span class="tabular-nums">{{ row.slots }} créneau{{ row.slots > 1 ? 'x' : '' }} · {{ row.hours|decimal }} h{% if row.cost is not null %} · {{ row.cost|money(2, currency) }} par semaine{% endif %}</span></span>
                                 </span>
                             </label>
                         {% endfor %}
@@ -234,7 +234,7 @@
                     </label>
                     <button class="btn btn-primary">Appliquer</button>
                 </div>
-            </form>
+            <input type="hidden" name="_form_end" value="1"></form>
         {% else %}
             {{ include('components/_empty_state.html.twig', {icon: 'calendar-plus', title: 'Aucune semaine type pour l\'instant', text: 'Créez d\'abord une semaine type dans l\'onglet « Semaines types ».', action: {url: path('app_care_template_new'), label: 'Nouvelle semaine type', icon: 'plus'}}) }}
         {% endif %}

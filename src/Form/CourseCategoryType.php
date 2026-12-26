@@ -18,16 +18,20 @@ final class CourseCategoryType extends AbstractType
         $builder
             ->add('name', TextType::class, [
                 'label' => 'Nom',
+                'empty_data' => '',
                 'constraints' => [new NotBlank()],
             ])
             ->add('parentCategory', ChoiceType::class, [
                 'label' => 'Catégorie de la Banque',
                 'help' => 'Catégorie de la Banque dans laquelle cette famille est comptée, pour les budgets et les analyses.',
                 'choices' => $options['bank_category_choices'],
+                'placeholder' => 'Choisissez…',
                 'constraints' => [new NotBlank(['message' => 'Choisissez une catégorie de la Banque.'])],
             ])
             ->add('color', ColorType::class, [
                 'label' => 'Couleur',
+                'empty_data' => '',
+                'constraints' => [new NotBlank(['message' => 'Choisissez une couleur.'])],
             ])
             ->add('icon', TextType::class, [
                 'label' => 'Icône',

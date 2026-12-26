@@ -11,6 +11,7 @@ use App\Repository\NannyRateRepository;
 use App\Repository\NannyRepository;
 use App\Service\ActivityLogger;
 use App\Service\ApplicationSettings;
+use App\Service\RequestText;
 use App\Service\TemplateApplicationService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -33,9 +34,7 @@ class CareTemplateController extends AbstractController
     ) {
     }
 
-    /**
-     * Page « Modeles » : trois sous-onglets (vignettes, semaines types, application en lot).
-     */
+    /** Page « Modèles »: trois sous-onglets (vignettes, semaines types, application en lot). */
     #[Route('', name: 'index', methods: ['GET'])]
     public function index(Request $request, CareTemplateRepository $templateRepository): Response
     {
@@ -69,7 +68,7 @@ class CareTemplateController extends AbstractController
         $start = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) $request->request->get('start'));
         $weeks = max(1, min(8, (int) $request->request->get('weeks', 1)));
         $templates = [];
-        foreach (array_slice(array_map('strval', $request->request->all('templates')), 0, 20) as $publicId) {
+        foreach (array_slice(RequestText::all($request->request->all('templates')), 0, 20) as $publicId) {
             $template = $templateRepository->findOneForUserByPublicId($user, $publicId);
             if ($template instanceof CareTemplate && $template->getNanny() instanceof Nanny) {
                 $templates[] = $template;
@@ -287,6 +286,7 @@ class CareTemplateController extends AbstractController
         Request $request,
         CareTemplateRepository $templateRepository,
         TemplateApplicationService $applicationService,
+        \Psr\Log\LoggerInterface $logger,
     ): JsonResponse {
         if (!$this->isCsrfTokenValid('apply_template_' . $publicId, (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF invalide.');
@@ -299,8 +299,12 @@ class CareTemplateController extends AbstractController
 
         try {
             $result = $applicationService->preview($this->getUser(), $template, $this->weekStartFromRequest($request));
-        } catch (\Throwable $exception) {
+        } catch (\DomainException|\InvalidArgumentException|\Symfony\Component\HttpKernel\Exception\BadRequestHttpException $exception) {
             return $this->json(['error' => $exception->getMessage()], 400);
+        } catch (\Throwable $exception) {
+            $logger->error('Apercu d\'une semaine type impossible.', ['exception' => $exception]);
+
+            return $this->json(['error' => 'Une erreur inattendue est survenue : l\'aperçu n\'a pas pu être préparé.'], 500);
         }
 
         return $this->json($this->applicationPayload($result));
@@ -326,7 +330,7 @@ class CareTemplateController extends AbstractController
 
         try {
             $result = $applicationService->apply($this->getUser(), $template, $weekStart);
-        } catch (\Throwable $exception) {
+        } catch (\DomainException|\InvalidArgumentException $exception) {
             $this->addFlash('error', $exception->getMessage());
 
             return $this->redirectToRoute('app_care_index', [
@@ -366,8 +370,8 @@ class CareTemplateController extends AbstractController
             $week[$day] = [];
             foreach (($config['isActive'] ?? false) ? ($config['slots'] ?? []) : [] as $slot) {
                 $week[$day][] = [
-                    'startTime' => self::normalizeTime((string) ($slot['startTime'] ?? '')),
-                    'endTime' => self::normalizeTime((string) ($slot['endTime'] ?? '')),
+                    'startTime' => self::normalizeTime(RequestText::of($slot['startTime'] ?? null)),
+                    'endTime' => self::normalizeTime(RequestText::of($slot['endTime'] ?? null)),
                     'mealsCount' => max(0, (int) ($slot['mealsCount'] ?? 0)),
                 ];
             }
@@ -411,8 +415,8 @@ class CareTemplateController extends AbstractController
     }
 
     /**
-     * Chiffres d'une semaine type: creneaux et heures par jour, total de la semaine, cout au tarif en vigueur aujourd'hui.
-     * Les heures sont arrondies au centieme par creneau, comme pour une garde.
+     * Chiffres d'une semaine type: creneaux et heures par jour, total de la semaine, cout au tarif en vigueur
+     * aujourd'hui. Les heures sont arrondies au centieme par creneau, comme pour une garde.
      *
      * @return array{days: array<string, array{slots: list<array{start: string, end: string, meals: int, hours: float}>, hours: float}>, active_days: int, slots: int, hours: float, meals: int, cost: ?float}
      */
@@ -427,8 +431,8 @@ class CareTemplateController extends AbstractController
             $config = $template->getWeekSchedule()[$day] ?? [];
             $days[$day] = ['slots' => [], 'hours' => 0.0];
             foreach (($config['isActive'] ?? false) ? ($config['slots'] ?? []) : [] as $slot) {
-                $startTime = self::normalizeTime((string) ($slot['startTime'] ?? ''));
-                $endTime = self::normalizeTime((string) ($slot['endTime'] ?? ''));
+                $startTime = self::normalizeTime(RequestText::of($slot['startTime'] ?? null));
+                $endTime = self::normalizeTime(RequestText::of($slot['endTime'] ?? null));
                 $start = \DateTimeImmutable::createFromFormat('!H:i', $startTime);
                 $end = \DateTimeImmutable::createFromFormat('!H:i', $endTime);
                 if ($start === false || $end === false) {
@@ -482,8 +486,8 @@ class CareTemplateController extends AbstractController
             $formatted[$day] = [
                 'isActive' => $isActive,
                 'slots' => !$isActive ? [] : array_map(static fn (array $slot): array => [
-                    'startTime' => self::normalizeTime((string) ($slot['startTime'] ?? '')),
-                    'endTime' => self::normalizeTime((string) ($slot['endTime'] ?? '')),
+                    'startTime' => self::normalizeTime(RequestText::of($slot['startTime'] ?? null)),
+                    'endTime' => self::normalizeTime(RequestText::of($slot['endTime'] ?? null)),
                     'mealsCount' => max(0, (int) ($slot['mealsCount'] ?? 0)),
                 ], $slots),
             ];
@@ -502,8 +506,8 @@ class CareTemplateController extends AbstractController
             $label = CareTemplate::DAYS[$day] ?? $day;
             $intervals = [];
             foreach ($config['slots'] as $slot) {
-                $start = \DateTimeImmutable::createFromFormat('!H:i', (string) ($slot['startTime'] ?? ''));
-                $end = \DateTimeImmutable::createFromFormat('!H:i', (string) ($slot['endTime'] ?? ''));
+                $start = \DateTimeImmutable::createFromFormat('!H:i', RequestText::of($slot['startTime'] ?? null));
+                $end = \DateTimeImmutable::createFromFormat('!H:i', RequestText::of($slot['endTime'] ?? null));
                 if ($start === false || $end === false || preg_match('/^\d{2}:\d{2}$/', (string) $slot['startTime']) !== 1 || preg_match('/^\d{2}:\d{2}$/', (string) $slot['endTime']) !== 1) {
                     $this->addFlash('error', sprintf('%s contient un horaire incomplet ou illisible : saisissez par exemple 06:45.', $label));
 

@@ -21,11 +21,12 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Routing\RouterInterface;
 
 /**
- * Deux garde-fous transversaux, lus dans la liste des adresses de l'application pour qu'une page ajoutee
- * plus tard y entre d'elle-meme:
+ * Deux garde-fous transversaux, lus dans la liste des adresses de l'application pour qu'une page ajoutee plus tard y
+ * entre d'elle-meme:
  *  - aucune page des Courses, du compte ou de l'administration ne s'ouvre sans connexion;
- *  - un compte ne voit jamais un ticket, un magasin, un produit, une famille, une liste ou une fiche
- *    d'un autre compte, par aucune des pages qui prennent un identifiant.
+ *  - un compte ne voit jamais un ticket, un magasin, un produit, une famille, une liste ou une fiche d'un autre compte,
+ *    par aucune des pages qui prennent un identifiant.
+ *
  * Tout est invente.
  */
 final class CourseAccessTest extends WebTestCase
@@ -137,7 +138,9 @@ final class CourseAccessTest extends WebTestCase
         }
     }
 
-    /** @return array<string, array{0: string, 1: list<string>, 2: array<string, string>}> adresses des Courses, du compte et de l'administration, avec ce que chaque place d'adresse accepte */
+    /**
+     * @return array<string, array{0: string, 1: list<string>, 2: array<string, string>}> adresses des Courses, du compte et de l'administration, avec ce que chaque place d'adresse accepte
+     */
     private function routes(): array
     {
         $routes = [];

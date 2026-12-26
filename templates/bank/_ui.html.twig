@@ -2,7 +2,7 @@
 
 {# Montant en euros; signed=true ajoute un "+" devant les montants positifs. #}
 {% macro eur(amount, signed = false) -%}
-    {{- signed and amount > 0 ? '+' : '' }}{{ amount|number_format(2, ',', ' ') }} €
+    {{- signed and amount > 0 ? '+' : '' }}{{ amount|money }}
 {%- endmacro %}
 
 {# Classe de couleur d'un montant signe. #}
@@ -49,9 +49,9 @@
 {# Liste a cocher repliable, pour choisir plusieurs comptes ou categories sans Ctrl + clic.
    options: liste de {value, label}; selected: liste des valeurs cochees; hint: texte quand rien n'est coche. #}
 {% macro checklist(name, label, hint, options, selected = []) %}
-    <div class="relative text-xs font-medium text-slate-600" x-data="{ open: false, count: {{ selected|length }} }" @click.away="open = false" @keydown.escape="open = false">
+    <div class="relative text-xs font-medium text-slate-600" x-data="{ open: false, count: {{ selected|length }} }" @click.away="open = false" @keydown.escape.window="if (open) { open = false; $refs.choices.focus(); }">
         <span>{{ label }}</span>
-        <button type="button" @click="open = !open" :aria-expanded="open.toString()" class="mt-1 flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-left text-sm font-normal text-slate-900">
+        <button type="button" x-ref="choices" @click="open = !open" :aria-expanded="open.toString()" class="mt-1 flex w-full items-center justify-between gap-2 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-left text-sm font-normal text-slate-900">
             <span data-hint="{{ hint }}" x-text="count === 0 ? $el.dataset.hint : count + (count > 1 ? ' sélectionnés' : ' sélectionné')">{{ hint }}</span>
             <i class="fa-solid fa-chevron-down text-xs text-slate-400" aria-hidden="true"></i>
         </button>
@@ -67,5 +67,5 @@
 
 {# En-tete de colonne triable (liste des operations). #}
 {% macro sortlink(label, key, criteria, query) %}
-    <a href="{{ path('app_bank_transactions', query|merge({list_sort: key, list_direction: criteria.sort == key and criteria.direction == 'desc' ? 'asc' : 'desc', list_page: null})) }}" class="inline-flex items-center gap-1 hover:text-slate-900">{{ label }}{% if criteria.sort == key %} <i class="fa-solid fa-arrow-{{ criteria.direction == 'asc' ? 'up' : 'down' }} text-xs" aria-hidden="true"></i>{% endif %}</a>
+    <a href="{{ path('app_bank_transactions', query|merge({list_sort: key, list_direction: criteria.sort == key and criteria.direction == 'desc' ? 'asc' : 'desc', list_page: null})) }}" class="tap inline-flex items-center gap-1 hover:text-slate-900">{{ label }}{% if criteria.sort == key %} <i class="fa-solid fa-arrow-{{ criteria.direction == 'asc' ? 'up' : 'down' }} text-xs" aria-hidden="true"></i>{% endif %}</a>
 {% endmacro %}

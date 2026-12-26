@@ -7,11 +7,11 @@ use App\Repository\BankAccountRepository;
 use App\Repository\BankRecurringRuleRepository;
 
 /**
- * Capacite a supporter des mensualites: taux d'endettement, reste a vivre apres charges fixes,
- * calendrier de liberation, trajectoire de la dette et simulations (nouveau pret, remboursement anticipe).
+ * Capacite a supporter des mensualites: taux d'endettement, reste a vivre apres charges fixes, calendrier de
+ * liberation, trajectoire de la dette et simulations (nouveau pret, remboursement anticipe).
  *
- * Revenus et charges fixes: recurrences pas encore terminees (celles qui commencent plus tard comprises), ramenees au mois,
- * des comptes courants, avec la meme regle que le graphique de l'accueil (BankBudgetEvolution::ruleTarget):
+ * Revenus et charges fixes: recurrences pas encore terminees (celles qui commencent plus tard comprises), ramenees au
+ * mois, des comptes courants, avec la meme regle que le graphique de l'accueil (BankBudgetEvolution::ruleTarget):
  * virements recurrents vers l'epargne comptes en charges; virements entre comptes courants et retraits d'epargne
  * ignores.
  */
@@ -99,8 +99,8 @@ final class BankDebtCapacityService
         foreach ($loans as $loan) {
             if ($loan['end_date'] !== null) {
                 $freed += (float) $loan['monthly'];
-                // Mensualites dues le mois qui suit cette fin, d'apres les echeanciers: un pret qui commence plus tard y
-                // compte deja s'il a demarre, et une mensualite pas encore due n'est jamais retiree.
+                // Mensualites dues le mois qui suit cette fin, d'apres les echeanciers: un pret qui commence plus tard
+                // y compte deja s'il a demarre, et une mensualite pas encore due n'est jamais retiree.
                 $after = round($payments[$loan['end_date']->modify('first day of next month')->format('Y-m')] ?? 0.0, 2);
             } else {
                 $after = round($indicators['loans'] - $freed, 2);
@@ -278,7 +278,8 @@ final class BankDebtCapacityService
             }
         }
 
-        // Premiere date a partir de laquelle la mensualite tient sous le repere, compte tenu des prets qui se terminent.
+        // Premiere date a partir de laquelle la mensualite tient sous le repere, compte tenu des prets qui se
+        // terminent.
         $feasibleFrom = null;
         if (!$feasibleNow && $income > 0) {
             foreach ($this->releaseCalendar($indicators, $overview) as $release) {
@@ -444,8 +445,8 @@ final class BankDebtCapacityService
     }
 
     /**
-     * Que devient la mensualite d'un pret une fois celui-ci termine ?
-     * Reportee sur un autre pret, elle l'eteint plus tot; mise de cote, elle s'accumule.
+     * Effet de la mensualite liberee par la fin d'un pret: reportee sur un autre pret, elle l'eteint plus tot; mise de
+     * cote, elle s'accumule.
      *
      * @param array<string, mixed>      $from pret qui se termine (ligne de BankLoanCalculator::describe())
      * @param array<string, mixed>|null $to   pret qui recoit la mensualite liberee; null pour une mise de cote

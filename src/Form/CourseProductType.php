@@ -2,52 +2,62 @@
 
 namespace App\Form;
 
+use App\Entity\CourseCategory;
 use App\Entity\CourseProduct;
-use App\Entity\CourseProductGroup;
-use App\Service\Course\CourseProductManager;
+use App\Entity\CourseSubcategory;
+use App\Service\Course\CourseArticles;
+use App\Service\Course\CourseBarcodeLookup;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
-use App\Service\Course\CourseBarcodeLookup;
 use Symfony\Component\Validator\Constraints\Callback;
-use Symfony\Component\Validator\Constraints\GreaterThan;
-use Symfony\Component\Validator\Context\ExecutionContextInterface;
+use Symfony\Component\Validator\Constraints\GreaterThanOrEqual;
 use Symfony\Component\Validator\Constraints\Length;
-use Symfony\Component\Validator\Constraints\Regex;
+use Symfony\Component\Validator\Constraints\LessThan;
 use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Component\Validator\Constraints\Regex;
+use Symfony\Component\Validator\Context\ExecutionContextInterface;
 
+/**
+ * Formulaire d'un article du catalogue. Chaque reglage n'a qu'un endroit:
+ *  - ici, ce qui est propre a l'article: son libelle, son type de produit, sa marque, sa precision, comment il
+ *    se vend, ce que contient son paquet, sa consigne, son code-barres;
+ *  - sur la fiche de son type: la famille, la sous-categorie et l'unite de comparaison des prix, qui valent
+ *    pour tous les articles du type. Un article sans type garde ici sa famille et sa sous-categorie.
+ */
 final class CourseProductType extends AbstractType
 {
+    /** « Vendu »: trois choix. Les valeurs g et ml deja enregistrees restent proposees a l'article qui les porte. */
     private const UNIT_LABELS = [
-        'À la pièce' => CourseProduct::UNIT_PIECE,
-        'Au kilo (kg)' => CourseProduct::UNIT_KG,
-        'Au gramme (g)' => CourseProduct::UNIT_G,
-        'Au litre (l)' => CourseProduct::UNIT_L,
-        'Au millilitre (ml)' => CourseProduct::UNIT_ML,
+        'À la pièce (paquet, boîte, bouteille)' => CourseProduct::UNIT_PIECE,
+        'Au poids (prix au kilo)' => CourseProduct::UNIT_KG,
+        'Au volume (prix au litre)' => CourseProduct::UNIT_L,
     ];
 
-    private const COMPARE_LABELS = [
-        'À la pièce' => CourseProduct::UNIT_PIECE,
-        'Au kilo (kg)' => CourseProduct::UNIT_KG,
-        'Au gramme (g)' => CourseProduct::UNIT_G,
-        'Au litre (l)' => CourseProduct::UNIT_L,
-        'Au millilitre (ml)' => CourseProduct::UNIT_ML,
+    private const LEGACY_UNIT_LABELS = [
+        CourseProduct::UNIT_G => 'Au poids (prix au gramme)',
+        CourseProduct::UNIT_ML => 'Au volume (prix au millilitre)',
     ];
 
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        $units = self::UNIT_LABELS;
+        if (isset(self::LEGACY_UNIT_LABELS[$options['current_unit']])) {
+            $units[self::LEGACY_UNIT_LABELS[$options['current_unit']]] = $options['current_unit'];
+        }
         $builder
             ->add('name', TextType::class, [
-                'label' => 'Nom du produit (libellé du ticket)',
-                'constraints' => [new NotBlank(['message' => 'Le nom du produit est obligatoire.'])],
+                'label' => 'Nom de l\'article (libellé du ticket)',
+                'constraints' => [new NotBlank(['message' => 'Le nom de l\'article est obligatoire.'])],
             ])
             ->add('usualName', TextType::class, [
-                'label' => 'Nom usuel',
+                'label' => 'Type de produit',
                 'required' => false,
-                'help' => 'Le nom courant, sans marque ni contenance (« Lait demi-écrémé ») : les formats se comparent au kilo, au litre ou à la pièce. Les produits qui portent le même nom usuel sont regroupés et comparés entre enseignes. Vide : le produit reste hors groupe.',
+                'help' => 'Le type auquel appartient cet article, large, sans marque ni contenu : « Mimolette », « Œufs », « Yaourts aux fruits ». Les articles d\'un même type sont comparés entre eux et d\'une enseigne à l\'autre. La famille, la sous-catégorie et l\'unité de comparaison des prix se règlent sur la fiche du type, pour tous ses articles. Vide : l\'article reste sans type.',
+                'attr' => ['list' => 'course-type-names', 'autocomplete' => 'off'],
                 'constraints' => [new Length(['max' => 120])],
             ])
             ->add('brand', TextType::class, [
@@ -55,41 +65,61 @@ final class CourseProductType extends AbstractType
                 'required' => false,
                 'constraints' => [new Length(['max' => 80])],
             ])
-            ->add('category', ChoiceType::class, [
-                'label' => 'Catégorie',
-                'placeholder' => 'Aucune',
+            ->add('precision', TextType::class, [
+                'label' => 'Précision',
                 'required' => false,
-                'choices' => $options['category_choices'],
-            ])
+                'help' => 'Ce qui distingue cet article dans son type : « râpé », « demi-sel », « extra-vieille, en bloc », « fraise ».',
+                'attr' => ['maxlength' => CourseArticles::PRECISION_LENGTH],
+                'constraints' => [new Length(['max' => CourseArticles::PRECISION_LENGTH])],
+            ]);
+        if ($options['with_family']) {
+            $builder
+                ->add('category', ChoiceType::class, [
+                    'label' => 'Famille',
+                    'placeholder' => 'Aucune',
+                    'required' => false,
+                    'choices' => $options['category_choices'],
+                    'choice_value' => static fn (?CourseCategory $category): string => $category?->getPublicId() ?? '',
+                    'attr' => ['data-course-family-target' => 'family', 'data-action' => 'course-family#filter'],
+                ])
+                ->add('subcategory', ChoiceType::class, [
+                    'label' => 'Sous-catégorie',
+                    'placeholder' => 'À ranger',
+                    'required' => false,
+                    'choices' => $options['subcategory_choices'],
+                    'choice_value' => static fn (?CourseSubcategory $sub): string => $sub?->getPublicId() ?? '',
+                    'choice_label' => static fn (?CourseSubcategory $sub): string => (string) $sub?->getName(),
+                    'choice_attr' => static fn (?CourseSubcategory $sub): array => ['data-family' => (string) $sub?->getCategory()?->getPublicId()],
+                    'help' => 'Les sous-catégories de la famille choisie.',
+                    'attr' => ['data-course-family-target' => 'sub'],
+                ]);
+        }
+        $builder
             ->add('defaultUnit', ChoiceType::class, [
                 'label' => 'Vendu',
-                'choices' => self::UNIT_LABELS,
-                'help' => 'Comment cet article se vend. Cette unité est proposée par « Ajouter à ma liste » et pour un prix relevé en rayon. Elle ne règle pas la comparaison des prix : c\'est le champ suivant.',
+                'choices' => $units,
+                'help' => 'À la pièce : le prix affiché est celui du paquet, même si son contenu est un poids (un paquet de 500 g). Au poids ou au volume : le prix affiché est au kilo ou au litre (fruits, viande à la coupe). « Ajouter à ma liste » et le relevé de prix proposent toujours la pièce pour un article au contenu connu. Ce réglage ne règle pas la comparaison des prix : celle-ci se règle sur la fiche du type.',
             ])
-            ->add('compareUnit', ChoiceType::class, [
-                'label' => 'Unité de comparaison',
-                'mapped' => false,
-                'required' => true,
-                'choices' => $this->compareChoices($options['compare_state']),
-                'data' => $options['compare_state']['shown'],
-                'help' => $options['compare_state']['help'],
-                // Avertissement si la contenance n'est pas de la meme famille (course_unit_family_controller.js).
-                'attr' => ['data-course-unit-family-target' => 'compare', 'data-action' => 'course-unit-family#check', 'data-keep-unit' => (string) ($options['compare_state']['unit'] ?? '')],
-            ])
-            ->add('packageQuantity', NumberType::class, [
-                'label' => 'Contenance d\'une pièce',
+            ->add('unitCount', NumberType::class, [
+                'label' => 'Nombre d\'unités dans le paquet',
                 'required' => false,
-                'scale' => 3,
-                'html5' => true,
-                'help' => 'Exemple : 500 pour un pot de 500 g. Avec l\'unité ci-dessous, elle sert à ramener le prix au kilo ou au litre.',
-                'constraints' => [new GreaterThan(0)],
+                'constraints' => [new GreaterThanOrEqual(0.0005, message: 'Cette valeur doit être supérieure à 0.')],
+            ])
+            ->add('unitQuantity', NumberType::class, [
+                'label' => 'Contenu d\'une unité',
+                'required' => false,
+                'constraints' => [new GreaterThanOrEqual(0.0005, message: 'Cette valeur doit être supérieure à 0.')],
             ])
             ->add('contentUnit', ChoiceType::class, [
-                'label' => 'Unité de la contenance',
+                'label' => 'Unité du contenu',
                 'required' => false,
-                'placeholder' => 'Non renseignée',
-                'attr' => ['data-course-unit-family-target' => 'content', 'data-action' => 'course-unit-family#check'],
-                'choices' => ['grammes (g)' => CourseProduct::UNIT_G, 'kilos (kg)' => CourseProduct::UNIT_KG, 'millilitres (ml)' => CourseProduct::UNIT_ML, 'litres (l)' => CourseProduct::UNIT_L, 'pièces dans le lot' => CourseProduct::UNIT_PIECE],
+                'placeholder' => '—',
+                'choices' => ['g' => CourseProduct::UNIT_G, 'kg' => CourseProduct::UNIT_KG, 'ml' => CourseProduct::UNIT_ML, 'l' => CourseProduct::UNIT_L],
+            ])
+            ->add('deposit', NumberType::class, [
+                'label' => 'Consigne (€)',
+                'required' => false,
+                'constraints' => [new GreaterThanOrEqual(0, message: 'La consigne ne peut pas être négative : indiquez 0 s\'il n\'y en a pas.'), new LessThan(1000)],
             ])
             ->add('barcode', TextType::class, [
                 'label' => 'Code-barres',
@@ -110,7 +140,7 @@ final class CourseProductType extends AbstractType
             ->add('germanName', TextType::class, [
                 'label' => 'Nom en allemand',
                 'required' => false,
-                'help' => 'Pour retrouver le produit dans un magasin allemand. Peut aussi être lu dans Open Food Facts à partir du code-barres.',
+                'help' => 'Pour retrouver l\'article dans un magasin allemand. Peut aussi être lu dans Open Food Facts à partir du code-barres.',
                 'constraints' => [new Length(['max' => 160])],
             ]);
     }
@@ -118,19 +148,22 @@ final class CourseProductType extends AbstractType
     public function configureOptions(OptionsResolver $resolver): void
     {
         // known_barcode: le code que la fiche porte deja, pour ne valider que celui qui vient d'etre saisi.
-        // compare_state: ce que montre le champ « Unite de comparaison » (voir CourseProductManager::comparisonState()).
+        // with_family: faux quand l'article a un type de produit (sa famille est alors celle du type).
+        // current_unit: la valeur « Vendu » deja enregistree, pour garder proposes le gramme et le millilitre.
         $resolver->setDefaults([
             'data_class' => null,
             'category_choices' => [],
+            'subcategory_choices' => [],
+            'with_family' => true,
             'known_barcode' => null,
-            'compare_state' => ['shown' => CourseProductManager::COMPARE_KEEP, 'group' => false, 'unit' => null, 'label' => null, 'help' => 'Gardée sur cet article ; elle passera à son nom usuel quand il en aura un.'],
+            'current_unit' => null,
             'constraints' => [new Callback([self::class, 'validateContent'])],
         ]);
     }
 
     /**
-     * Une contenance sans unite ne sert a rien: le prix au kilo ou au litre ne se calcule pas, et Claude ne la complete
-     * pas puisqu'elle vient de l'utilisateur. L'inverse reste permis: vider la contenance suffit a la retirer.
+     * Un contenu sans unite est refuse: le prix au kilo ou au litre ne se calcule pas, et Claude ne complete pas un
+     * contenu saisi manuellement. L'inverse reste permis: vider le contenu suffit a le retirer.
      */
     public static function validateContent(mixed $data, ExecutionContextInterface $context): void
     {
@@ -138,33 +171,8 @@ final class CourseProductType extends AbstractType
             return;
         }
         $unit = $data['contentUnit'] ?? null;
-        if (($data['packageQuantity'] ?? null) !== null && ($unit === null || $unit === '')) {
-            $context->buildViolation('Choisissez l\'unité de la contenance (g, kg, ml, l ou pièces), ou videz la contenance.')->atPath('[contentUnit]')->addViolation();
+        if (($data['unitQuantity'] ?? null) !== null && ($unit === null || $unit === '')) {
+            $context->buildViolation('Choisissez l\'unité du contenu (g, kg, ml ou l), ou videz le contenu.')->atPath('[contentUnit]')->addViolation();
         }
-    }
-
-    /**
-     * Les cinq unites, plus un sixieme choix (celui qui est affiche) quand le reglage actuel n'en fait pas partie:
-     * automatique, ou unite comptee choisie sur la fiche du nom usuel.
-     *
-     * @param array{shown: string, group: bool, unit: ?string, label: ?string, help: string} $state
-     *
-     * @return array<string, string>
-     */
-    private function compareChoices(array $state): array
-    {
-        $choices = self::COMPARE_LABELS;
-        if ($state['shown'] === CourseProductManager::COMPARE_KEEP) {
-            if (!$state['group']) {
-                $label = 'Automatique';
-            } elseif ($state['unit'] === CourseProductGroup::COMPARE_UNIT) {
-                $label = 'Réglée sur la fiche : à l\'unité comptée' . ($state['label'] !== null && $state['label'] !== '' ? ' (' . $state['label'] . ')' : '');
-            } else {
-                $label = 'Réglée sur la fiche : automatique';
-            }
-            $choices[$label] = CourseProductManager::COMPARE_KEEP;
-        }
-
-        return $choices;
     }
 }

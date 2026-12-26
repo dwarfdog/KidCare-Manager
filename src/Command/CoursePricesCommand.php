@@ -12,13 +12,13 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Releve des prix (course_price_observation): verifie qu'il concorde avec les tickets confirmes et les
- * offres saisies, ou le refait.
+ * Releve des prix (course_price_observation): verifie qu'il concorde avec les tickets confirmes et les offres saisies,
+ * ou le refait.
  *
- * L'application tient ce releve a jour seule. Cette commande sert de controle (apres une restauration, une
- * intervention a la main dans la base) et de reparation.
+ * L'application tient ce releve a jour seule. Cette commande sert de controle (apres une restauration, une intervention
+ * a la main dans la base) et de reparation.
  *
- *   php bin/console app:courses:prices             verifie, n'ecrit rien ; code de retour 1 s'il y a un ecart
+ *   php bin/console app:courses:prices             verifie, n'ecrit rien; code de retour 1 s'il y a un ecart
  *   php bin/console app:courses:prices --rebuild   refait les prix des tickets et des offres
  */
 #[AsCommand(name: 'app:courses:prices', description: 'Vérifie ou refait le relevé des prix à partir des tickets confirmés et des offres.')]
@@ -34,7 +34,7 @@ final class CoursePricesCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addOption('rebuild', null, InputOption::VALUE_NONE, 'Refaire les prix « ticket » et « offre » (les prix publics et ceux du web ne sont pas touchés).')
+            ->addOption('rebuild', null, InputOption::VALUE_NONE, 'Refaire les prix « ticket » et « offre » (les prix vus en rayon, publics et du web ne sont pas touchés).')
             ->addOption('user', null, InputOption::VALUE_REQUIRED, 'Seulement ce compte (identifiant de connexion).');
     }
 

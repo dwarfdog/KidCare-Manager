@@ -66,11 +66,11 @@ class CourseReceipt
     #[ORM\Column(length: 2048, nullable: true)]
     private ?string $encryptedStoreNameGuess = null;
 
-    #[ORM\Column(type: Types::JSON)]
+    #[ORM\Column(name: 'encrypted_processing_errors', type: 'encrypted_json', nullable: true)]
     private array $processingErrors = [];
 
     /** Enseigne reconnue a la lecture ("Lidl", "Kaufland"...), pour pre-remplir le magasin a creer. */
-    #[ORM\Column(length: 60, nullable: true)]
+    #[ORM\Column(name: 'encrypted_store_chain_guess', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $storeChainGuess = null;
 
     /** Pays reconnu a la lecture (FR, DE). */
@@ -78,7 +78,7 @@ class CourseReceipt
     private ?string $storeCountryGuess = null;
 
     /** Nom du lecteur qui a lu ce ticket (lidl, auchan, generic, ou "custom:<identifiant>"). */
-    #[ORM\Column(length: 60, nullable: true)]
+    #[ORM\Column(name: 'encrypted_reading_format', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $readingFormat = null;
 
     /** Total a payer lu sur le ticket; null quand il n'a pas ete lu. */
@@ -90,7 +90,7 @@ class CourseReceipt
      *
      * @var list<array{label:string, amount:float, kind:string}>
      */
-    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    #[ORM\Column(name: 'encrypted_detected_payments', type: 'encrypted_json', nullable: true)]
     private array $detectedPayments = [];
 
     /**
@@ -98,7 +98,7 @@ class CourseReceipt
      *
      * @var list<string>
      */
-    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    #[ORM\Column(name: 'encrypted_reading_notes', type: 'encrypted_json', nullable: true)]
     private array $readingNotes = [];
 
     /**
@@ -111,7 +111,9 @@ class CourseReceipt
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $confirmedAt = null;
 
-    /** Date de la confirmation sans relecture (lignes justes et operation retrouvee sans doute possible); null sinon. */
+    /**
+     * Date de la confirmation sans relecture (lignes justes et operation retrouvee sans doute possible); null sinon.
+     */
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $autoConfirmedAt = null;
 
@@ -133,6 +135,14 @@ class CourseReceipt
     #[ORM\OrderBy(['position' => 'ASC', 'id' => 'ASC'])]
     private Collection $payments;
 
+    /**
+     * Categorie de la Banque des montants de ce ticket sans famille ou rattaches a une categorie archivee. null: aucun
+     * montant concerne, ou categorie par defaut du compte.
+     */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankCategory $fallbackBankCategory = null;
+
     public function __construct()
     {
         $this->publicId = UlidGenerator::generate();
@@ -141,6 +151,18 @@ class CourseReceipt
         $this->updatedAt = new \DateTime();
         $this->lines = new ArrayCollection();
         $this->payments = new ArrayCollection();
+    }
+
+    public function getFallbackBankCategory(): ?BankCategory
+    {
+        return $this->fallbackBankCategory;
+    }
+
+    public function setFallbackBankCategory(?BankCategory $fallbackBankCategory): static
+    {
+        $this->fallbackBankCategory = $fallbackBankCategory;
+
+        return $this;
     }
 
     public function getId(): ?int
@@ -383,17 +405,33 @@ class CourseReceipt
         return $this;
     }
 
-    /** Part du ticket reglee depuis un compte de la Banque. */
+    /**
+     * Part du ticket ecrite dans la Banque: ses paiements qu'une operation en service porte. Une operation archivee
+     * ne compte plus dans la Banque: son paiement est alors hors Banque, comme dans
+     * CourseReceiptPaymentRepository::sumOutsideBank().
+     */
     public function getBankedAmount(): float
     {
         $sum = 0.0;
         foreach ($this->payments as $payment) {
-            if ($payment->getAccount() !== null) {
+            if ($payment->isInBank()) {
                 $sum += $payment->getAmount();
             }
         }
 
         return round($sum, 2);
+    }
+
+    /** Un paiement fait depuis un compte n'a plus d'operation en service dans la Banque (archivee, ou supprimee). */
+    public function hasLostBankOperation(): bool
+    {
+        foreach ($this->payments as $payment) {
+            if ($payment->getAccount() !== null && !$payment->isInBank()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function getStoreChainGuess(): ?string

@@ -35,6 +35,8 @@ class CourseAiUsage
     public const STATUS_ERROR = 'error';
     /** Somme reservee avant l'appel (CourseAiBudget): remplacee par le cout reel des que la reponse arrive. */
     public const STATUS_RESERVED = 'reserved';
+    /** Claude n'a pas repondu a temps: l'appel a pu etre facture, la somme reservee reste comptee. */
+    public const STATUS_UNANSWERED = 'no_reply';
 
     #[ORM\ManyToOne]
     #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
@@ -55,6 +57,16 @@ class CourseAiUsage
     #[ORM\Column(options: ['default' => 0])]
     private int $outputTokens = 0;
 
+    /**
+     * Parmi les jetons envoyes, ceux relus dans le cache d'Anthropic et ceux qui y ont ete ecrits. Vides: non comptes
+     * (demande anterieure a ces compteurs, ou restee sans reponse).
+     */
+    #[ORM\Column(nullable: true)]
+    private ?int $cacheReadTokens = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?int $cacheWriteTokens = null;
+
     /** Cout estime en dollars, d'apres les jetons comptes et le tarif public du modele. */
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 4, options: ['default' => '0.0000'])]
     private string $estimatedCost = '0.0000';
@@ -65,6 +77,11 @@ class CourseAiUsage
     public const PURPOSE_TIDY = 'tidy';
     /** Prix du jour cherches sur le web pour une liste de courses. */
     public const PURPOSE_PRICES = 'prices';
+    /** Lignes de ticket non reconnues: type de produit, marque, precision et contenu proposes d'apres le libelle. */
+    public const PURPOSE_LINES = 'lines';
+
+    /** Etiquette de rayon ou la lecture locale n'a trouve aucun prix, relue par Claude a la demande. */
+    public const PURPOSE_LABEL = 'label';
 
     /** Ce pour quoi Claude a ete appele: lecture d'un ticket, ou recherche de produits. */
     #[ORM\Column(length: 10, options: ['default' => self::PURPOSE_READING])]
@@ -81,6 +98,10 @@ class CourseAiUsage
     /** Vrai quand la lecture de Claude a remplace la lecture locale. */
     #[ORM\Column(options: ['default' => false])]
     private bool $adopted = false;
+
+    /** Demande envoyee par lot (Message Batches): resultat differe, facturee moitie prix. */
+    #[ORM\Column(options: ['default' => false])]
+    private bool $byBatch = false;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
@@ -163,6 +184,24 @@ class CourseAiUsage
         return $this;
     }
 
+    public function getCacheReadTokens(): ?int
+    {
+        return $this->cacheReadTokens;
+    }
+
+    public function getCacheWriteTokens(): ?int
+    {
+        return $this->cacheWriteTokens;
+    }
+
+    public function setCacheTokens(int $read, int $write): static
+    {
+        $this->cacheReadTokens = $read;
+        $this->cacheWriteTokens = $write;
+
+        return $this;
+    }
+
     public function getEstimatedCost(): float
     {
         return (float) $this->estimatedCost;
@@ -221,6 +260,11 @@ class CourseAiUsage
         $this->adopted = $adopted;
 
         return $this;
+    }
+
+    public function isByBatch(): bool
+    {
+        return $this->byBatch;
     }
 
     public function getCreatedAt(): \DateTimeInterface

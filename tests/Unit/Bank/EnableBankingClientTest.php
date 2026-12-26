@@ -61,6 +61,19 @@ final class EnableBankingClientTest extends TestCase
         $this->expectExceptionMessage('Session expired');
         (new EnableBankingClient($http))->banks('app-123', $pem, 'FR');
     }
+
+    /** Une panne de reseau: ni adresse appelee (elle porte le numero du compte), ni texte technique a l'ecran. */
+    public function testANetworkFailureIsSaidWithoutTheCalledAddress(): void
+    {
+        $http = new MockHttpClient(static fn () => throw new \Symfony\Component\HttpClient\Exception\TransportException('Could not resolve host for "https://api.enablebanking.com/accounts/uid-secret/transactions".'));
+        try {
+            (new EnableBankingClient($http))->transactions('app-123', $this->testKey(), 'uid-secret', new \DateTimeImmutable('2026-01-01'));
+            self::fail('La panne devait etre dite.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Le prestataire de synchronisation ne répond pas : rien n\'a été récupéré. Réessayez dans quelques minutes.', $exception->getMessage());
+        }
+    }
+
     /** Cle RSA jetable, generee pour ces tests uniquement: elle ne donne acces a rien. */
     private function testKey(): string
     {

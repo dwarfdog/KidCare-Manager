@@ -1,0 +1,57 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Retirer un versement{% endblock %}
+
+{% macro operation(line, transactionManager, bankAccountManager) %}« {{ transactionManager.label(line) }} » du {{ line.date|date('d/m/Y') }}, {{ line.absoluteAmount|money }}, compte {{ bankAccountManager.displayName(line.account) }}{{ line.archived ? ' (archivée)' }}{% endmacro %}
+
+{% block body %}
+{{ include('care/_tabs.html.twig') }}
+{% set back = path('app_monthly_payment_show', {publicId: payment.publicId}) %}
+{% embed 'components/_page_header.html.twig' with {title: locked ? 'Ce versement ne peut pas être retiré' : 'Retirer ce versement ?', subtitle: payment.nannyDisplayName ~ ' · ' ~ payment.month|month_label, back: {url: back, label: 'Paiement du mois'}} %}{% endembed %}
+<div class="card max-w-2xl space-y-4 p-5 text-sm">
+{% if locked %}
+    <p>Retirer le versement du {{ installment.paidOn|date('d/m/Y') }}, {{ installment.amount|money(2, currency) }}, supprimerait aussi {{ operations|length > 1 ? 'les deux opérations de son virement interne' : 'son opération' }} dans la Banque.</p>
+    <ul class="space-y-4">
+        {% for line in operations|filter(one => one.verified) %}
+            <li class="space-y-2 [overflow-wrap:anywhere]">
+                <p class="font-medium">{{ _self.operation(line, transactionManager, bankAccountManager) }}</p>
+                <p>Cette opération est vérifiée : retirez d'abord la vérification pour retirer le versement. Elle se retire sur la page de l'opération, avec la pastille « Vérifiée »{{ operations|length > 1 ? ' ; pour un virement réalisé, elle est retirée des deux opérations à la fois' }}.</p>
+                {% if not line.archived %}<a href="{{ path('app_bank_transaction_edit', {publicId: line.publicId}) }}" class="btn btn-secondary min-h-[2.75rem]">Ouvrir l'opération</a>{% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+    <a href="{{ back }}" class="btn btn-secondary min-h-[2.75rem]">Revenir au paiement du mois</a>
+{% else %}
+    <div>
+        <h2 class="text-base font-semibold">Ce qui sera supprimé</h2>
+        <ul class="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+            <li>Le versement du {{ installment.paidOn|date('d/m/Y') }}, {{ installment.amount|money(2, currency) }}.</li>
+            {% for line in operations %}
+                <li>{{ loop.first ? 'Son opération dans la Banque' : 'L\'autre opération du même virement interne' }} : {{ _self.operation(line, transactionManager, bankAccountManager) }}.{% if line.importHash is not null %} Cette opération est reconnue dans un relevé bancaire. La ligne du relevé n'est pas enregistrée à part : si elle est lue de nouveau (import ou synchronisation), elle ne sera plus signalée comme déjà intégrée et sera proposée à nouveau.{% endif %}</li>
+                {% for attachment in attachments|filter(one => one.transaction.publicId == line.publicId) %}
+                    <li>La pièce jointe de cette opération{{ attachment.archivedAt ? ' (archivée)' }} : « {{ attachmentManager.originalName(attachment) }} », fichier compris.</li>
+                {% endfor %}
+            {% endfor %}
+        </ul>
+    </div>
+    {% if receiptPayments|length %}
+        <div>
+            <h2 class="text-base font-semibold">Ce qui est conservé</h2>
+            <ul class="mt-2 list-disc space-y-1 pl-5 [overflow-wrap:anywhere]">
+                {% for line in receiptPayments %}
+                    <li>Ticket du {{ line.receipt.purchaseDate ? line.receipt.purchaseDate|date('d/m/Y') : 'date inconnue' }}, {{ line.receipt.store ? storeManager.name(line.receipt.store) : 'magasin inconnu' }}, {{ line.amount|money }}{{ line.receipt.isArchived ? ' (archivé)' }}.</li>
+                {% endfor %}
+            </ul>
+            <p class="mt-2 text-slate-600">{{ receiptPayments|length > 1 ? 'Ces tickets seront détachés' : 'Ce ticket sera détaché' }} de l'opération et n'{{ receiptPayments|length > 1 ? 'auront' : 'aura' }} plus d'opération dans la Banque. Pour en rattacher une autre : « Corriger ce ticket », dans les Courses.</p>
+        </div>
+    {% endif %}
+    <p class="font-medium">Cette suppression ne peut pas être annulée.</p>
+    <form method="post" action="{{ path('app_monthly_payment_installment_delete', {installmentId: installment.publicId}) }}" class="flex flex-wrap gap-3">
+        <input type="hidden" name="_token" value="{{ csrf_token('payment_installment_delete_' ~ installment.publicId) }}">
+        <input type="hidden" name="confirmation" value="{{ confirmation }}">
+        <button class="btn btn-danger min-h-[2.75rem] max-w-full whitespace-normal text-left">{{ operations|length > 1 ? 'Supprimer le versement et ses deux opérations' : 'Supprimer le versement et son opération' }}</button>
+        <a href="{{ back }}" class="btn btn-secondary min-h-[2.75rem]">Annuler</a>
+    </form>
+{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{# Une ligne de la vue detaillee des produits. `row`: une ligne de l'index (CourseProductController::productsDetail),
+   ou null pour le modele que la page remplit elle-meme (assets/controllers/course_detail_controller.js, d'apres les
+   data-cell). `back`: adresse de retour. #}
+{% import 'components/_icon_action.html.twig' as icons %}
+{% set id = row.id|default('00000000000000000000000000') %}
+{% set key = row.key|default('g00000000000000000000000000') %}
+{% set name = row.name|default('') %}
+{% set lines = row.lines|default(0) %}
+{% set card = path('app_courses_card', {key: key}) %}
+<tr class="hover:bg-slate-50" data-row-key="{{ id }}">
+    <td class="px-5 py-3 text-sm font-medium{{ row.variant|default(null) ? ' border-l-4 border-brand-300 pl-8' }}" data-cell="name">{{ name }}</td>
+    <td class="px-5 py-3 text-sm text-slate-600" data-cell="type">{% if row is null or row.type %}<a href="{{ card }}" data-card-url="{{ card }}" class="tap-box text-brand-700 hover:underline">{{ row.type|default('') }}</a>{% else %}—{% endif %}</td>
+    <td class="px-5 py-3 text-sm text-slate-600" data-cell="marks">{{ row.marks|default('') ?: '—' }}</td>
+    <td class="px-5 py-3 text-sm text-slate-600" data-cell="family">{{ row.family|default('—') }}</td>
+    <td class="px-5 py-3 text-sm text-slate-600" data-cell="unit">{{ row.unit|default('') }}</td>
+    <td class="px-5 py-3 text-sm text-slate-600" data-cell="pack">{{ row.pack|default('') ?: '—' }}</td>
+    <td class="px-5 py-3 text-sm tabular-nums text-slate-600" data-cell="barcode">{{ row.barcode|default('') ?: '—' }}</td>
+    <td class="px-5 py-3 text-right text-sm tabular-nums text-slate-600" data-cell="purchases">{{ row.purchases|default(0) }}</td>
+    <td class="whitespace-nowrap px-5 py-3 text-sm tabular-nums text-slate-600" data-cell="last">{{ row.last|default('') ? row.last|date('d/m/Y') : '—' }}</td>
+    <td class="px-5 py-3 text-right text-sm">
+        <span class="inline-flex items-center gap-1">
+            {{ icons.link('chart-line', 'Voir les prix ' ~ course_of(name), card, 'primary', {'data-card-url': card}) }}
+            {{ icons.link('pen', 'Modifier ' ~ name, path('app_courses_product_edit', {publicId: id, back: back}), 'default', {'data-edit-link': ''}) }}
+            {# « Supprimer »: archive si le produit figure sur un ticket, efface pour de bon s'il n'a jamais ete
+               achete. #}
+            <form method="post" action="{{ path('app_courses_product_delete', {publicId: id}) }}" data-controller="confirm" data-action="confirm#submit"
+                  data-confirm-title-value="{{ lines > 0 ? 'Archiver « ' ~ name ~ ' » ?' : 'Supprimer définitivement « ' ~ name ~ ' » ?' }}"
+                  data-confirm-text-value="{{ lines > 0 ? 'Cet article apparaît sur ' ~ lines ~ ' ligne' ~ (lines > 1 ? 's' : '') ~ ' de ticket : il est archivé, pas effacé. Ses tickets et son historique de prix restent ; il se rétablit depuis les Archives.' : 'Cet article n\'apparaît sur aucun ticket : il est effacé avec ses libellés appris, ses prix relevés, ses offres et sa photo. Cette suppression ne se défait pas.' }}"
+                  data-confirm-confirm-text-value="{{ lines > 0 ? 'Archiver' : 'Supprimer' }}">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                <input type="hidden" name="back" value="{{ back }}">
+                {{ icons.button('trash-can', 'Supprimer ' ~ name, 'danger', {}) }}
+            </form>
+        </span>
+    </td>
+</tr>

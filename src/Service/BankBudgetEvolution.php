@@ -13,28 +13,28 @@ use Doctrine\DBAL\Connection;
 /**
  * Graphique « Évolution : revenus, charges et prêts » de l'accueil Banque, mois par mois, comptes courants du foyer.
  *
- * Règles:
- * - mois passés: opérations réelles. Revenus = entrées de nature « revenu » (virements internes, emprunts reçus et
- *   retraits d'épargne exclus). Charges = opérations issues d'une récurrence et tous les virements vers un compte
- *   d'épargne; les autres dépenses (courses...) ne comptent pas. Prêts = échéances réelles;
- * - mois en cours: le réel ci-dessus, plus tout ce qui est encore prévu dans le mois (revenus prévus, échéances,
- *   récurrences, virements vers l'épargne, dépenses ponctuelles prévues);
- * - mois à venir: récurrences de revenu, de dépense et virements récurrents vers l'épargne ramenés au mois (une
- *   récurrence annuelle compte pour un douzième), dépenses ponctuelles prévues, échéanciers des prêts.
- * Reste à vivre = revenus - mensualités des prêts - charges. Taux d'endettement = mensualités des prêts / revenus.
+ * Regles:
+ * - mois passes: operations reelles. Revenus = entrees de nature « revenu » (virements internes, emprunts recus et
+ *   retraits d'epargne exclus). Charges = operations issues d'une recurrence et tous les virements vers un compte
+ *   d'epargne; les autres depenses (courses...) ne comptent pas. Prets = echeances reelles;
+ * - mois en cours: le reel ci-dessus, plus tout ce qui est encore prevu dans le mois (revenus prevus, echeances,
+ *   recurrences, virements vers l'epargne, depenses ponctuelles prevues);
+ * - mois a venir: recurrences de revenu, de depense et virements recurrents vers l'epargne ramenes au mois (une
+ *   recurrence annuelle compte pour un douzieme), depenses ponctuelles prevues, echeanciers des prets. Reste a vivre =
+ *   revenus - mensualites des prets - charges. Taux d'endettement = mensualites des prets / revenus.
  *
- * Charges anticipées: comptées dans les charges, dans le mois de leur période de paie (mois où elle se
- * termine). Mois passés: la dépense réelle rattachée; mois en cours: rattachée ou réservée; mois à venir: une par mois
- * attendu (une annuelle en entier dans son mois), sauf « N'aura pas lieu » (BankAnticipatedChargeReader).
+ * Charges anticipees: comptees dans les charges, dans le mois de leur periode de paie (mois ou elle se termine). Mois
+ * passes: la depense reelle rattachee; mois en cours: rattachee ou reservee; mois a venir: une par mois attendu (une
+ * annuelle en entier dans son mois), sauf « N'aura pas lieu » (BankAnticipatedChargeReader).
  *
- * Source unique: la fenêtre « Évolution » de la page Prêts et de la fiche d'un prêt reprend ces taux et
- * reste à vivre (BankLoanEvolution::attachBudget). Les mois commencent au premier mois complet de l'historique des
- * comptes courants: un premier mois commencé en cours de route (solde initial ou première opération après le 1er)
- * n'est pas affiché, ses chiffres seraient faux. Débuts et fins de prêt: ceux de BankLoanEvolution.
+ * Source unique: la fenetre « Évolution » de la page Prets et de la fiche d'un pret reprend ces taux et reste a vivre
+ * (BankLoanEvolution::attachBudget). Les mois commencent au premier mois complet de l'historique des comptes courants:
+ * un premier mois commence apres le 1er (date du solde initial ou de la premiere operation) n'est pas affiche, ses
+ * chiffres seraient incomplets. Debuts et fins de pret: ceux de BankLoanEvolution.
  */
 final class BankBudgetEvolution
 {
-    /** Au moins cinq ans à venir, pour le bouton « 5 ans », même sans prêt. */
+    /** Au moins cinq ans a venir, pour le bouton « 5 ans », meme sans pret. */
     private const MIN_FUTURE_MONTHS = 60;
 
     public function __construct(
@@ -48,10 +48,10 @@ final class BankBudgetEvolution
     }
 
     /**
-     * @param array<string, mixed> $overview   résultat de BankLoanCalculator::overview()
-     * @param array<string, mixed> $indicators résultat de BankDebtCapacityService::indicators()
-     * @param array<string, mixed>|null $loanData résultat de BankLoanEvolution::build() sans prêt ciblé, s'il est déjà
-     *                                            calculé (fenêtre de la page Prêts): il n'est pas refait
+     * @param array<string, mixed> $overview   resultat de BankLoanCalculator::overview()
+     * @param array<string, mixed> $indicators resultat de BankDebtCapacityService::indicators()
+     * @param array<string, mixed>|null $loanData resultat de BankLoanEvolution::build() sans pret cible, s'il est deja
+     *     calcule (fenetre de la page Prets): il n'est pas refait
      *
      * @return array<string, mixed>
      */
@@ -68,7 +68,7 @@ final class BankBudgetEvolution
         ));
         $accountIds = array_map(static fn (BankAccount $account): int => (int) $account->getId(), $accounts);
 
-        // Plage: du premier mois complet de l'historique à la fin du dernier prêt, cinq ans au moins.
+        // Plage: du premier mois complet de l'historique a la fin du dernier pret, cinq ans au moins.
         [$historyStart, $firstComplete, $partialMonth] = $this->history($user, $accounts);
         $first = $firstComplete !== null ? min($current, $firstComplete) : $current;
         if ($partialMonth !== null && $partialMonth >= $current) {
@@ -77,8 +77,8 @@ final class BankBudgetEvolution
         $last = $current->modify('+' . (self::MIN_FUTURE_MONTHS - 1) . ' months');
         $totals = $overview['totals'];
         $loanEnd = null;
-        // « Jusqu'à la fin »: la fin connue la plus tardive des prets en cours; ceux sans date de fin sont comptes a part
-        // et signales.
+        // « Jusqu'à la fin »: la fin connue la plus tardive des prets en cours; ceux sans date de fin sont comptes a
+        // part et signales.
         $openEnded = count(array_filter($overview[BankLoanCalculator::STATUS_ACTIVE] ?? [], static fn (array $row): bool => $row['end_date'] === null));
         if ($totals['count'] > 0 && $totals['debt_free_date'] instanceof \DateTimeInterface) {
             $loanEnd = \DateTimeImmutable::createFromInterface($totals['debt_free_date'])->modify('first day of this month');
@@ -103,7 +103,7 @@ final class BankBudgetEvolution
         $loans = $zeros;
         $charges = $zeros;
 
-        // Opérations: réelles jusqu'à la fin du mois en cours, prévues à partir du mois en cours.
+        // Operations: reelles jusqu'a la fin du mois en cours, prevues a partir du mois en cours.
         foreach ($accountIds === [] ? [] : $this->monthlySums($user, $accountIds, $current, $monthEnd) as $row) {
             $key = (string) $row['month'];
             if (!isset($index[$key])) {
@@ -122,12 +122,12 @@ final class BankBudgetEvolution
                 $loans[$position] += (float) $row['loans'];
                 $charges[$position] += (float) $row['recurring'] + (float) $row['savings'] + ($planned ? (float) $row['oneoff'] : 0.0);
             } elseif ($planned) {
-                // Mois à venir: seules les opérations ponctuelles prévues; les récurrences sont lissées plus bas.
+                // Mois a venir: seules les operations ponctuelles prevues; les recurrences sont lissees plus bas.
                 $charges[$position] += (float) $row['oneoff'] + (float) $row['oneoff_savings'];
             }
         }
 
-        // Mois à venir: récurrences ramenées au mois, entre leur premier et leur dernier mois.
+        // Mois a venir: recurrences ramenees au mois, entre leur premier et leur dernier mois.
         $next = $current->modify('+1 month');
         foreach ($this->ruleRepository->findActiveForUser($user) as $rule) {
             $target = self::ruleTarget($rule, $accountIds);
@@ -149,14 +149,14 @@ final class BankBudgetEvolution
             }
         }
 
-        // Charges anticipées, dans le mois de leur période.
+        // Charges anticipees, dans le mois de leur periode.
         $hasAnticipated = false;
         foreach ($this->anticipated->monthlyAmounts($user, $months, $currentKey, $accountIds) as $key => $amount) {
             $charges[$index[$key]] += $amount;
             $hasAnticipated = $hasAnticipated || $amount > 0.005;
         }
 
-        // Mois à venir: échéanciers des prêts en cours (différé compris, reports exclus).
+        // Mois a venir: echeanciers des prets en cours (differe compris, reports exclus).
         foreach ($overview[BankLoanCalculator::STATUS_ACTIVE] as $row) {
             foreach ($row['schedule'] as $item) {
                 $key = $item['date']->format('Y-m');
@@ -177,7 +177,7 @@ final class BankBudgetEvolution
             $ratio[] = $income[$position] > 0 ? round($loans[$position] / $income[$position] * 100, 1) : null;
         }
 
-        // Débuts et fins de prêt: les mêmes que dans la fenêtre des prêts, replacés sur ces mois.
+        // Debuts et fins de pret: les memes que dans la fenetre des prets, replaces sur ces mois.
         $loanData ??= $this->loanEvolution->build($user, $overview, $indicators, null, $today);
         $status = [];
         foreach ($loanData['loans'] as $loan) {
@@ -218,8 +218,8 @@ final class BankBudgetEvolution
     }
 
     /**
-     * Début de l'historique des comptes courants (solde initial ou première opération réelle, la plus ancienne des
-     * deux, sur l'ensemble des comptes), premier mois complet à afficher et mois incomplet écarté.
+     * Debut de l'historique des comptes courants (solde initial ou premiere operation reelle, la plus ancienne des
+     * deux, sur l'ensemble des comptes), premier mois complet a afficher et mois incomplet ecarte.
      *
      * @param list<BankAccount> $accounts comptes courants
      *
@@ -251,8 +251,8 @@ final class BankBudgetEvolution
         if ($firstOp === null) {
             return [$start, null, null];
         }
-        // Pas de mois vides avant la première opération; le mois où l'historique commence n'est complet que
-        // s'il commence le 1er.
+        // Pas de mois vides avant la premiere operation; le mois ou l'historique commence n'est complet que s'il
+        // commence le 1er.
         $firstMonth = $firstOp->modify('first day of this month');
         $startMonth = $start->modify('first day of this month');
         if ($startMonth < $firstMonth || $start->format('j') === '1') {
@@ -263,8 +263,8 @@ final class BankBudgetEvolution
     }
 
     /**
-     * Récurrence pas encore terminée à cette date (celles qui commencent plus tard comptent: une récurrence est
-     * souvent créée avec sa première échéance comme date de début).
+     * Recurrence pas encore terminee a cette date (celles qui commencent plus tard comptent: une recurrence est souvent
+     * creee avec sa premiere echeance comme date de debut).
      */
     public static function notEnded(BankRecurringRule $rule, \DateTimeImmutable $day): bool
     {
@@ -291,8 +291,8 @@ final class BankBudgetEvolution
     }
 
     /**
-     * Ce que compte une récurrence: un revenu, une charge (virements vers l'épargne compris), ou rien (compte non
-     * courant, virement entre comptes courants, retrait d'épargne). Même règle pour le graphique et pour les
+     * Ce que compte une recurrence: un revenu, une charge (virements vers l'epargne compris), ou rien (compte non
+     * courant, virement entre comptes courants, retrait d'epargne). Meme regle pour le graphique et pour les
      * indicateurs (BankDebtCapacityService::indicators).
      *
      * @param list<int> $accountIds comptes courants
@@ -315,8 +315,8 @@ final class BankBudgetEvolution
     }
 
     /**
-     * Sommes par mois et par statut des comptes courants: opérations réelles jusqu'à la fin du mois en cours,
-     * opérations prévues à partir du mois en cours.
+     * Sommes par mois et par statut des comptes courants: operations reelles jusqu'a la fin du mois en cours,
+     * operations prevues a partir du mois en cours.
      *
      * @param list<int> $accountIds
      *

@@ -79,7 +79,8 @@ final class KidCareFeaturesTest extends WebTestCase
         $generator = static::getContainer()->get(CareCycleGenerator::class);
         $monday = new \DateTimeImmutable('2026-12-14 06:00');
 
-        // Semaine du 14: 4 matins (mardi indisponible). Semaine du 21: le mercredi soir. Semaine du 28: 4 matins (1er janvier ferie).
+        // Semaine du 14: 4 matins (mardi indisponible). Semaine du 21: le mercredi soir. Semaine du 28: 4 matins (1er
+        // janvier ferie).
         self::assertSame(9, $generator->generate($this->user, $assignment, $monday));
         $days = array_map(static fn (Care $care): string => $care->getDate()->format('m-d') . ' ' . $care->getStartTime()->format('H:i'), $this->cares('2026-12-14', '2027-01-10'));
         self::assertSame(['12-14 07:00', '12-16 07:00', '12-17 07:00', '12-18 07:00', '12-23 17:00', '12-28 07:00', '12-29 07:00', '12-30 07:00', '12-31 07:00'], $days);
@@ -136,6 +137,20 @@ final class KidCareFeaturesTest extends WebTestCase
         self::assertSame(-5.0, $events[0]['amount']);
         self::assertStringContainsString(KidCareExtension::monthLabel($today->format('Y-m')), $events[0]['label']);
         self::assertEquals($today->modify('first day of next month')->modify('+4 days'), $events[0]['date']);
+    }
+
+    /** Une saisie refusee se dit avec une phrase de l'application, jamais avec le message d'une erreur de PHP. */
+    public function testARefusedDocumentDateIsSaidInPlainFrench(): void
+    {
+        $this->client->loginUser($this->user);
+        $path = '/nanny/' . $this->nanny->getPublicId() . '/documents';
+        $pdf = sys_get_temp_dir() . '/document-' . bin2hex(random_bytes(4)) . '.pdf';
+        file_put_contents($pdf, "%PDF-1.4\n%%EOF\n");
+        $crawler = $this->client->request('GET', $path);
+        $this->client->request('POST', $path, ['_token' => $crawler->filter('form[method="post"] input[name="_token"]')->first()->attr('value'), 'type' => 'contract', 'expires_at' => '2026-02-31x'], ['document' => new \Symfony\Component\HttpFoundation\File\UploadedFile($pdf, 'contrat.pdf', 'application/pdf', null, true)]);
+        @unlink($pdf);
+        self::assertStringContainsString('La date d\'expiration n\'est pas valide.', (string) json_encode(json_decode((string) $this->client->getCrawler()->filter('#flash-messages')->attr('data-flashes'), true), JSON_UNESCAPED_UNICODE));
+        self::assertStringNotContainsString('DateTime', (string) $this->client->getResponse()->getContent());
     }
 
     public function testAnUnavailabilityOffersToCancelTheCaresItCovers(): void
@@ -214,7 +229,7 @@ final class KidCareFeaturesTest extends WebTestCase
         $crawler = $this->client->request('GET', $path);
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Organisation des semaines', $crawler->filter('body')->text());
-        self::assertStringContainsString('4,00 € l\'heure', $crawler->filter('body')->text());
+        self::assertStringContainsString('4,00 € l\'heure', $crawler->filter('body')->text());
 
         $this->client->request('POST', $path . '/settings', [
             '_token' => $crawler->filter('form[action$="/settings"] input[name="_token"]')->attr('value'),
@@ -237,7 +252,7 @@ final class KidCareFeaturesTest extends WebTestCase
         self::assertGreaterThanOrEqual(10, count($created), 'Les deux semaines a venir sont entierement preparees.');
         self::assertSame('Léa', $created[0]->getMember()?->getName(), 'L\'enfant par defaut est porte par les gardes creees.');
 
-        // Les autres ecrans touches.
+        // Les autres ecrans concernes.
         foreach (['/' => 'Attendu pour le mois', '/account' => 'Zone scolaire', '/care-template' => 'Appliquer en lot', '/reports/kidcare?child=' . $child->getPublicId() => 'Bilan par année', '/bank/calendar' => 'paiement de nounou'] as $page => $text) {
             $crawler = $this->client->request('GET', $page);
             self::assertResponseIsSuccessful($page);
@@ -253,8 +268,8 @@ final class KidCareFeaturesTest extends WebTestCase
         $this->client->loginUser($this->user);
 
         $crawler = $this->client->request('GET', '/care-template');
-        self::assertStringContainsString('2 créneaux · 2,00 h · 8,00 € par semaine', $crawler->filter('body')->text());
-        self::assertStringContainsString('1 créneau · 1,50 h · 6,00 € par semaine', $crawler->filter('body')->text());
+        self::assertStringContainsString('2 créneaux · 2,00 h · 8,00 € par semaine', $crawler->filter('body')->text());
+        self::assertStringContainsString('1 créneau · 1,50 h · 6,00 € par semaine', $crawler->filter('body')->text());
         $start = new \DateTimeImmutable('monday next week');
         $post = fn () => $this->client->request('POST', '/care-template/apply-batch', [
             '_token' => $crawler->filter('form[action$="/apply-batch"] input[name="_token"]')->attr('value'),

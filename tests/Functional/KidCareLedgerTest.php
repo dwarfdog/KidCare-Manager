@@ -77,8 +77,8 @@ final class KidCareLedgerTest extends KernelTestCase
 
     public function testAPaymentShortOfTheDueIsCarriedToTheNextMonth(): void
     {
-        $this->care($this->twoMonthsAgo, '08:00', '12:00'); // 10,00
-        $this->care($this->lastMonth, '08:00', '10:00');    // 5,00
+        $this->care($this->twoMonthsAgo, '08:00', '12:00'); // 10,00.
+        $this->care($this->lastMonth, '08:00', '10:00');    // 5,00.
         $first = $this->payment($this->twoMonthsAgo);
         $this->ledger->addInstallment($this->user, $first, 9.0, new \DateTimeImmutable('today'), 'cash', 'acompte');
         self::assertSame(1.0, $first->getRemainingAmount());
@@ -95,7 +95,7 @@ final class KidCareLedgerTest extends KernelTestCase
 
     public function testARoundedPaymentLeavesANegativeCarry(): void
     {
-        $this->care($this->twoMonthsAgo, '08:00', '11:55'); // 3,92 h -> 9,80
+        $this->care($this->twoMonthsAgo, '08:00', '11:55'); // 3,92 h -> 9,80.
         $this->care($this->lastMonth, '08:00', '10:00');
         $first = $this->payment($this->twoMonthsAgo);
         $this->ledger->addInstallment($this->user, $first, 10.0, new \DateTimeImmutable('today'), 'cash', null);
@@ -230,12 +230,46 @@ final class KidCareLedgerTest extends KernelTestCase
         $this->entityManager->flush();
         self::assertSame(-4.0, $transaction->getAmount());
         self::assertSame('Nounou', $transaction->getCategory()?->getName());
+        self::assertNull($transaction->getMember());
 
         $bridge->deleteInstallmentTransaction($this->user, $installment);
         $this->ledger->removeInstallment($this->user, $installment);
         $this->entityManager->flush();
         self::assertSame(0.0, $payment->getPaidAmount());
         self::assertNull($this->entityManager->getRepository(\App\Entity\BankTransaction::class)->findOneBy(['user' => $this->user]));
+    }
+
+    /**
+     * L'operation reportee recoit la personne par defaut du compte; celles deja reportees ne changent pas, et cette
+     * personne seule ne demande aucune confirmation au retrait du versement.
+     */
+    public function testAReportedInstallmentTakesTheDefaultPersonOfItsAccount(): void
+    {
+        $this->care($this->lastMonth, '08:00', '12:00');
+        $payment = $this->payment($this->lastMonth);
+        $account = (new BankAccount())->setUser($this->user)->setEncryptedName((string) self::getContainer()->get(BankEncryptionService::class)->encrypt('Compte'))->setType(BankAccount::TYPE_CURRENT);
+        $category = (new BankCategory())->setUser($this->user)->setName('Nounou')->setType(BankCategory::TYPE_EXPENSE);
+        $member = (new \App\Entity\BankHouseholdMember())->setUser($this->user)->setName('Personne');
+        foreach ([$account, $category, $member] as $entity) {
+            $this->entityManager->persist($entity);
+        }
+        $this->entityManager->flush();
+        $bridge = self::getContainer()->get(KidCareBankBridge::class);
+        $report = fn (float $amount) => $bridge->createExpenseForInstallment($this->user, $this->ledger->addInstallment($this->user, $payment, $amount, new \DateTimeImmutable('today'), 'transfer', null), $account, null);
+
+        $older = $report(1.0);
+        $account->setDefaultMember($member);
+        $newer = $report(2.0);
+        $this->entityManager->flush();
+        self::assertSame([null, $member], [$older->getMember(), $newer->getMember()]);
+
+        $installment = $this->entityManager->getRepository(\App\Entity\MonthlyPaymentInstallment::class)->findOneBy(['bankTransaction' => $newer]);
+        self::assertNotNull($installment);
+        $removal = self::getContainer()->get(\App\Service\KidCareInstallmentRemoval::class);
+        self::assertNull($removal->confirmation($this->user, $installment));
+        $removal->remove($this->user, $installment);
+        $this->entityManager->flush();
+        self::assertSame([$older], $this->entityManager->getRepository(\App\Entity\BankTransaction::class)->findBy(['user' => $this->user]));
     }
 
     private function care(\DateTimeImmutable $day, string $start, string $end): Care

@@ -10,6 +10,7 @@ use App\Entity\CourseProduct;
 use App\Entity\CourseReceipt;
 use App\Entity\CourseReceiptLine;
 use App\Entity\CourseStore;
+use App\Entity\CourseSubcategory;
 use App\Entity\User;
 use App\Repository\BankTransactionRepository;
 use App\Repository\BankTransactionSplitRepository;
@@ -27,11 +28,12 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Support\Readable;
 
 /**
- * Recherche des produits par Claude (service remplace par une reponse connue, Open Food Facts aussi) et
- * catalogue par nom usuel: nom usuel et regroupement, marque, categorie (sauf celle choisie par
- * l'utilisateur), photo, fiches reunies quand c'est sûr, rapprochements proposes, vues et courbes.
+ * Recherche des produits par Claude (service remplace par une reponse connue, Open Food Facts aussi) et catalogue par
+ * nom usuel: nom usuel et regroupement, marque, categorie (sauf celle choisie a la main), photo, fiches reunies quand
+ * c'est sur, rapprochements proposes, vues et courbes.
  */
 final class CourseProductResearchTest extends WebTestCase
 {
@@ -58,16 +60,19 @@ final class CourseProductResearchTest extends WebTestCase
     {
         [$user, $account] = $this->fixture('research');
         $categories = static::getContainer()->get(CourseCategoryRepository::class);
-        $other = $categories->findOneBy(['user' => $user, 'name' => 'Autres']);
-        $toys = $categories->findOneBy(['user' => $user, 'name' => 'Jouets & Loisirs']);
+        $other = Readable::one($categories, 'name', 'Autres', ['user' => $user]);
+        $toys = Readable::one($categories, 'name', 'Jouets & Loisirs', ['user' => $user]);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $kaufland = $this->store($user, 'Kaufland Exempelstadt', 'Kaufland', 'DE');
         $milk = $this->product($user, 'Lait demi ecreme', $other);
         $milkAgain = $this->product($user, 'LAIT 1/2 ECR MILBONA 1L', $other);
         $milch = $this->product($user, 'K.Fettarme Milch', $other);
+        $sub = (new CourseSubcategory())->setUser($user)->setCategory($other)->setName('À trier');
+        $this->entityManager->persist($sub);
+        $milch->setSubcategory($sub);
         $milchMaybe = $this->product($user, 'KLC Milch 1,5%', $other);
         $odd = $this->product($user, 'ART 4711 DIV', $other);
-        // Une categorie que l'utilisateur a choisie lui-meme, meme surprenante, n'est pas remplacee.
+        // Une categorie choisie a la main, meme surprenante, n'est pas remplacee.
         $soap = $this->product($user, 'Savon doux', $toys)->setCategoryByUser(true);
         $operation = $this->operation($user, $account, 3.00, '2026-09-06', 'CB LIDL');
         $attached = $this->receipt($user, $lidl, '2026-09-05', [['Lait demi ecreme', $milk, 1.10], ['ART 4711 DIV', $odd, 1.90]], $operation);
@@ -95,7 +100,8 @@ final class CourseProductResearchTest extends WebTestCase
             $rows = [];
             foreach ($found as [, $id, $label]) {
                 [$name, $brand, $quantity, $unit, $category, $barcode, $confidence] = $known[$label];
-                $rows[] = ['id' => $id, 'usual_name' => $name, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'category' => $category, 'barcode' => $barcode, 'photo_barcode' => $barcode, 'source' => $barcode !== null ? 'open_food_facts' : 'knowledge', 'source_url' => null, 'confidence' => $confidence, 'same_article_as' => null, 'note' => ''];
+                // Deux fiches ne sont reunies d'office que si leur precision est ecrite et identique.
+                $rows[] = ['id' => $id, 'product_type' => $name, 'precision' => $brand === 'Milbona' ? 'demi-écrémé' : null, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'category' => $category, 'barcode' => $barcode, 'photo_barcode' => $barcode, 'source' => $barcode !== null ? 'open_food_facts' : 'knowledge', 'source_url' => null, 'confidence' => $confidence, 'same_article_as' => null, 'note' => ''];
             }
 
             return ['products' => $rows];
@@ -120,20 +126,24 @@ final class CourseProductResearchTest extends WebTestCase
         foreach ($products->findActiveForUser($user) as $product) {
             $active[$this->encryption->decrypt($product->getEncryptedName())] = $product;
         }
-        // Les deux fiches du meme lait Milbona (meme code-barres) sont reunies: une seule reste.
+        // Les deux fiches du meme lait Milbona (meme type, meme marque, meme contenu, meme precision) sont reunies: une
+        // seule reste.
         self::assertSame(1, $summary['merged']);
         self::assertCount(5, $active);
         self::assertTrue(isset($active['Lait demi ecreme']) xor isset($active['LAIT 1/2 ECR MILBONA 1L']));
         $kept = $active['Lait demi ecreme'] ?? $active['LAIT 1/2 ECR MILBONA 1L'];
         self::assertSame(['4056489000011', 'https://images.openfoodfacts.org/images/products/405/648/900/0011/front_fr.3.200.jpg', 1.0, 'l', 'Boissons'], [$kept->getBarcode(), $kept->getImageUrl(), $kept->getPackageQuantity(), $kept->getContentUnit(), $kept->getCategory()?->getName()]);
         self::assertSame('Milbona', $this->encryption->decrypt((string) $kept->getEncryptedBrand()));
+        // La fiche dit d'ou vient son contenu: « déduit par Claude ».
+        self::assertSame('claude', $kept->getContentSource());
+        self::assertSame(['Boissons', null], [$active['K.Fettarme Milch']->getCategory()?->getName(), $active['K.Fettarme Milch']->getSubcategory()?->getName()], 'La sous-categorie de l\'ancienne famille ne reste pas.');
         // Le lait allemand rejoint le meme nom usuel sans etre reuni: autre marque, meme groupe.
         self::assertSame($kept->getGroup()?->getId(), $active['K.Fettarme Milch']->getGroup()?->getId());
         self::assertSame('Lait demi-écrémé 1 L', $this->encryption->decrypt($kept->getGroup()->getEncryptedName()));
         // Recherche peu assuree: rien n'est change, mais le produit ne sera pas recherche a nouveau tout seul.
         self::assertSame([null, 'Autres', 'low'], [$active['ART 4711 DIV']->getGroup(), $active['ART 4711 DIV']->getCategory()?->getName(), $active['ART 4711 DIV']->getResearchConfidence()]);
         self::assertSame([], static::getContainer()->get(CourseProductResearcher::class)->pending($user));
-        // La categorie choisie par l'utilisateur est gardee; le nom usuel et la marque sont appliques.
+        // La categorie choisie a la main est gardee; le nom usuel et la marque sont appliques.
         self::assertSame(['Jouets & Loisirs', 'Savon doux 250 g'], [$active['Savon doux']->getCategory()?->getName(), $this->encryption->decrypt($active['Savon doux']->getGroup()->getEncryptedName())]);
         // Meme nom usuel et meme marque, contenance inconnue d'un cote: propose, pas applique.
         self::assertSame(1, $summary['proposed']);
@@ -162,7 +172,7 @@ final class CourseProductResearchTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/products');
         self::assertResponseIsSuccessful();
         $text = $crawler->filter('main')->text();
-        self::assertStringContainsString('2 noms usuels pour 5 articles', $text);
+        self::assertStringContainsString('2 types de produit pour 5 articles', $text);
         self::assertStringContainsString('1 rapprochement proposé', $text);
         // Le catalogue arrive avec la page: noms usuels, photo, et l'article reste sans nom.
         $items = array_column(json_decode($crawler->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR)['catalog']['items'], null, 'name');
@@ -179,21 +189,20 @@ final class CourseProductResearchTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/analytics?group=' . $kept->getGroup()->getPublicId());
         self::assertResponseIsSuccessful();
         $chart = json_decode((string) $crawler->filter('[data-controller="course-price-chart"]')->attr('data-course-price-chart-data-value'), true);
-        // Une des fiches allemandes n'a pas de contenance: tous les achats ne se ramenent pas au litre, la
-        // courbe reste donc a l'unite.
-        self::assertFalse($chart['byReference']);
-        self::assertSame('pièce', $chart['unitLabel']);
+        // La courbe d'un type suit son unite de comparaison (le litre). Une des fiches allemandes n'a pas de
+        // contenance: son achat est compte a part, hors de la courbe.
+        self::assertSame(['l', 1], [$chart['unitLabel'], $chart['skipped']]);
         $series = [];
         foreach ($chart['series'] as $serie) {
             $series[$serie['chain']] = array_column($serie['points'], 'y');
         }
         ksort($series);
-        self::assertSame(['Kaufland' => [0.95, 0.99], 'Lidl' => [1.1, 1.15]], $series);
+        self::assertSame(['Kaufland' => [0.95], 'Lidl' => [1.1, 1.15]], $series);
         self::assertStringContainsString('Prix le plus bas connu par enseigne', $crawler->filter('main')->text());
 
         // Accepter la proposition: les deux fiches allemandes n'en font plus qu'une.
         $crawler = $this->client->request('GET', '/courses/products/suggestions');
-        self::assertStringContainsString('Même nom usuel', $crawler->filter('main')->text());
+        self::assertStringContainsString('Même type de produit', $crawler->filter('main')->text());
         $this->client->submit($crawler->filter('form[action$="/accept"]')->form());
         self::assertResponseRedirects('/courses/products/suggestions');
         $crawler = $this->client->followRedirect();
@@ -202,11 +211,42 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertCount(4, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
     }
 
-    /** Une contenance changee sur le formulaire du produit est celle de l'utilisateur. */
+    /** Une contenance changee sur le formulaire du produit porte la marque de saisie manuelle. */
+    /** Tout ce que la recherche envoie est dit dans les reglages et sur la page de confidentialite. */
+    public function testWhatIsSentIsSaidInTheSettingsAndOnThePrivacyPage(): void
+    {
+        [$user] = $this->fixture('envoi');
+        $family = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Boissons', ['user' => $user]);
+        $milk = $this->product($user, 'Lait demi ecreme', $family)->setBarcode('4056489000011')->setUnitCount(6);
+        $this->receipt($user, $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR'), '2026-09-05', [['Lait demi ecreme', $milk, 1.10]]);
+        $this->entityManager->flush();
+        FakeOpenServicesHttpClient::$responses = ['/product/4056489000011' => ['status' => 1, 'product' => ['code' => '4056489000011', 'product_name_fr' => 'Lait', 'brands' => 'Milbona', 'quantity' => '6 l']]];
+        $instruction = '';
+        FakeProductAiClient::$responder = static function (string $asked) use (&$instruction): array {
+            $instruction = $asked;
+
+            return ['products' => []];
+        };
+        static::getContainer()->get(CourseProductResearcher::class)->research($user, [$milk]);
+        $sent = array_keys(json_decode(substr($instruction, (int) strpos($instruction, "Products to research:\n") + 22), true, 512, JSON_THROW_ON_ERROR)[0]);
+        $words = [
+            'labels' => 'libellés de ticket avec l\'enseigne et le pays', 'catalogue_name' => 'nom dans votre catalogue', 'barcode' => 'code-barres', 'open_food_facts_record' => 'fiche Open Food Facts de ce code', 'content' => 'contenu du paquet',
+            'unit_count' => 'nombre d\'unités', 'last_price' => 'dernier prix', 'current_category' => 'famille',
+        ];
+        self::assertEqualsCanonicalizing(['id', ...array_keys($words)], $sent);
+        $this->client->loginUser($user);
+        $settings = $this->client->request('GET', '/courses/settings')->filter('#recherche-produits')->text();
+        $page = $this->client->request('GET', '/privacy-policy')->filter('#services')->text();
+        foreach ([...$words, 'liste de vos familles', 'types de produit'] as $word) {
+            self::assertStringContainsString($word, $settings);
+            self::assertStringContainsString($word, $page);
+        }
+    }
+
     public function testAContentTypedOnTheProductFormIsTheUsersOwn(): void
     {
         [$user] = $this->fixture('contenance');
-        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
         $rice = $this->product($user, 'RIZ LONG', $other)->setPackageQuantity(1)->setContentUnit('kg')->setContentSource('claude');
         $this->entityManager->flush();
         $this->client->loginUser($user);
@@ -226,18 +266,18 @@ final class CourseProductResearchTest extends WebTestCase
         // Enregistrer sans toucher a la contenance: elle reste celle que Claude a posee.
         $saved = $save(['brand' => 'Golden Sun']);
         self::assertSame([1.0, 'kg', 'claude'], [$saved->getPackageQuantity(), $saved->getContentUnit(), $saved->getContentSource()]);
-        // Corrigee a la main: elle devient celle de l'utilisateur, que Claude ne remplace pas.
-        $saved = $save(['packageQuantity' => '2']);
+        // Corrigee a la main: elle porte la marque de saisie manuelle, et Claude ne la remplace pas.
+        $saved = $save(['unitQuantity' => '2']);
         self::assertSame([2.0, 'kg', 'user'], [$saved->getPackageQuantity(), $saved->getContentUnit(), $saved->getContentSource()]);
         // Videe: plus de contenance, donc plus d'origine.
-        $saved = $save(['packageQuantity' => '']);
+        $saved = $save(['unitQuantity' => '']);
         self::assertSame([null, null], [$saved->getPackageQuantity(), $saved->getContentSource()]);
     }
 
     public function testABarcodeNotReadOnATicketOrAnUnsureSizeIsProposedNotApplied(): void
     {
         [$user] = $this->fixture('prudence');
-        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $ground = $this->product($user, 'CAFE MOULU', $other);
         // Une marque deja ecrite sur la fiche n'est jamais remplacee par celle que trouve la recherche.
@@ -252,7 +292,7 @@ final class CourseProductResearchTest extends WebTestCase
         ];
         FakeProductAiClient::$responder = static function (string $instruction): array {
             preg_match_all('/"id": "(p\d+)",\s+"labels": \[\s+\{\s+"label": "([^"]+)"/', $instruction, $found, PREG_SET_ORDER);
-            // Claude donne le meme code-barres a deux articles differents, et n'est pas sûr de la taille du riz.
+            // Claude donne le meme code-barres a deux articles differents, et n'est pas sur de la taille du riz.
             $known = [
                 'CAFE MOULU' => ['Café moulu 250 g', 'Bellarom', 250, 'g', '4056489000028', 'high'],
                 'CAFE GRAINS' => ['Café en grains 1 kg', 'Bellarom', 1, 'kg', '4056489000028', 'high'],
@@ -261,7 +301,7 @@ final class CourseProductResearchTest extends WebTestCase
             $rows = [];
             foreach ($found as [, $id, $label]) {
                 [$name, $brand, $quantity, $unit, $barcode, $confidence] = $known[$label];
-                $rows[] = ['id' => $id, 'usual_name' => $name, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'category' => 'Autres', 'barcode' => $barcode, 'photo_barcode' => null, 'source' => $barcode !== null ? 'open_food_facts' : 'knowledge', 'source_url' => null, 'confidence' => $confidence, 'same_article_as' => null, 'note' => ''];
+                $rows[] = ['id' => $id, 'product_type' => $name, 'precision' => null, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'category' => 'Autres', 'barcode' => $barcode, 'photo_barcode' => null, 'source' => $barcode !== null ? 'open_food_facts' : 'knowledge', 'source_url' => null, 'confidence' => $confidence, 'same_article_as' => null, 'note' => ''];
             }
 
             return ['products' => $rows];
@@ -286,7 +326,7 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertNull($active['RIZ LONG']->getPackageQuantity());
         self::assertSame(['quantity' => 1.0, 'unit' => 'kg'], $active['RIZ LONG']->getProposedContent());
         self::assertSame('Riz long', $this->encryption->decrypt($active['RIZ LONG']->getGroup()->getEncryptedName()));
-        // Marque: posee seulement quand la recherche est sûre, et jamais a la place d'une marque deja ecrite.
+        // Marque: posee seulement quand la recherche est sure, et jamais a la place d'une marque deja ecrite.
         self::assertNull($active['RIZ LONG']->getEncryptedBrand());
         self::assertSame('Bellarom', $this->encryption->decrypt((string) $active['CAFE MOULU']->getEncryptedBrand()));
         self::assertSame('Maison du café', $this->encryption->decrypt((string) $active['CAFE GRAINS']->getEncryptedBrand()));
@@ -306,11 +346,47 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertCount(2, static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user));
     }
 
+    /** Contenu total et nombre d'unites: enregistres quand la reponse est sure, proposes sinon, jamais sur une saisie. */
+    public function testTheTotalContentAndTheNumberOfUnitsAreAskedAndStoredTogether(): void
+    {
+        [$user] = $this->fixture('lots');
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
+        $eggs = (new \App\Entity\CourseProductGroup())->setUser($user)->setEncryptedName((string) $this->encryption->encrypt('Œufs'))->setCompare('unit', 'œuf');
+        $this->entityManager->persist($eggs);
+        $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
+        $products = [];
+        foreach (['EAU PACK' => null, 'EAU SEULE' => null, 'EAU SAISIE' => null, 'OEUFS SURS' => $eggs, 'OEUFS ESTIMES' => $eggs, 'JUS ESTIME' => null] as $label => $group) {
+            $products[$label] = $this->product($user, $label, $other)->setGroup($group);
+        }
+        $products['EAU SAISIE']->setPackageQuantity(8)->setContentUnit('l')->setContentSource('user');
+        $this->receipt($user, $lidl, '2026-09-05', array_map(static fn (string $label, CourseProduct $product): array => [$label, $product, 2.0], array_keys($products), $products));
+        $this->entityManager->flush();
+        FakeProductAiClient::$responder = static function (string $instruction): array {
+            preg_match_all('/"id": "(p\d+)",\s+"labels": \[\s+\{\s+"label": "([^"]+)"/', $instruction, $found, PREG_SET_ORDER);
+            $known = ['EAU PACK' => [9, 'l', 6, 'high'], 'EAU SEULE' => [1.5, 'l', 1, 'high'], 'EAU SAISIE' => [9, 'l', 6, 'high'], 'OEUFS SURS' => [null, null, 12, 'high'], 'OEUFS ESTIMES' => [600, 'g', 10, 'medium'], 'JUS ESTIME' => [6, 'l', 6, 'medium']];
+
+            return ['products' => array_map(static fn (array $row): array => ['id' => $row[1], 'product_type' => str_starts_with($row[2], 'OEUFS') ? 'Œufs' : 'Boisson ' . $row[2], 'precision' => null, 'brand' => null, 'content_quantity' => $known[$row[2]][0], 'content_unit' => $known[$row[2]][1], 'unit_count' => $known[$row[2]][2], 'category' => 'Autres', 'barcode' => null, 'photo_barcode' => null, 'source' => 'knowledge', 'source_url' => null, 'confidence' => $known[$row[2]][3], 'same_article_as' => null, 'note' => ''], $found)];
+        };
+        static::getContainer()->get(CourseProductResearcher::class)->research($user, array_values($products));
+        $this->entityManager->clear();
+        $stored = [];
+        foreach (static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($user) as $product) {
+            $stored[$this->encryption->decrypt($product->getEncryptedName())] = [$product->getPackageQuantity(), $product->getUnitCount(), $product->getContentSource(), $product->getProposedContent()['quantity'] ?? null, $product->getProposedCount()];
+        }
+        self::assertSame([9.0, 6.0, 'claude', null, null], $stored['EAU PACK']);
+        self::assertSame([1.5, null, 'claude', null, null], $stored['EAU SEULE']);
+        self::assertSame([8.0, 6.0, 'user', null, null], $stored['EAU SAISIE']);
+        self::assertSame([null, 12.0, 'claude', null, null], $stored['OEUFS SURS']);
+        self::assertSame([null, null, null, null, 10.0], $stored['OEUFS ESTIMES']);
+        self::assertSame([null, null, null, 6.0, null], $stored['JUS ESTIME']);
+        self::assertStringContainsString('"unit_count": null', FakeProductAiClient::$calls[0]['instruction']);
+    }
+
     public function testTheUsualNameIsEditedByHandAndAutomaticResearchFollowsTheSettings(): void
     {
         [$user] = $this->fixture('manual');
         $categories = static::getContainer()->get(CourseCategoryRepository::class);
-        $other = $categories->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $other = Readable::one($categories, 'name', 'Autres', ['user' => $user]);
         $store = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $pasta = $this->product($user, 'Fusilli 500g', $other);
         $pastaToo = $this->product($user, 'PATES FUSILLI', $other);
@@ -320,7 +396,7 @@ final class CourseProductResearchTest extends WebTestCase
 
         // Sans cle (aucune reponse posee): la recherche est eteinte, la page le dit, rien ne part.
         $crawler = $this->client->request('GET', '/courses/products');
-        self::assertStringContainsString('2 produits jamais recherchés : la clé de l\'API Claude n\'est pas posée', $crawler->filter('main')->text());
+        self::assertStringContainsString('2 articles jamais recherchés : la clé de l\'API Claude n\'est pas posée', $crawler->filter('main')->text());
         self::assertCount(0, $crawler->filter('form[action$="/products/research"]'));
         $researcher = static fn (): CourseProductResearcher => static::getContainer()->get(CourseProductResearcher::class);
         // Apres une page, les services sont neufs: l'utilisateur est relu a chaque fois.
@@ -328,7 +404,7 @@ final class CourseProductResearchTest extends WebTestCase
         self::assertSame(0, $researcher()->automaticAllowance($owner()));
 
         // Nom usuel et categorie saisis a la main: le produit rejoint son groupe, sa categorie devient la sienne.
-        $salty = $categories->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $salty = Readable::one($categories, 'name', 'Épicerie salée', ['user' => $user]);
         foreach ([$pasta, $pastaToo] as $product) {
             $crawler = $this->client->request('GET', '/courses/products/' . $product->getPublicId() . '/edit');
             $form = $crawler->filter('form[name="course_product"]')->form();
@@ -363,13 +439,22 @@ final class CourseProductResearchTest extends WebTestCase
 
         // Les reglages montrent la recherche et son compteur (8 produits, sans plafond en nombre), et s'enregistrent.
         $crawler = $this->client->request('GET', '/courses/settings');
-        self::assertSame('8', trim($crawler->filter('dl')->eq(1)->filter('dd')->eq(1)->text()));
+        self::assertSame('8', trim($crawler->filter('#recherche-produits dl dd')->eq(1)->text()));
         self::assertCount(0, $crawler->filter('[name="productResearchMonthlyCap"], [name="aiMonthlyCap"]'));
         $form = $crawler->filter('main form')->reduce(static fn ($node): bool => $node->filter('[name="aiModel"]')->count() > 0)->form();
         $this->client->submit($form);
         self::assertResponseRedirects('/courses/settings');
         static::getContainer()->get(EntityManagerInterface::class)->clear();
         self::assertSame(CourseProductResearcher::AUTO_UNLIMITED, $researcher()->automaticAllowance($owner()));
+
+        // Deux recherches de suite: meme outil, memes consignes, memes familles et types en tete, relus dans le cache.
+        foreach (static::getContainer()->get(CourseProductRepository::class)->findActiveForUser($owner()) as $product) {
+            $researcher()->research($owner(), [$product]);
+        }
+        self::assertCount(2, FakeProductAiClient::$calls);
+        self::assertStringStartsWith('Categories:', FakeProductAiClient::$calls[0]['stable']);
+        self::assertSame(FakeProductAiClient::$calls[0]['prefix'], FakeProductAiClient::$calls[1]['prefix']);
+        static::getContainer()->get(EntityManagerInterface::class)->clear();
 
         // Palier retire: plus aucune recherche sans le demander.
         static::getContainer()->get(\App\Service\Course\Ai\CourseAiBudget::class)->withdraw($owner());
@@ -382,10 +467,53 @@ final class CourseProductResearchTest extends WebTestCase
      * Recherche interrompue apres un premier tour deja facture (reseau coupe pendant le second): l'erreur
      * est dite, et le cout des tours rendus est inscrit au budget du compte.
      */
+    /**
+     * Deux clics, deux onglets, ou un clic pendant la recherche de l'ouvrier: une seule recherche payante a la fois par
+     * compte.
+     */
+    public function testASecondSearchNeverStartsWhileOneRunsForTheSameAccount(): void
+    {
+        [$user] = $this->fixture('double');
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
+        $pasta = $this->product($user, 'Fusilli 500g', $other);
+        $this->entityManager->flush();
+        FakeProductAiClient::$responder = static fn (): array => ['products' => [['id' => 'p1', 'product_type' => 'Pâtes', 'precision' => 'fusilli', 'brand' => null, 'content_quantity' => null, 'content_unit' => null, 'category' => 'Autres', 'barcode' => null, 'photo_barcode' => null, 'source' => 'knowledge', 'source_url' => null, 'confidence' => 'low', 'same_article_as' => null, 'note' => '']]];
+        $this->client->disableReboot();
+        $this->client->loginUser($user);
+        $form = $this->client->request('GET', '/courses/products/' . $pasta->getPublicId() . '/edit')->filter('form[action$="/research"]')->form();
+        $command = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel))->find('app:courses:research-products'));
+
+        $lock = static::getContainer()->get(\App\Service\Course\CourseQueue::class)->taskLock('research_' . $user->getId());
+        self::assertTrue($lock->acquire());
+        try {
+            $this->client->submit($form);
+            self::assertResponseRedirects();
+            self::assertStringContainsString('déjà en cours', (string) json_encode(json_decode((string) $this->client->followRedirect()->filter('#flash-messages')->attr('data-flashes'), true), JSON_UNESCAPED_UNICODE));
+            self::assertSame(0, $command->execute(['--user' => (string) $user->getId()]));
+            self::assertStringContainsString('déjà en cours', $command->getDisplay());
+            self::assertSame([], FakeProductAiClient::$calls);
+            // Le rangement immediat des memes articles attend lui aussi.
+            $tidy = new \Symfony\Component\Console\Tester\CommandTester((new \Symfony\Bundle\FrameworkBundle\Console\Application(self::$kernel))->find('app:courses:tidy-catalogue'));
+            self::assertSame(0, $tidy->execute(['--user' => (string) $user->getId(), '--pending' => true]));
+            self::assertStringContainsString('déjà en cours', (string) preg_replace('/\s+/', ' ', $tidy->getDisplay()));
+            self::assertSame([], FakeProductAiClient::$asked);
+        } finally {
+            $lock->release();
+        }
+
+        $this->client->submit($form);
+        self::assertCount(1, FakeProductAiClient::$calls);
+        // La file lance la meme commande: elle n'est pas arretee par son propre verrou, et rend le sien.
+        static::getContainer()->get(\App\MessageHandler\Course\ResearchProductsHandler::class)(new \App\Message\Course\ResearchProducts((int) $user->getId(), false));
+        $again = static::getContainer()->get(\App\Service\Course\CourseQueue::class)->taskLock('research_' . $user->getId());
+        self::assertTrue($again->acquire());
+        $again->release();
+    }
+
     public function testAResearchCutAfterABilledTurnIsCountedInTheBudget(): void
     {
         [$user] = $this->fixture('coupure');
-        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
         $store = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $pasta = $this->product($user, 'Fusilli 500g', $other);
         $this->receipt($user, $store, '2026-09-05', [['Fusilli 500g', $pasta, 0.89]]);

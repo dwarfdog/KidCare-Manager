@@ -61,7 +61,7 @@
             <article id="bank-transaction-{{ transaction.publicId }}" tabindex="-1" class="bank-transaction-row grid grid-cols-1 gap-2 px-5 py-3 hover:bg-slate-50 sm:grid-cols-[5.5rem_minmax(0,1fr)_auto] sm:items-center">
                 <div class="text-sm font-medium text-slate-500">{{ transaction.date|date('d/m/Y') }}</div>
                 <div class="min-w-0">
-                    <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="block truncate font-medium text-slate-950 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
+                    <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="tap-line block truncate font-medium text-slate-950 hover:text-brand-700">{{ transactionManager.label(transaction) }}</a>
                     <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
                         {% if transaction.category %}<span class="inline-flex items-center gap-1">{{ include('bank/_category_icon.html.twig', {icon: transaction.category.icon, color: transaction.category.color, size: 'h-5 w-5'}) }} {{ transaction.category.name }}</span>{% else %}<span class="text-slate-500">Sans catégorie</span>{% endif %}
                         {{ include('bank/_transaction_origin.html.twig', {transaction: transaction}) }}

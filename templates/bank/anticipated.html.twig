@@ -33,7 +33,8 @@
     </div>
 
     <section class="min-w-0 rounded-lg border border-slate-200 bg-white">
-        {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur telephone. #}
+        {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur
+           telephone. #}
         <div class="relative overflow-x-auto">
             <table class="min-w-full text-sm">
                 <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
@@ -53,7 +54,7 @@
                             <td class="max-w-[16rem] px-5 py-2">
                                 <span class="flex items-center gap-2">
                                     {% if charge.category %}<span data-tippy-content="{{ charge.category.name }}">{{ include('bank/_category_icon.html.twig', {icon: charge.category.icon, color: charge.category.color, size: 'h-4 w-4'}) }}</span>{% endif %}
-                                    <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
+                                    <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="tap-line truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
                                     {% if charge.member %}<span class="h-2 w-2 shrink-0 rounded-full" style="background: {{ charge.member.color }}" data-tippy-content="Pour {{ charge.member.name }}"></span>{% endif %}
                                 </span>
                                 <span class="mt-0.5 block text-xs text-slate-500">{{ row.frequency_label }} · {{ accountManager.displayName(charge.account) }}{% if charge.endDate %} · jusqu'au {{ charge.endDate|date('d/m/Y') }}{% endif %}</span>
@@ -64,7 +65,7 @@
                                 <td class="whitespace-nowrap px-3 py-2">
                                     {% if cell.state == 'attached' %}
                                         <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-800"><i class="fa-solid fa-check text-xs" aria-hidden="true"></i> Dépense rattachée</span>
-                                        <a href="{{ path('app_bank_transaction_edit', {publicId: cell.expense.publicId}) }}" class="mt-1 block text-xs text-slate-600 hover:text-brand-700"><span class="tabular-nums">{{ ui.eur(cell.expense.amount|abs) }}</span> le {{ cell.expense.date|date('d/m/Y') }}</a>
+                                        <a href="{{ path('app_bank_transaction_edit', {publicId: cell.expense.publicId}) }}" class="tap-box mt-1 block text-xs text-slate-600 hover:text-brand-700"><span class="tabular-nums">{{ ui.eur(cell.expense.amount|abs) }}</span> le {{ cell.expense.date|date('d/m/Y') }}</a>
                                     {% elseif cell.state == 'reserved' %}
                                         <span class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Montant réservé dans le reste à vivre jusqu'à la dépense réelle"><i class="fa-solid fa-hourglass-half text-xs" aria-hidden="true"></i> Réservée{% if cell.reservation and (cell.reservation.amount|abs) != charge.amount %} · {{ ui.eur(cell.reservation.amount|abs) }}{% endif %}</span>
                                         <div class="mt-1">{{ ui.confirm_button(
@@ -74,7 +75,7 @@
                                             '« ' ~ row.label ~ ' » n\'aura pas lieu ?',
                                             'Période ' ~ a.range(cell.period) ~ ' : sa réservation est retirée du reste à vivre et des prévisions. Vous pourrez revenir en arrière tant que la période n\'est pas terminée.',
                                             'N\'aura pas lieu',
-                                            'inline-flex min-h-[32px] max-md:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white',
+                                            'inline-flex min-h-[32px] touch:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white',
                                             'ban',
                                             {period: cell.period.key},
                                             'N\'aura pas lieu : ' ~ row.label ~ ', période ' ~ a.range(cell.period)
@@ -84,15 +85,15 @@
                                         <form method="post" action="{{ path('app_bank_anticipated_unskip', {publicId: charge.publicId}) }}" class="mt-1">
                                             <input type="hidden" name="_token" value="{{ token }}">
                                             <input type="hidden" name="period" value="{{ cell.period.key }}">
-                                            <button class="inline-flex min-h-[32px] max-md:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white" aria-label="Elle aura lieu : {{ row.label }}, période {{ a.range(cell.period) }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Elle aura lieu</button>
+                                            <button class="inline-flex min-h-[32px] touch:min-h-[2.75rem] items-center gap-1 rounded-md border border-slate-300 px-2 text-xs font-medium text-slate-700 hover:bg-white" aria-label="Elle aura lieu : {{ row.label }}, période {{ a.range(cell.period) }}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Elle aura lieu</button>
                                         </form>
                                     {% else %}
-                                        <span class="text-slate-400" aria-hidden="true" data-tippy-content="{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}">—</span><span class="sr-only">{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}</span>
+                                        <span class="text-slate-600" aria-hidden="true" data-tippy-content="{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}">—</span><span class="sr-only">{{ charge.yearly ? 'Charge annuelle : pas attendue sur cette période' : 'En dehors des dates de la charge' }}</span>
                                     {% endif %}
                                 </td>
                             {% endfor %}
                             <td class="whitespace-nowrap px-5 py-2 text-right">
-                                <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="inline-flex h-9 w-9 max-md:h-11 max-md:w-11 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                                <a href="{{ path('app_bank_anticipated_edit', {publicId: charge.publicId}) }}" class="tap-box inline-flex h-9 w-9 touch:h-11 touch:w-11 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
                             </td>
                         </tr>
                     {% else %}

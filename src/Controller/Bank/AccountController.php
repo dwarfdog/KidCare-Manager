@@ -12,11 +12,13 @@ use App\Service\BankAnticipatedChargeManager;
 use App\Service\BankChoiceProvider;
 use App\Service\BankLoanCalculator;
 use App\Service\BankLoanScheduleGenerator;
+use App\Service\BankOperationsWrite;
 use App\Service\BankRecurringRuleManager;
 use App\Service\BankRequestResolver;
 use App\Service\BankStatisticsService;
 use App\Service\BankTransactionListRequest;
 use App\Service\BankTransactionManager;
+use App\Service\FrenchCount;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -62,6 +64,7 @@ final class AccountController extends AbstractController
     }
 
     #[Route('/accounts/new', name: 'account_new', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function accountNew(Request $request, BankLoanScheduleGenerator $loanScheduleGenerator): Response
     {
         $user = $this->currentUser();
@@ -90,6 +93,7 @@ final class AccountController extends AbstractController
     }
 
     #[Route('/accounts/{publicId}/edit', name: 'account_edit', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function accountEdit(string $publicId, Request $request, BankLoanScheduleGenerator $loanScheduleGenerator): Response
     {
         $user = $this->currentUser();
@@ -125,7 +129,8 @@ final class AccountController extends AbstractController
             'debit_account_choices' => $this->choices->debitAccounts($user, $account),
             'loan_category_choices' => $this->choices->expenseCategories($user, $account->getLoanCategory()),
             'member_choices' => $this->choices->members($user),
-            // Interets ou assurance ajoutes au capital pendant un differe: le capital peut depasser le montant emprunte.
+            // Interets ou assurance ajoutes au capital pendant un differe: le capital peut depasser le montant
+            // emprunte.
             'loan_capitalizes' => $account->hasLoanDeferral() && (!$account->isLoanDeferralInterestPaid() || $account->isLoanDeferralInsuranceToCapital()),
         ]);
         $form->handleRequest($request);
@@ -181,6 +186,7 @@ final class AccountController extends AbstractController
     }
 
     #[Route('/accounts/{publicId}/archive', name: 'account_archive', methods: ['POST'])]
+    #[BankOperationsWrite]
     public function accountArchive(string $publicId, Request $request, BankRecurringRuleManager $ruleManager, BankLoanScheduleGenerator $loanScheduleGenerator, BankAnticipatedChargeManager $anticipatedManager): Response
     {
         $this->requireCsrf($request, 'bank_account_archive_' . $publicId);
@@ -201,7 +207,7 @@ final class AccountController extends AbstractController
         $loanScheduleGenerator->synchronizeForUser($user);
         $this->entityManager->flush();
 
-        $this->addFlash('warning', sprintf('Le compte a été archivé pour mémoire.%s%s', $rules > 0 ? sprintf(' %d récurrence(s) désactivée(s).', $rules) : '', $charges > 0 ? sprintf(' %d charge(s) anticipée(s) arrêtée(s).', $charges) : ''));
+        $this->addFlash('warning', sprintf('Le compte a été archivé pour mémoire.%s%s', $rules > 0 ? FrenchCount::format(' %d récurrence(s) désactivée(s).', $rules) : '', $charges > 0 ? FrenchCount::format(' %d charge(s) anticipée(s) arrêtée(s).', $charges) : ''));
 
         return $this->redirectToRoute('app_bank_accounts');
     }

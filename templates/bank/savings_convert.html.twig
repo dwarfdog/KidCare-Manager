@@ -27,20 +27,20 @@
 
     {% if category %}
         {% if rows %}
-            <form method="post" action="{{ path('app_bank_savings_convert', {category: category.publicId}) }}" class="rounded-lg border border-slate-200 bg-white" x-data="{ all: false }">
+            <form method="post" action="{{ path('app_bank_savings_convert', {category: category.publicId}) }}" class="rounded-lg border border-slate-200 bg-white" x-data="{ all: false }"><input type="hidden" name="_form_start" value="1">
                 <input type="hidden" name="_token" value="{{ csrf_token('bank_savings_convert') }}">
                 <div class="overflow-x-auto">
                     <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200 text-sm">
                         <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
                             <tr>
-                                <th class="w-10 py-3 pl-5 pr-1"><input type="checkbox" x-model="all" @change="$root.querySelectorAll('input[name=\'ids[]\']').forEach((box) => box.checked = all)" aria-label="Tout cocher" class="h-4 w-4 rounded border-slate-300"></th>
+                                <th class="w-10 py-3 pl-5 pr-1"><label class="tap-check"><input type="checkbox" x-model="all" @change="$root.querySelectorAll('input[name=\'ids[]\']').forEach((box) => box.checked = all)" aria-label="Tout cocher" class="h-4 w-4 rounded border-slate-300"></label></th>
                                 <th data-table-sort-target="header" data-sort="date" class="px-3 py-3">Date</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-3">Libellé</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-3">Compte</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-3">État</th><th data-table-sort-target="header" data-sort="number" class="px-5 py-3 text-right">Montant</th>
                             </tr>
                         </thead>
                         <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
                             {% for row in rows %}
                                 <tr>
-                                    <td class="py-2 pl-5 pr-1"><input type="checkbox" name="ids[]" value="{{ row.transaction.publicId }}" aria-label="Cocher {{ row.label }}" class="h-4 w-4 rounded border-slate-300"></td>
+                                    <td class="py-2 pl-5 pr-1"><label class="tap-check"><input type="checkbox" name="ids[]" value="{{ row.transaction.publicId }}" {{ typed and row.transaction.publicId in typed.ids ? 'checked' }} aria-label="Cocher {{ row.label }}" class="h-4 w-4 rounded border-slate-300"></label></td>
                                     <td class="whitespace-nowrap px-3 py-2 text-slate-500">{{ row.transaction.date|date('d/m/Y') }}</td>
                                     <td class="max-w-xs truncate px-3 py-2 font-medium text-slate-900">{{ row.label }}{% if row.transaction.recurringRule %} <span class="text-xs font-normal text-slate-500">· récurrence</span>{% endif %}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ accountManager.displayName(row.transaction.account) }}</td>
@@ -55,25 +55,25 @@
                     <label class="block text-sm font-medium text-slate-700">Livret concerné
                         <select name="target" required class="mt-1 block w-72 max-w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
                             <option value="">— Choisir —</option>
-                            {% for account in savingsAccounts %}<option value="{{ account.publicId }}">{{ accountManager.displayName(account) }}</option>{% endfor %}
+                            {% for account in savingsAccounts %}<option value="{{ account.publicId }}" {{ typed.target|default('') == account.publicId ? 'selected' }}>{{ accountManager.displayName(account) }}</option>{% endfor %}
                             {% if accounts|length > savingsAccounts|length %}
                                 <optgroup label="Autres comptes">
-                                    {% for account in accounts %}{% if not account.savings %}<option value="{{ account.publicId }}">{{ accountManager.displayName(account) }}</option>{% endif %}{% endfor %}
+                                    {% for account in accounts %}{% if not account.savings %}<option value="{{ account.publicId }}" {{ typed.target|default('') == account.publicId ? 'selected' }}>{{ accountManager.displayName(account) }}</option>{% endif %}{% endfor %}
                                 </optgroup>
                             {% endif %}
                         </select>
                     </label>
                     <label class="flex items-start gap-2 text-sm text-slate-700">
-                        <input type="checkbox" name="keep_balance" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300">
+                        <input type="checkbox" name="keep_balance" value="1" {{ typed is null or typed.keep_balance is defined ? 'checked' }} class="mt-0.5 h-4 w-4 rounded border-slate-300">
                         <span>Le solde que j'ai saisi pour ce livret tient déjà compte de ces mouvements. <span class="text-slate-500">Son solde actuel ne changera pas : seul son solde de départ est recalculé. Décoche si le solde saisi date d'avant ces mouvements.</span></span>
                     </label>
                     <label class="flex items-start gap-2 text-sm text-slate-700">
-                        <input type="checkbox" name="update_rules" value="1" checked class="mt-0.5 h-4 w-4 rounded border-slate-300">
+                        <input type="checkbox" name="update_rules" value="1" {{ typed is null or typed.update_rules is defined ? 'checked' }} class="mt-0.5 h-4 w-4 rounded border-slate-300">
                         <span>Les récurrences concernées verseront désormais sur ce livret. <span class="text-slate-500">Leurs prochaines échéances seront des virements, plus des dépenses.</span></span>
                     </label>
                     <button class="btn btn-primary" {{ accounts|length < 2 ? 'disabled' }}><i class="fa-solid fa-right-left"></i> Transformer en virements</button>
                 </div>
-            </form>
+            <input type="hidden" name="_form_end" value="1"></form>
         {% else %}
             <p class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-8 text-center text-sm text-slate-500">Aucune dépense ni entrée dans « {{ category.name }} » : tout y est déjà en virements, ou la catégorie est vide.</p>
         {% endif %}

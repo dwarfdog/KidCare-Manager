@@ -1,23 +1,21 @@
 monolog:
     channels:
-        - deprecation # Deprecations are logged in the dedicated "deprecation" channel when it exists
+        - deprecation # Les avis d'obsolescence vont dans le canal dedie « deprecation » quand il existe.
 
 when@dev:
     monolog:
         handlers:
+            # Un fichier par jour (var/log/dev-AAAA-MM-JJ.log), les 3 derniers gardes: la taille des journaux reste
+            # limitee.
             main:
-                type: stream
+                type: rotating_file
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
+                max_files: 3
                 level: debug
-                channels: ["!event"]
-            # uncomment to get logging in your browser
-            # you may have to allow bigger header sizes in your Web server configuration
-            #firephp:
-            #    type: firephp
-            #    level: info
-            #chromephp:
-            #    type: chromephp
-            #    level: info
+                # Sans les requetes SQL: leurs valeurs (libelles, magasins...) s'y ecriraient en clair. Sans les
+                # demandes aux services exterieurs (http_client): leur adresse porte la commune ou le texte cherche. Les
+                # adresses des pages y perdent ce qui suit le « ? » (App\Service\QueryStringLogProcessor).
+                channels: ["!event", "!doctrine", "!http_client"]
             console:
                 type: console
                 process_psr_3_messages: false
@@ -31,7 +29,7 @@ when@test:
                 action_level: error
                 handler: nested
                 excluded_http_codes: [404, 405]
-                channels: ["!event"]
+                channels: ["!event", "!http_client"]
             nested:
                 type: stream
                 path: "%kernel.logs_dir%/%kernel.environment%.log"
@@ -45,12 +43,13 @@ when@prod:
                 action_level: error
                 handler: nested
                 excluded_http_codes: [404, 405]
-                buffer_size: 50 # How many messages should be saved? Prevent memory leaks
-                # Les avis d'obsolescence ne sont pas journalises en production.
-                channels: ["!deprecation"]
-            # Rien n'est ecrit tant qu'il n'y a pas d'erreur; a la premiere erreur d'une requete ou d'une commande, elle et
-            # les messages qui la precedent vont dans var/log/prod-AAAA-MM-JJ.log: un fichier par jour, les 14 derniers
-            # gardes. Sous PHP-FPM, la sortie d'erreur (php://stderr) des processus est perdue.
+                buffer_size: 50 # Nombre de messages gardes en memoire: evite une consommation sans limite.
+                # Les avis d'obsolescence ne sont pas journalises en production, ni les demandes aux services
+                # exterieurs: leur adresse porte la commune ou le texte cherche.
+                channels: ["!deprecation", "!http_client"]
+            # Rien n'est ecrit tant qu'il n'y a pas d'erreur; a la premiere erreur d'une requete ou d'une commande, elle
+            # et les messages qui la precedent vont dans var/log/prod-AAAA-MM-JJ.log: un fichier par jour, les 14
+            # derniers gardes. Sous PHP-FPM, la sortie d'erreur (php://stderr) des processus est perdue.
             nested:
                 type: rotating_file
                 path: "%kernel.logs_dir%/%kernel.environment%.log"

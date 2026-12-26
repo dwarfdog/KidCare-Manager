@@ -44,11 +44,13 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
+use App\Tests\Support\Readable;
 
 /**
- * Preparation des courses par nom usuel: prix ramenes a une unite de comparaison, liste chiffree dans
- * chaque magasin, fiche d'un produit, photos, articles a completer, rangement du catalogue par Claude
- * (service remplace par une reponse connue), magasins en double, logos et prix du jour.
+ * Preparation des courses par nom usuel: prix ramenes a une unite de comparaison, liste chiffree dans chaque magasin,
+ * fiche d'un produit, photos, articles a completer, rangement du catalogue par Claude (service remplace par une reponse
+ * connue), magasins en double, logos et prix du jour.
+ *
  * Tout est invente: aucun extrait d'un vrai ticket.
  */
 final class CourseShopTest extends WebTestCase
@@ -83,25 +85,29 @@ final class CourseShopTest extends WebTestCase
         self::assertNull(CourseUnits::compare(3.00, 'piece', null, null, 'kg'));
         // Un liquide ne se compare pas au kilo.
         self::assertNull(CourseUnits::compare(1.00, 'piece', $content(1, 'l'), null, 'kg'));
-        // A l'unite comptee: six œufs, ou un "lot de 40" qui dit deja le nombre.
+        // A l'unite comptee: six oeufs, ou un "lot de 40" qui dit deja le nombre.
         self::assertSame(['price' => 0.3, 'unit' => 'unit', 'label' => 'œuf', 'exact' => true], CourseUnits::compare(1.80, 'piece', null, 6.0, 'unit', 'œuf'));
         self::assertSame(0.5, CourseUnits::compare(20.00, 'piece', $content(40, 'piece'), null, 'unit', 'couche')['price']);
         self::assertNull(CourseUnits::compare(1.80, 'piece', null, null, 'unit', 'œuf'));
         // Sans unite choisie: au kilo si la contenance le permet, sinon tel que vendu.
         self::assertSame(['price' => 2.0, 'unit' => 'kg', 'label' => 'kg', 'exact' => false], CourseUnits::compare(1.00, 'piece', $content(500, 'g'), null, null));
         self::assertSame('piece', CourseUnits::compare(1.00, 'piece', null, null, null)['unit']);
-        self::assertSame('0,30 € / œuf', CourseUnits::price(0.3, 'œuf'));
-        self::assertSame('0,009 € / lingette', CourseUnits::price(0.009, 'lingette'));
+        self::assertSame('0,30 € / œuf', CourseUnits::price(0.3, 'œuf'));
+        self::assertSame('0,009 € / lingette', CourseUnits::price(0.009, 'lingette'));
 
         // Enseignes: un Drive compte avec son enseigne; les accents, tirets et espaces ne comptent pas.
         self::assertSame('Auchan', CourseChains::canonical('Auchan Drive'));
         self::assertSame(CourseChains::key('AUCHAN'), CourseChains::key('AuchanDrive'));
         self::assertSame('Exempleville-sur-Mer', CourseChains::commune('Super U Exempleville-sur-Mer', 'Super U'));
-        self::assertTrue(CourseChains::sameShop('Super U Exempleville', 'Super U', 'Super U Exémpleville', 'Super U'));
-        self::assertTrue(CourseChains::sameShop('AuchanDrive Exempleville', 'Auchan', 'Auchan Drive Exempleville-Sur-Mer', 'Auchan Drive'));
+        self::assertTrue(CourseChains::sameShop('Super U Exempleville', 'super-u Exémpleville'));
+        self::assertTrue(CourseChains::sameShop('AuchanDrive Exempleville', 'Auchan Drive Exempleville'));
+        // Un nom qui en prolonge un autre peut etre un second magasin: propose, jamais sur.
+        self::assertFalse(CourseChains::sameShop('Lidl Exempleville', 'Lidl Exempleville Neuville'));
+        self::assertTrue(CourseChains::lookAlike('Lidl Exempleville', 'Lidl', 'Lidl Exempleville Neuville', 'Lidl'));
+        self::assertTrue(CourseChains::extends('AuchanDrive Exempleville', 'Auchan', 'Auchan Drive Exempleville-Sur-Mer', 'Auchan Drive'));
         // L'hypermarche et son Drive restent deux magasins, comme deux communes differentes.
-        self::assertFalse(CourseChains::sameShop('Auchan Exempleville', 'Auchan', 'Auchan Drive Exempleville', 'Auchan Drive'));
-        self::assertFalse(CourseChains::sameShop('Lidl Exempleville', 'Lidl', 'Lidl Autreville', 'Lidl'));
+        self::assertFalse(CourseChains::sameShop('Auchan Exempleville', 'Auchan Drive Exempleville'));
+        self::assertFalse(CourseChains::sameShop('Lidl Exempleville', 'Lidl Autreville'));
     }
 
     public function testAListByUsualNameIsCostedInEachShopAndBothWays(): void
@@ -118,10 +124,11 @@ final class CourseShopTest extends WebTestCase
         foreach ($catalog->chainPrices($user, $entry) as $row) {
             $prices[$row['chain']['name']] = [$row['text'], $row['comparable']];
         }
-        // Lidl: 0,89 € les 500 g; Auchan: le paquet d'un kilo a 2,10 € (l'article du Drive, sans contenance, ne se compare pas).
-        self::assertSame(['Lidl' => ['1,78 € / kg', true], 'Auchan' => ['2,10 € / kg', true]], $prices);
+        // Lidl: 0,89 € les 500 g; Auchan: le paquet d'un kilo a 2,10 € (l'article du Drive, sans contenance, ne se
+        // compare pas).
+        self::assertSame(['Lidl' => ['1,78 € / kg', true], 'Auchan' => ['2,10 € / kg', true]], $prices);
         $eggEntry = $catalog->entry($user, 'g' . $eggs->getPublicId());
-        self::assertSame(['0,25 € / œuf', '0,30 € / œuf'], array_column($catalog->chainPrices($user, $eggEntry), 'text'));
+        self::assertSame(['0,25 € / œuf', '0,30 € / œuf'], array_column($catalog->chainPrices($user, $eggEntry), 'text'));
 
         // L'ecran de preparation porte le catalogue et les deux lectures.
         $crawler = $this->client->request('GET', '/courses');
@@ -140,7 +147,7 @@ final class CourseShopTest extends WebTestCase
         $this->client->request('POST', '/courses/shop/add', [], [], ['CONTENT_TYPE' => 'application/json'], '{"key":"x"}');
         self::assertResponseStatusCodeSame(403);
 
-        // Premier ajout: la liste se cree. Deux paquets de coquillettes, une boite d'œufs, un article libre.
+        // Premier ajout: la liste se cree. Deux paquets de coquillettes, une boite d'oeufs, un article libre.
         $state = $post('/courses/shop/add', ['key' => 'g' . $pasta->getPublicId(), 'quantity' => 2]);
         self::assertResponseIsSuccessful();
         $listId = $state['list']['id'];
@@ -165,16 +172,19 @@ final class CourseShopTest extends WebTestCase
         self::assertArrayNotHasKey('Lidl Autreville', $single);
         self::assertSame([3.58, 2, ['Bougies d\'anniversaire']], [$single['Lidl Exempleville']['total'], $single['Lidl Exempleville']['covered'], $single['Lidl Exempleville']['missing']]);
         // Parcours en un magasin: le plus complet puis le moins cher, Lidl (3,58 €). En deux magasins, sur les memes
-        // articles: coquillettes au Drive (1,58 €), œufs chez Lidl (1,80 €), soit 0,20 € de moins. Pas de troisieme magasin utile.
+        // articles: coquillettes au Drive (1,58 €), oeufs chez Lidl (1,80 €), soit 0,20 € de moins. Pas de troisieme
+        // magasin utile.
         self::assertSame([1, 2], array_column($state['routes'], 'count'));
         self::assertSame(['Lidl Exempleville', 3.58, null], [$state['routes'][0]['stores'][0]['name'], $state['routes'][0]['total'], $state['routes'][0]['gain']]);
         self::assertSame([3.38, 0.2, 0.2, 0], [$state['routes'][1]['total'], $state['routes'][1]['gain'], $state['routes'][1]['saving'], $state['routes'][1]['extra']]);
         self::assertSame([$ids['Auchan Drive Exempleville'], $ids['Lidl Exempleville']], [$state['routes'][1]['assign'][$byName['Coquillettes']['id']], $state['routes'][1]['assign'][$byName['Œufs']['id']]]);
         self::assertSame(['Bougies d\'anniversaire'], $state['routes'][1]['missing']);
         self::assertSame(['Bougies d\'anniversaire'], $state['unpriced']);
-        // 0,20 € de gain ne justifie pas un second magasin (reglage: 3,00 €): le parcours conseille reste en un magasin.
+        // 0,20 € de gain ne justifie pas un second magasin (reglage: 3,00 €): le parcours conseille reste en un
+        // magasin.
         self::assertSame([1, 2, 3.0], [$state['advised'], $state['maxStores'], (float) $state['minGain']]);
-        // Des que le gain minimal est abaisse, le second magasin est conseille; jamais plus que le nombre de magasins des reglages.
+        // Des que le gain minimal est abaisse, le second magasin est conseille; jamais plus que le nombre de magasins
+        // des reglages.
         $tune = static function (callable $change) use ($user): void {
             // Le noyau a redemarre entre deux requetes: les reglages se changent par le gestionnaire en cours.
             $manager = static::getContainer()->get(EntityManagerInterface::class);
@@ -187,7 +197,8 @@ final class CourseShopTest extends WebTestCase
         self::assertSame(1, $post('/courses/shop/lists/' . $listId, [])['advised']);
         $tune(static fn (\App\Entity\CourseSettings $settings) => $settings->setRouteMaxStores(2)->setRouteMinGain(3));
 
-        // Le meme produit ajoute deux fois augmente la quantite; au kilo, le Drive (contenance inconnue) n'est plus chiffre.
+        // Le meme produit ajoute deux fois augmente la quantite; au kilo, le Drive (contenance inconnue) n'est plus
+        // chiffre.
         $state = $post('/courses/shop/add', ['list' => $listId, 'key' => 'g' . $pasta->getPublicId()]);
         $line = array_column($state['items'], null, 'name')['Coquillettes'];
         self::assertSame(3.0, (float) $line['qty']);
@@ -197,7 +208,8 @@ final class CourseShopTest extends WebTestCase
         self::assertArrayNotHasKey($ids['Auchan Drive Exempleville'], $line['prices']);
         $state = $post('/courses/shop/lists/' . $listId . '/items/' . $line['id'], ['article' => $articles['panzani']->getPublicId()]);
         $line = array_column($state['items'], null, 'name')['Coquillettes'];
-        // Restreinte a l'article Panzani, la ligne n'a de prix que dans l'enseigne ou il a ete achete: le Drive reprend celui de l'hypermarche, en le disant.
+        // Restreinte a l'article Panzani, la ligne n'a de prix que dans l'enseigne ou il a ete achete: le Drive reprend
+        // celui de l'hypermarche, en le disant.
         $where = array_keys($line['prices']);
         sort($where);
         $expected = [$ids['Auchan Exempleville'], $ids['Auchan Drive Exempleville']];
@@ -205,7 +217,7 @@ final class CourseShopTest extends WebTestCase
         self::assertSame($expected, $where);
         self::assertNull($line['prices'][$ids['Auchan Exempleville']]['borrowed']);
         self::assertSame('Auchan Exempleville', $line['prices'][$ids['Auchan Drive Exempleville']]['borrowed']);
-        self::assertSame('Panzani 1 kg', $line['detail']);
+        self::assertSame('Panzani · 1 kg', $line['detail']);
 
         // En magasin: cocher, puis retirer les articles pris, terminer.
         $state = $post('/courses/shop/lists/' . $listId . '/items/' . $line['id'], ['checked' => true]);
@@ -217,7 +229,8 @@ final class CourseShopTest extends WebTestCase
         self::assertNull(json_decode($crawler->filter('#course-shop-config')->text(), true)['state']);
         $this->client->request('GET', '/courses/shopping-lists/' . $listId);
         self::assertResponseIsSuccessful();
-        // La recherche des prix du jour est reservee au mode avance des reglages; activee, elle ne part pas sans cle Claude.
+        // La recherche des prix du jour est reservee au mode avance des reglages; activee, elle ne part pas sans cle
+        // Claude.
         self::assertFalse($config['dayPrices']);
         $state = $post('/courses/shop/lists/' . $listId . '/prices', ['stores' => [$ids['Lidl Exempleville']]]);
         self::assertResponseStatusCodeSame(422);
@@ -240,14 +253,14 @@ final class CourseShopTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSame(0, $crawler->filter('nav')->count());
         $text = $crawler->text();
-        self::assertStringContainsString('1,78 € / kg', $text);
+        self::assertStringContainsString('1,78 € / kg', $text);
         self::assertStringContainsString('COQUILLETTES 500G', $text);
-        self::assertStringContainsString('Il manque la contenance', $text);
+        self::assertStringContainsString('Il manque le contenu du paquet', $text);
         $token = $crawler->filter('input[name="_token"]')->first()->attr('value');
         $page = $this->client->request('GET', '/courses/card/' . $key);
         self::assertGreaterThan(0, $page->filter('nav')->count());
 
-        // La page "Articles a completer" liste l'article sans contenance; une fois saisie, son prix se compare.
+        // La page « Articles à compléter » liste l'article sans contenance; une fois saisie, son prix se compare.
         $crawler = $this->client->request('GET', '/courses/complete');
         self::assertStringContainsString('Articles à compléter (1)', $crawler->filter('h1')->text());
         $this->client->request('POST', '/courses/complete', ['_token' => $token, 'rows' => [$articles['drive']->getPublicId() => ['quantity' => '500', 'unit' => 'g']]], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
@@ -257,8 +270,8 @@ final class CourseShopTest extends WebTestCase
         self::assertSame([500.0, 'g', 'user'], [$drive->getPackageQuantity(), $drive->getContentUnit(), $drive->getContentSource()]);
         $crawler = $this->client->request('GET', '/courses/card/' . $key, [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         // 0,79 € les 500 g: 1,58 € le kilo, le moins cher de l'enseigne Auchan.
-        self::assertStringContainsString('1,58 € / kg', $crawler->text());
-        self::assertStringNotContainsString('Il manque la contenance', $crawler->text());
+        self::assertStringContainsString('1,58 € / kg', $crawler->text());
+        self::assertStringNotContainsString('Il manque le contenu du paquet', $crawler->text());
 
         // Photo envoyee par l'utilisateur: reduite, gardee dans la base, servie a son seul proprietaire.
         $path = tempnam(sys_get_temp_dir(), 'photo');
@@ -273,6 +286,9 @@ final class CourseShopTest extends WebTestCase
         $this->client->request('GET', '/courses/pictures/' . $ref);
         self::assertResponseIsSuccessful();
         self::assertSame('image/jpeg', $this->client->getResponse()->headers->get('Content-Type'));
+        // Une copie gardee par le navigateur ne sert plus une fois la session changee (deconnexion, autre compte).
+        self::assertSame(['Cookie'], $this->client->getResponse()->getVary());
+        self::assertTrue($this->client->getResponse()->headers->hasCacheControlDirective('private'));
         [$width, $height] = getimagesizefromstring((string) $this->client->getResponse()->getContent());
         self::assertSame([480, 320], [$width, $height]);
         $crawler = $this->client->request('GET', '/courses');
@@ -297,12 +313,12 @@ final class CourseShopTest extends WebTestCase
 
         // Sous-categorie, unite de comparaison, puis un nouveau nom usuel: la fiche change d'adresse.
         $subs = static::getContainer()->get(CourseSubcategoryRepository::class);
-        $sub = $subs->findOneBy(['name' => 'Pâtes, Riz & Féculents']);
+        $sub = Readable::one($subs, 'name', 'Pâtes, Riz & Féculents');
         self::assertNotNull($sub);
-        $this->client->request('POST', '/courses/card/' . $key . '/settings', ['_token' => $token, 'name' => 'Coquillettes', 'subcategory' => $sub->getPublicId(), 'compareUnit' => 'piece', 'compareLabel' => ''], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $this->client->request('POST', '/courses/card/' . $key . '/settings', ['_token' => $token, 'name' => 'Coquillettes', 'subcategory' => $sub->getPublicId(), 'compareUnit' => 'unit', 'compareLabel' => ''], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         self::assertSame(['ok' => true, 'key' => $key], json_decode((string) $this->client->getResponse()->getContent(), true));
         $group = $groups->find($pasta->getId());
-        self::assertSame(['piece', true], [$group->getCompareUnit(), $group->isCompareByUser()]);
+        self::assertSame(['unit', true], [$group->getCompareUnit(), $group->isCompareByUser()]);
         self::assertSame('Pâtes, Riz & Féculents', $products->find($articles['lidl']->getId())->getSubcategory()?->getName());
         $this->client->request('POST', '/courses/card/' . $key . '/settings', ['_token' => $token, 'name' => 'Pâtes coquillettes'], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
         $answer = json_decode((string) $this->client->getResponse()->getContent(), true);
@@ -313,7 +329,7 @@ final class CourseShopTest extends WebTestCase
         $groups = static::getContainer()->get(CourseProductGroupRepository::class);
         self::assertTrue($groups->find($pasta->getId())->isArchived());
         $renamed = $groups->findOneForUserByPublicId($this->client->getContainer()->get(EntityManagerInterface::class)->getRepository(User::class)->findOneBy(['username' => 'fiche']), substr($answer['key'], 1));
-        self::assertSame([$ref, 'piece'], [$renamed->getPictureRef(), $renamed->getCompareUnit()]);
+        self::assertSame([$ref, 'unit'], [$renamed->getPictureRef(), $renamed->getCompareUnit()]);
 
         // Les pages du catalogue et des familles s'affichent avec ces donnees.
         foreach (['/courses/products', '/courses/categories', '/courses/analytics', '/courses/analytics/compare?k[]=' . $answer['key'], '/courses/stores', '/courses/dashboard', '/courses/products/detail'] as $url) {
@@ -323,117 +339,118 @@ final class CourseShopTest extends WebTestCase
         }
     }
 
-    public function testTheTidyPassHarmonisesNamesFilesSubcategoriesAndCompletesSureContents(): void
+    public function testTheTidyPassFilesTypesSetsUnitsCompletesSureContentsAndHasTwoLighterModes(): void
     {
         [$user] = $this->fixture('rangement');
-        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $salty = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
-        $small = $this->group($user, 'Coquillettes 500 g');
-        $large = $this->group($user, 'Coquillettes Panzani 1 kg');
-        $rice = $this->group($user, 'Riz basmati 1 kg');
-        $chosen = $this->group($user, 'Sel fin')->setCompare('piece')->setCompareByUser(true);
-        $a = $this->product($user, 'COQUILLETTES 500G', $salty, $small)->setPackageQuantity(500)->setContentUnit('g');
-        $b = $this->product($user, 'PANZANI COQUIL.', $salty, $large);
+        $rice = $this->group($user, 'Riz basmati');
+        $chosen = $this->group($user, 'Sel fin')->setCompare('unit')->setCompareByUser(true);
         $c = $this->product($user, 'RIZ BASMATI', $salty, $rice);
         $d = $this->product($user, 'SEL FIN', $salty, $chosen);
         $e = $this->product($user, 'ART 0815', $salty, null);
-        $this->receipt($user, $lidl, '2026-10-03', [['COQUILLETTES 500G', $a, 0.89], ['PANZANI COQUIL.', $b, 2.10], ['RIZ BASMATI', $c, 1.99], ['SEL FIN', $d, 0.45], ['ART 0815', $e, 3.00]]);
-        // Une ligne de liste et rien d'autre ne doit se perdre quand deux noms n'en font plus qu'un.
-        $list = (new CourseShoppingList())->setUser($user)->setName('Samedi');
-        $list->addItem((new CourseShoppingListItem())->setGroup($large)->setDesiredQuantity(1)->setUnit('piece'));
-        $this->entityManager->persist($list);
+        $g = $this->product($user, 'KLC.Mandeln gemahl', $salty, null);
+        $this->receipt($user, $lidl, '2026-10-03', [['RIZ BASMATI', $c, 1.99], ['SEL FIN', $d, 0.45], ['ART 0815', $e, 3.00], ['KLC.Mandeln gemahl', $g, 2.49]]);
         $this->entityManager->flush();
 
-        FakeProductAiClient::$asker = static function (string $tool, string $instruction): array {
-            self::assertSame('record_groups', $tool);
-            $groups = json_decode(substr($instruction, (int) strpos($instruction, '[{"id"')), true, 512, JSON_THROW_ON_ERROR);
-            $answers = [
-                'Coquillettes 500 g' => ['Coquillettes', 'kg', null, [500, 'g', null, 'high']],
-                'Coquillettes Panzani 1 kg' => ['coquillettes', 'kg', null, [1, 'kg', null, 'high']],
-                // Contenance probable mais pas sûre: elle n'est pas enregistree.
-                'Riz basmati 1 kg' => ['Riz basmati', 'kg', null, [1, 'kg', null, 'medium']],
-                'Sel fin' => ['Sel fin', 'kg', null, [null, null, null, 'low']],
-                'ART 0815' => [null, 'piece', null, [null, null, null, 'low']],
-            ];
+        // Type, marque, contenu, unite, confiance.
+        $answers = [
+            // Contenu probable mais pas sur: il n'est pas enregistre, seulement propose.
+            'RIZ BASMATI' => ['Riz basmati', null, 1, 'kg', 'medium'],
+            'SEL FIN' => ['Sel fin', null, null, null, 'low'],
+            'ART 0815' => [null, null, null, null, 'low'],
+            'KLC.Mandeln gemahl' => ['Amandes en poudre', 'K-Classic', 200, 'g', 'high'],
+            'NOUV PATES' => ['Riz basmati', null, null, null, 'low'],
+        ];
+        FakeProductAiClient::$asker = static function (string $tool, string $instruction) use (&$answers): array {
+            self::assertSame('record_catalogue', $tool);
+            $articles = json_decode(substr($instruction, (int) strpos($instruction, "Articles:\n") + 10), true, 512, JSON_THROW_ON_ERROR);
             $rows = [];
-            foreach ($groups as $group) {
-                [$name, $unit, $label, $article] = $answers[$group['name']];
-                $rows[] = ['id' => $group['id'], 'usual_name' => $name, 'subcategory' => str_contains((string) $name, 'el fin') ? 'Huiles, Vinaigres & Épices' : 'Pâtes, Riz & Féculents', 'compare_unit' => $unit, 'unit_label' => $label,
-                    'articles' => [['id' => $group['articles'][0]['id'], 'content_quantity' => $article[0], 'content_unit' => $article[1], 'unit_count' => $article[2], 'confidence' => $article[3]]]];
+            foreach ($articles as $article) {
+                [$type, $brand, $quantity, $unit, $confidence] = $answers[$article['label']];
+                $rows[] = ['id' => $article['id'], 'type' => $type, 'precision' => null, 'brand' => $brand, 'content_quantity' => $quantity, 'content_unit' => $unit, 'unit_count' => null, 'confidence' => $confidence];
             }
+            $type = static fn (string $name, string $sub): array => ['name' => $name, 'subcategory' => $sub, 'compare_unit' => 'kg', 'unit_label' => null];
 
-            return ['groups' => $rows];
+            return ['types' => [$type('Riz basmati', 'Pâtes, Riz & Féculents'), $type('Sel fin', 'Huiles, Vinaigres & Épices'), $type('Amandes en poudre', 'Pâtes, Riz & Féculents')], 'articles' => $rows];
         };
         $journal = [];
-        $summary = static::getContainer()->get(CourseCatalogueTidier::class)->tidy($user, null, null, static function (string $line) use (&$journal): void {
+        $tidier = static::getContainer()->get(CourseCatalogueTidier::class);
+        $summary = $tidier->tidy($user, null, null, static function (string $line) use (&$journal): void {
             $journal[] = trim($line);
         });
+        self::assertSame([], $tidier->errors());
 
         // Une demande pour la seule famille qui a des produits; rien de personnel n'y figure.
         self::assertCount(1, FakeProductAiClient::$asked);
         $sent = FakeProductAiClient::$asked[0]['instruction'];
         self::assertSame(0, FakeProductAiClient::$asked[0]['webSearches']);
         self::assertStringContainsString('Family: Épicerie salée', $sent);
-        self::assertStringContainsString('"label":"PANZANI COQUIL."', $sent);
+        self::assertStringContainsString('"label":"RIZ BASMATI","type":"Riz basmati"', $sent);
         self::assertStringContainsString('"chain":"Lidl"', $sent);
         self::assertStringNotContainsString('rangement', $sent);
         self::assertStringNotContainsString('Exempleville', $sent);
         self::assertStringNotContainsString('Compte courant', $sent);
 
-        // Renommer un nom usuel existant et en reunir deux attendent l'accord de l'utilisateur.
-        self::assertSame([1, 5, 5, 3, 5, 1], [$summary['families'], $summary['groups'], $summary['articles'], $summary['awaiting'], $summary['filed'], $summary['contents']]);
-        self::assertContains('à valider : renommer Coquillettes 500 g -> Coquillettes', $journal);
-        self::assertContains('à valider : réunir Coquillettes Panzani 1 kg -> Coquillettes', $journal);
-        self::assertContains('contenance : PANZANI COQUIL. -> 1 kg', $journal);
+        self::assertSame([1, 3, 4, 1, 0, 0, 3, 2, 1, 1, 1], [$summary['families'], $summary['groups'], $summary['articles'], $summary['named'], $summary['moved'], $summary['renamed'], $summary['filed'], $summary['units'], $summary['contents'], $summary['proposals'], $summary['brands']]);
+        self::assertContains('type : KLC.Mandeln gemahl -> Amandes en poudre', $journal);
+        self::assertContains('contenu : KLC.Mandeln gemahl -> 200 g', $journal);
 
         $this->entityManager->clear();
         $products = static::getContainer()->get(CourseProductRepository::class);
         $name = fn (?CourseProductGroup $group): ?string => $group !== null ? $this->encryption->decrypt($group->getEncryptedName()) : null;
-        // Rien n'a bouge du cote des noms tant que l'utilisateur n'a rien dit.
-        self::assertSame(['Coquillettes 500 g', 'Coquillettes Panzani 1 kg'], [$name($products->find($a->getId())->getGroup()), $name($products->find($b->getId())->getGroup())]);
-        $this->client->loginUser($this->entityManager->getRepository(User::class)->findOneBy(['username' => 'rangement']));
-        $page = $this->client->request('GET', '/courses/journal');
-        self::assertResponseIsSuccessful();
-        self::assertStringContainsString('Renommer le nom usuel « Coquillettes 500 g » en « Coquillettes »', $page->filter('#journal-attente')->closest('section')->text());
-        self::assertStringContainsString('Réunir le nom usuel « Coquillettes Panzani 1 kg » avec « Coquillettes 500 g »', $page->filter('#journal-attente')->closest('section')->text());
-        // Tout le lot est accepte d'un geste (rien de coche).
-        $form = $page->filter('#journal-attente')->closest('section')->filter('form')->first();
-        $this->client->request('POST', '/courses/journal/decide', ['_token' => $form->filter('input[name="_token"]')->attr('value'), 'batch' => $form->filter('input[name="batch"]')->attr('value'), 'action' => 'accept']);
-        self::assertResponseRedirects('/courses/journal');
-        $this->entityManager->clear();
-        $pastaA = $products->find($a->getId());
-        $pastaB = $products->find($b->getId());
-        // Deux tailles, un seul nom usuel, compare au kilo; la contenance sûre est posee, et dite deduite.
-        self::assertSame($pastaA->getGroup(), $pastaB->getGroup());
-        self::assertSame(['Coquillettes', 'kg'], [$name($pastaA->getGroup()), $pastaA->getGroup()->getCompareUnit()]);
-        self::assertSame([1.0, 'kg', 'claude'], [$pastaB->getPackageQuantity(), $pastaB->getContentUnit(), $pastaB->getContentSource()]);
-        self::assertSame('Pâtes, Riz & Féculents', $pastaB->getSubcategory()?->getName());
-        self::assertTrue(static::getContainer()->get(CourseProductGroupRepository::class)->find($large->getId())->isArchived());
-        // La ligne de la liste designe le nom garde.
-        $kept = static::getContainer()->get(CourseShoppingListRepository::class)->find($list->getId());
-        self::assertSame('Coquillettes', $name($kept->getItems()->first()->getGroup()));
-        // Une contenance moyennement sûre attend l'utilisateur; un choix de l'utilisateur n'est pas remplace.
+        // L'article allemand a un type en francais, sa marque, son contenu sur (dit deduit) et sa sous-categorie.
+        $almonds = $products->find($g->getId());
+        self::assertSame(['Amandes en poudre', 'kg', false], [$name($almonds->getGroup()), $almonds->getGroup()->getCompareUnit(), $almonds->isGroupByUser()]);
+        self::assertSame([200.0, 'g', 'claude', 'Pâtes, Riz & Féculents'], [$almonds->getPackageQuantity(), $almonds->getContentUnit(), $almonds->getContentSource(), $almonds->getSubcategory()?->getName()]);
+        // Un contenu moyennement sur attend une validation; un reglage choisi a la main n'est pas remplace.
         $riceProduct = $products->find($c->getId());
-        self::assertSame(['Riz basmati', null], [$name($riceProduct->getGroup()), $riceProduct->getPackageQuantity()]);
-        self::assertSame('piece', $products->find($d->getId())->getGroup()->getCompareUnit());
+        self::assertSame(['Riz basmati', null, 'kg'], [$name($riceProduct->getGroup()), $riceProduct->getPackageQuantity(), $riceProduct->getGroup()->getCompareUnit()]);
+        self::assertNotNull($riceProduct->getProposedContent());
+        self::assertSame('unit', $products->find($d->getId())->getGroup()->getCompareUnit());
         self::assertSame('Huiles, Vinaigres & Épices', $products->find($d->getId())->getSubcategory()?->getName());
-        // L'article que personne ne sait nommer reste sans nom usuel, mais il est range.
+        // L'article que personne ne sait nommer reste sans type.
         self::assertNull($products->find($e->getId())->getGroup());
-        self::assertSame('Pâtes, Riz & Féculents', $products->find($e->getId())->getSubcategory()?->getName());
 
         $usage = static::getContainer()->get(CourseAiUsageRepository::class)->findOneBy(['purpose' => CourseAiUsage::PURPOSE_TIDY]);
-        self::assertSame([CourseAiUsage::STATUS_OK, 5], [$usage->getStatus(), $usage->getProducts()]);
-        // Le riz, compare au kilo sans contenance connue, attend dans "Articles a completer".
-        $this->client->loginUser($this->entityManager->getRepository(User::class)->findOneBy(['username' => 'rangement']));
+        self::assertSame([CourseAiUsage::STATUS_OK, 4], [$usage->getStatus(), $usage->getProducts()]);
+        // Le riz, compare au kilo sans contenu connu, attend dans « Articles à compléter »; la valeur de Claude est
+        // proposee a cote, le champ reste vide.
+        $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => 'rangement']);
+        $this->client->loginUser($user);
         $crawler = $this->client->request('GET', '/courses/complete');
-        self::assertStringContainsString('Articles à compléter (1)', $crawler->filter('h1')->text());
         self::assertStringContainsString('RIZ BASMATI', $crawler->filter('tbody')->text());
+
+        // Rangement des seuls nouveaux articles: ce qui est deja range ne repart pas, et ne change pas de type.
+        $h = $this->product($user, 'NOUV PATES', $this->entityManager->getRepository(CourseCategory::class)->find($salty->getId()), null);
+        $this->entityManager->flush();
+        FakeProductAiClient::$asked = [];
+        $pending = static::getContainer()->get(CourseCatalogueTidier::class)->tidy($user, null, null, null, true);
+        $sent = FakeProductAiClient::$asked[0]['instruction'];
+        self::assertStringContainsString('"label":"NOUV PATES"', $sent);
+        self::assertStringNotContainsString('"label":"RIZ BASMATI"', $sent);
+        self::assertStringContainsString('{"name":"Riz basmati","unit":"kg"}', $sent);
+        self::assertSame([1, 0, 0], [$pending['named'], $pending['moved'], $pending['renamed']]);
+        $this->entityManager->clear();
+        $new = $products->find($h->getId());
+        self::assertSame(['Riz basmati', 'Pâtes, Riz & Féculents'], [$name($new->getGroup()), $new->getSubcategory()?->getName()]);
+
+        // Contenus seuls: les types ne bougent pas, un contenu sur est pose.
+        $answers['RIZ BASMATI'] = ['Autre chose', 'Taureau Ailé', 1, 'kg', 'high'];
+        $user = $this->entityManager->getRepository(User::class)->findOneBy(['username' => 'rangement']);
+        FakeProductAiClient::$asked = [];
+        $contents = static::getContainer()->get(CourseCatalogueTidier::class)->tidy($user, null, null, null, false, true);
+        self::assertStringContainsString('only about the content', FakeProductAiClient::$asked[0]['instruction']);
+        self::assertSame([1, 0, 0, 0, 0], [$contents['contents'], $contents['named'], $contents['moved'], $contents['renamed'], $contents['brands']]);
+        $this->entityManager->clear();
+        $riceProduct = $products->find($c->getId());
+        self::assertSame(['Riz basmati', 1.0, 'kg'], [$name($riceProduct->getGroup()), $riceProduct->getPackageQuantity(), $riceProduct->getContentUnit()]);
     }
 
     public function testShopsWrittenTwiceAreMergedAndLogosAreFetched(): void
     {
         [$user] = $this->fixture('magasins');
-        $other = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Autres']);
+        $other = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Autres', ['user' => $user]);
         $superA = $this->store($user, 'Super U Exempleville', 'Super U', 'FR');
         $superB = $this->store($user, 'Super U Exémpleville', 'Super U', 'FR');
         $drive = $this->store($user, 'Auchan Drive Exempleville-Sur-Mer', 'Auchan Drive', 'FR');
@@ -450,14 +467,28 @@ final class CourseShopTest extends WebTestCase
 
         $deduplicator = static::getContainer()->get(CourseStoreDeduplicator::class);
         $plan = $deduplicator->plan($user);
-        self::assertSame([['Super U Exempleville', ['Super U Exémpleville']], ['Auchan Drive Exempleville-Sur-Mer', ['AuchanDrive Exempleville']]], array_map(static fn (array $group): array => [$group['keepName'], array_column($group['drops'], 'name')], $plan['sure']));
-        self::assertSame([], $plan['proposed']);
+        self::assertSame([['Super U Exempleville', ['Super U Exémpleville']]], array_map(static fn (array $group): array => [$group['keepName'], array_column($group['drops'], 'name')], $plan['sure']));
+        self::assertSame([['Auchan Drive Exempleville-Sur-Mer', 'AuchanDrive Exempleville']], array_map(static fn (array $pair): array => [$pair['aName'], $pair['bName']], $plan['proposed']));
 
         // La page des magasins le signale et reunit d'un bouton.
         $this->client->loginUser($user);
         $crawler = $this->client->request('GET', '/courses/stores');
         self::assertStringContainsString('semblent enregistrés deux fois', $crawler->text());
-        $this->client->submit($crawler->filter('form[action$="/courses/stores/tidy"]')->form());
+        self::assertStringContainsString('« Auchan Drive Exempleville-Sur-Mer » et « AuchanDrive Exempleville » se ressemblent', $crawler->text());
+        // La reunion nomme le magasin garde et demande confirmation; un groupe qui n'est plus celui de la page n'est
+        // pas reuni.
+        $form = $crawler->filter('[data-store-duplicate] form[action$="/courses/stores/tidy"]');
+        self::assertCount(1, $form);
+        self::assertStringContainsString('Magasin gardé : « Super U Exempleville »', $crawler->filter('[data-store-duplicate]')->text());
+        self::assertSame('« Super U Exémpleville » sera archivé et ses tickets repris par « Super U Exempleville ». Cette fusion ne se défait pas d\'un clic.', $form->attr('data-confirm-text-value'));
+        self::assertCount(2, $crawler->filter('[data-store-lookalike] a[href$="/edit#fusion"]'));
+        foreach ([[], array_reverse($form->filter('[name="stores[]"]')->extract(['value']))] as $other) {
+            $this->client->request('POST', '/courses/stores/tidy', ['_token' => $form->filter('[name="_token"]')->attr('value'), 'stores' => $other]);
+            $session = $this->client->getRequest()->getSession();
+            self::assertInstanceOf(\Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface::class, $session);
+            self::assertStringContainsString('rien n\'a été réuni', implode('', $session->getFlashBag()->get('warning')));
+        }
+        $this->client->submit($form->form());
         self::assertResponseRedirects('/courses/stores');
         // Apres une page, les services sont neufs: l'utilisateur est relu chez eux.
         $stores = static::getContainer()->get(CourseStoreRepository::class);
@@ -465,15 +496,20 @@ final class CourseShopTest extends WebTestCase
         $deduplicator = static::getContainer()->get(CourseStoreDeduplicator::class);
         $names = array_map(fn (CourseStore $store): string => $this->encryption->decrypt($store->getEncryptedName()), $stores->findActiveForUser($user));
         sort($names);
-        self::assertSame(['Auchan Drive Exempleville-Sur-Mer', 'Auchan Exempleville', 'Super U Exempleville'], $names);
-        self::assertSame(3, static::getContainer()->get(EntityManagerInterface::class)->getRepository(CourseReceipt::class)->count(['store' => $stores->find($drive->getId())]));
+        self::assertSame(['Auchan Drive Exempleville-Sur-Mer', 'Auchan Exempleville', 'AuchanDrive Exempleville', 'Super U Exempleville'], $names);
+        self::assertSame(2, static::getContainer()->get(EntityManagerInterface::class)->getRepository(CourseReceipt::class)->count(['store' => $stores->find($drive->getId())]));
         self::assertSame([], $deduplicator->plan($user)['sure']);
 
         // A l'import, un en-tete ecrit autrement retrouve son magasin; le Drive et l'hypermarche ne se confondent pas.
         $matcher = static::getContainer()->get(CourseStoreMatcher::class);
         self::assertSame($superA->getId(), $matcher->matchExact($user, 'SUPER U EXEMPLEVILLE')?->getId());
         self::assertSame($superA->getId(), $matcher->matchExact($user, 'Super U Exémpleville')?->getId());
-        self::assertSame($drive->getId(), $matcher->matchExact($user, 'Auchan Drive Exempleville')?->getId());
+        self::assertSame($driveAgain->getId(), $matcher->matchExact($user, 'Auchan Drive Exempleville')?->getId());
+        // Un en-tete qui prolonge un nom, ou l'inverse: rien de sur, seulement une proposition a la relecture.
+        self::assertNull($matcher->matchExact($user, 'Super U Exempleville Neuville'));
+        self::assertSame($superA->getId(), $matcher->match($user, 'Super U Exempleville Neuville')?->getId());
+        self::assertNull($matcher->matchExact($user, 'Auchan Drive Exempleville-Sur'));
+        self::assertContains($matcher->match($user, 'Auchan Drive Exempleville-Sur')?->getId(), [$drive->getId(), $driveAgain->getId()]);
         self::assertSame($hyper->getId(), $matcher->matchExact($user, 'Auchan Exempleville')?->getId());
 
         // Logos: une fiche d'enseigne pour "Auchan" (Drive compris) et "Super U"; seul le nom de l'enseigne part.
@@ -506,7 +542,7 @@ final class CourseShopTest extends WebTestCase
         static::getContainer()->get(CourseChainLogoService::class)->fetchMissing($user);
         self::assertSame([], FakeOpenServicesHttpClient::$requests);
         $crawler = $this->client->request('GET', '/courses/stores');
-        self::assertSame(2, $crawler->filter('img[alt="Logo Auchan"]')->count() + $crawler->filter('td img.course-logo')->count() - 1);
+        self::assertSame(3, $crawler->filter('img[alt="Logo Auchan"]')->count() + $crawler->filter('td img.course-logo')->count() - 1);
     }
 
     public function testDayPricesAreSearchedPerShopAndShownWithTheirSource(): void
@@ -542,6 +578,11 @@ final class CourseShopTest extends WebTestCase
         self::assertStringNotContainsString('prix@', $sent);
         self::assertGreaterThan(0, FakeProductAiClient::$asked[0]['webSearches']);
 
+        // Trouve, le prix attend la reponse de l'utilisateur; accepte, il compte
+        // (tests/Functional/CourseDayPricesTest.php).
+        $results = static::getContainer()->get(\App\Service\Course\CourseDayPriceResult::class);
+        self::assertSame([], static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB));
+        self::assertNull($results->decide($user, $list, (string) ($results->status($user, $list)['search'] ?? ''), null));
         $saved = static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB);
         self::assertCount(1, $saved);
         self::assertSame([0.75, 'https://www.lidl.example/coquillettes', $stores['Lidl Autreville'], CoursePriceObservation::SOURCE_WEB], [$saved[0]->getUnitPrice(), $saved[0]->getSourceUrl(), $saved[0]->getStore(), $saved[0]->getSource()]);
@@ -552,8 +593,8 @@ final class CourseShopTest extends WebTestCase
         $catalog->reset();
         $entry = $catalog->entry($user, 'g' . $pasta->getPublicId());
         $row = $catalog->chainPrices($user, $entry)[0];
-        self::assertSame(['Lidl', '1,50 € / kg', 'web', 'https://www.lidl.example/coquillettes'], [$row['chain']['name'], $row['text'], $row['source'], $row['url']]);
-        // Une seconde recherche remplace le prix du jour au lieu d'en empiler un autre.
+        self::assertSame(['Lidl', '1,50 € / kg', 'web', 'https://www.lidl.example/coquillettes'], [$row['chain']['name'], $row['text'], $row['source'], $row['url']]);
+        // Une seconde recherche n'ajoute rien a ce qui compte tant qu'elle n'est pas acceptee.
         $finder->refresh($user, $list, [$stores['Lidl Autreville']->getPublicId()]);
         self::assertCount(1, static::getContainer()->get(CoursePriceObservationRepository::class)->findBySource($user, CoursePriceObservation::SOURCE_WEB));
         $this->client->loginUser($user);
@@ -580,7 +621,8 @@ final class CourseShopTest extends WebTestCase
         $this->entityManager->flush();
         $listId = $list->getPublicId();
 
-        // Deux fiches du meme article reunies: la ligne de liste qui designait le nom usuel devenu vide suit la fiche gardee.
+        // Deux fiches du meme article reunies: la ligne de liste qui designait le nom usuel devenu vide suit la fiche
+        // gardee.
         $articles['eggs6']->setEncryptedBrand(null);
         static::getContainer()->get(CourseProductManager::class)->merge($user, $bio, $articles['eggs6']);
         $this->entityManager->flush();
@@ -592,7 +634,8 @@ final class CourseShopTest extends WebTestCase
         self::assertSame('Ferme Exemple', $this->encryption->decrypt((string) $articles['eggs6']->getEncryptedBrand()));
 
         // Deux magasins reunis: le magasin garde reste « habituel », et le prix du jour releve dans l'autre le suit.
-        // L'ordre des rayons appris sous l'autre nom suit aussi, sauf pour une famille deja classee dans le magasin garde.
+        // L'ordre des rayons appris sous l'autre nom suit aussi, sauf pour une famille deja classee dans le magasin
+        // garde.
         $salty = $articles['lidl']->getCategory();
         $left = [
             (new \App\Entity\CourseStoreAisle())->setUser($user)->setStore($stores['Lidl Autreville'])->setCategory($salty)->countPass($list, 0),
@@ -685,8 +728,8 @@ final class CourseShopTest extends WebTestCase
         self::assertNull($butterLine->getGroup());
         self::assertSame($butter->getPublicId(), $butterLine->getProduct()?->getPublicId());
 
-        // Une fiche reprise par une fiche d'un autre nom usuel: la ligne « ce nom, cet article » designe
-        // la fiche gardee ET son nom usuel, pas l'ancien nom avec un article qui n'en est pas.
+        // Une fiche reprise par une fiche d'un autre nom usuel: la ligne « ce nom, cet article » designe la fiche
+        // gardee et son nom usuel, pas l'ancien nom avec un article qui n'en est pas.
         static::getContainer()->get(CourseProductManager::class)->merge($user, $articles['drive'], $articles['eggs12']);
         $this->entityManager->flush();
         $this->entityManager->refresh($pinned);
@@ -761,7 +804,8 @@ final class CourseShopTest extends WebTestCase
         $this->client->request('GET', '/courses');
         self::assertResponseRedirects('/login');
 
-        // Session renouvelee: le jeton de la page n'a plus cours. Le serveur le dit, donne un jeton neuf, et le geste passe.
+        // Session renouvelee: le jeton de la page n'a plus cours. Le serveur le dit, donne un jeton neuf, et le geste
+        // passe.
         $this->client->loginUser($user);
         $this->client->request('POST', '/courses/shop/add', [], [], $background + ['HTTP_X_CSRF_TOKEN' => 'jeton-perime'], $body);
         self::assertResponseStatusCodeSame(403);
@@ -809,7 +853,7 @@ final class CourseShopTest extends WebTestCase
     public function testAlertsFlagRisesSmallerPacksAndCheaperShopsOnHabitualProductsOnly(): void
     {
         [$user] = $this->fixture('alertes');
-        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $salty = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
         self::assertNotNull($salty);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $auchan = $this->store($user, 'Auchan Exempleville', 'Auchan', 'FR');
@@ -840,15 +884,15 @@ final class CourseShopTest extends WebTestCase
         self::assertSame(['rise'], array_keys($seen['Café']));
         self::assertSame(15.0, $seen['Café']['rise']['percent']);
         self::assertSame('Café : + 15 %', $seen['Café']['rise']['title']);
-        self::assertStringContainsString('2,00 € → 2,30 € chez Lidl Exempleville', $seen['Café']['rise']['detail']);
+        self::assertStringContainsString('2,00 € → 2,30 € chez Lidl Exempleville', $seen['Café']['rise']['detail']);
         // Le paquet reduit se dit, et la hausse au kilo qui va avec aussi (7,50 € puis 8,33 € le kilo).
         self::assertSame('Chocolat : le paquet est passé de 200 g à 180 g', $seen['Chocolat']['shrink']['title']);
-        self::assertStringStartsWith('Au même prix, 1,50 €', $seen['Chocolat']['shrink']['detail']);
+        self::assertStringStartsWith('Au même prix, 1,50 €', $seen['Chocolat']['shrink']['detail']);
         self::assertSame(11.1, $seen['Chocolat']['rise']['percent']);
         // Moins cher ailleurs: 1,00 € le litre chez Lidl contre 1,20 € la ou il vient d'etre achete. Avoir change de
         // magasin n'est pas une hausse: une seule alerte.
         self::assertSame(['elsewhere'], array_keys($seen['Lait']));
-        self::assertStringContainsString('1,00 € / l (ticket du', $seen['Lait']['elsewhere']['detail']);
+        self::assertStringContainsString('1,00 € / l (ticket du', $seen['Lait']['elsewhere']['detail']);
         self::assertSame(16.7, $seen['Lait']['elsewhere']['percent']);
         self::assertSame('Lait : 17 % de moins chez Lidl Exempleville', $seen['Lait']['elsewhere']['title']);
         // Les plus forts ecarts d'abord.
@@ -867,10 +911,72 @@ final class CourseShopTest extends WebTestCase
         self::assertStringContainsString('Lait : 17 % de moins chez Lidl Exempleville', $crawler->filter('#alertes')->text());
     }
 
+    /**
+     * Un lot de 6 dont la fiche dit 1,15 l: un magasin ecrit « 6X1,15L » sur son ticket, l'autre rien.
+     *
+     * L'ecart au litre vient de la fiche, pas du prix: aucune alerte. Une fois le contenu saisi a la main, elle revient
+     * si elle est vraie.
+     */
+    public function testNoCheaperShopIsAnnouncedWhenTheContentOfTheArticleContradictsTheReceipt(): void
+    {
+        [$user] = $this->fixture('lot');
+        $drinks = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
+        self::assertNotNull($drinks);
+        $water = $this->product($user, 'Eau gazeuse', $drinks, null)->setPackageQuantity(1.15)->setContentUnit('l');
+        $day = static fn (int $ago): string => (new \DateTimeImmutable('today'))->modify('-' . $ago . ' days')->format('Y-m-d');
+        $this->receipt($user, $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR'), $day(20), [['EAU GAZEUSE 6X1,15L', $water, 2.76]]);
+        $this->receipt($user, $this->store($user, 'Auchan Exempleville', 'Auchan', 'FR'), $day(5), [['EAU GAZEU..', $water, 3.45]]);
+        $this->entityManager->flush();
+
+        $alerts = static::getContainer()->get(\App\Service\Course\CoursePriceAlerts::class);
+        self::assertSame([], $alerts->forUser($user));
+        // 0,40 € / l contre 3,00 € / l: trop pour etre vrai. L'article est a verifier, avec les deux prix et le contenu
+        // de chacun.
+        $this->client->loginUser($user);
+        $gap = trim((string) preg_replace('/[ \t\r\n]+/', ' ', $this->client->request('GET', '/courses/complete/prices')->filter('[data-row-key="' . $water->getPublicId() . '"]')->text()));
+        self::assertStringContainsString('87 % moins cher chez Lidl Exempleville que chez Auchan Exempleville', $gap);
+        self::assertStringContainsString('Auchan Exempleville : 3,00 € / l (3,45 € / pièce, contenu utilisé : 1,15 l, celui de l\'article', $gap);
+        self::assertStringContainsString('Lidl Exempleville : 0,40 € / l (2,76 € / pièce, contenu utilisé : 6,9 l, lu sur le ticket', $gap);
+
+        // « Ce prix est juste »: l'ecart redevient un « moins cher ailleurs », et quitte la liste a verifier.
+        $water->markPriceChecked();
+        $this->entityManager->flush();
+        self::assertSame([['elsewhere', 86.7]], array_map(static fn (array $alert): array => [$alert['kind'], $alert['percent']], $alerts->forUser($user)));
+        self::assertSame([], $alerts->doubtful($user));
+        self::assertSame([], static::getContainer()->get(\App\Service\Course\CoursePriceChecks::class)->rows($user));
+
+        // Un autre contenu annule la confirmation; saisi a la main et vrai, il donne l'ecart juste.
+        $water->setPackageQuantity(6.9)->setContentSource('user');
+        self::assertNull($water->getPriceCheckedAt());
+        $this->entityManager->flush();
+        static::getContainer()->get(\App\Service\Course\CoursePriceObservationWriter::class)->touch();
+        $seen = $alerts->forUser($user);
+        self::assertSame([['elsewhere', 20.0]], array_map(static fn (array $alert): array => [$alert['kind'], $alert['percent']], $seen));
+
+        // Prix confirme il y a une heure, puis un achat dix fois plus cher: la confirmation ne tient plus, l'ecart est
+        // a verifier.
+        (new \ReflectionProperty($water, 'priceCheckedAt'))->setValue($water, new \DateTime('-1 hour'));
+        foreach ($this->entityManager->getRepository(CourseReceipt::class)->findAll() as $known) {
+            (new \ReflectionProperty($known, 'confirmedAt'))->setValue($known, new \DateTime('-2 hours'));
+        }
+        $auchan = static::getContainer()->get(\App\Repository\CourseStoreRepository::class)->findAll();
+        $auchan = array_values(array_filter($auchan, fn (CourseStore $store): bool => $this->encryption->decrypt($store->getEncryptedName()) === 'Auchan Exempleville'))[0];
+        $this->receipt($user, $auchan, $day(0), [['EAU GAZEU..', $water, 34.50]]);
+        $this->entityManager->flush();
+        static::getContainer()->get(\App\Service\Course\CoursePriceObservationWriter::class)->touch();
+        static::getContainer()->get(CourseCatalog::class)->reset();
+        self::assertSame([92.0], array_column($alerts->doubtful($user), 'percent'));
+        self::assertNotContains('elsewhere', array_column($alerts->forUser($user), 'kind'));
+        $water->markPriceChecked();
+        $this->entityManager->flush();
+        self::assertSame([92.0], array_column(array_filter($alerts->forUser($user), static fn (array $alert): bool => $alert['kind'] === 'elsewhere'), 'percent'));
+        self::assertCount(0, $this->client->request('GET', '/courses/complete/prices')->filter('[data-row-key]'));
+    }
+
     public function testAPriceReadFarFromTheLastKnownPriceIsFlaggedAtReview(): void
     {
         [$user] = $this->fixture('prixlu');
-        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $salty = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
         self::assertNotNull($salty);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $ham = $this->product($user, 'Jambon', $salty, null);
@@ -911,7 +1017,7 @@ final class CourseShopTest extends WebTestCase
     public function testAnOldPriceDoesNotWinAWebPromotionIsShortAndGapsCompareTheSameArticle(): void
     {
         [$user] = $this->fixture('prixjustes');
-        $salty = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $salty = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
         self::assertNotNull($salty);
         $lidl = $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR');
         $auchan = $this->store($user, 'Auchan Exempleville', 'Auchan', 'FR');
@@ -927,7 +1033,8 @@ final class CourseShopTest extends WebTestCase
         // Farine: 0,50 € chez Lidl il y a plus d'un an, 0,80 € chez Auchan la semaine derniere.
         $this->receipt($user, $lidl, $day(400), [['FARINE T45 1KG', $cheap, 0.50]]);
         $this->receipt($user, $auchan, $day(5), [['FARINE FLUIDE 1KG', $dear, 0.80]]);
-        // Bonbons: deux paquets differents ranges sous le meme produit. Pain: deux enseignes, aucune contenance. Lait: meme article.
+        // Bonbons: deux paquets differents ranges sous le meme produit. Pain: deux enseignes, aucune contenance. Lait:
+        // meme article.
         $this->receipt($user, $lidl, $day(60), [['HARIBO 100G', $sweets, 1.00], ['PAIN', $bread, 1.00], ['LAIT', $milk, 1.00]]);
         $this->receipt($user, $auchan, $day(30), [['PAIN', $bread, 1.50]]);
         $this->receipt($user, $lidl, $day(10), [['HARIBO 1KG', $sweets, 6.00], ['LAIT', $milk, 1.10], ['SOCKEN', $socks, 3.99], ['SOCKEN', $socks, 4.99]]);
@@ -944,12 +1051,12 @@ final class CourseShopTest extends WebTestCase
         foreach ($catalog->chainPrices($user, $entry) as $row) {
             $rows[] = [$row['chain']['name'], $row['text'], $row['old']];
         }
-        self::assertSame([['Auchan', '0,80 € / kg', false], ['Lidl', '0,50 € / kg', true]], $rows);
+        self::assertSame([['Auchan', '0,80 € / kg', false], ['Lidl', '0,50 € / kg', true]], $rows);
         self::assertSame(CourseChains::fold('Auchan'), $entry['best']);
         $plan = static::getContainer()->get(\App\Service\Course\CourseShoppingListOptimizer::class)->plan($user, $list);
         self::assertSame((int) $auchan->getId(), $plan['items'][0]['best']);
         self::assertSame([[(int) $auchan->getId()]], array_map(static fn (array $route): array => array_column($route['stores'], 'storeId'), $plan['routes']));
-        // Le prix ancien ne chiffre rien: Lidl n'a pas de total, et son prix reste lisible « a verifier ».
+        // Le prix ancien ne chiffre rien: Lidl n'a pas de total, et son prix reste lisible « à vérifier ».
         self::assertSame([(int) $auchan->getId() => 0.8], array_column($plan['single'], 'total', 'storeId'));
         self::assertSame([(int) $lidl->getId()], array_keys($plan['items'][0]['olds']));
         self::assertSame([], $plan['stale']);
@@ -960,22 +1067,31 @@ final class CourseShopTest extends WebTestCase
         $this->entityManager->flush();
         $catalog->reset();
         self::assertArrayNotHasKey((int) $norma->getId(), $catalog->entry($user, 'g' . $flour->getPublicId())['byStore']);
-        // Vue avant-hier, elle vaut une semaine a compter de son releve, et elle est alors la moins chere.
-        $promo->setObservedOn(new \DateTime($day(2)));
+        // Vue hier, elle ne compte deja plus.
+        $promo->setObservedOn(new \DateTime($day(1)));
+        $this->entityManager->flush();
+        $catalog->reset();
+        self::assertArrayNotHasKey((int) $norma->getId(), $catalog->entry($user, 'g' . $flour->getPublicId())['byStore']);
+        // Vue aujourd'hui, elle compte aujourd'hui seulement, et elle est alors la moins chere.
+        $promo->setObservedOn(new \DateTime($day(0)));
         $this->entityManager->flush();
         $catalog->reset();
         $entry = $catalog->entry($user, 'g' . $flour->getPublicId());
         self::assertSame(CourseChains::fold('Norma'), $entry['best']);
-        self::assertSame((new \DateTimeImmutable($day(2)))->modify('+' . \App\Service\Course\CoursePriceBook::WEB_PROMO_DAYS . ' days')->format('Y-m-d'), $entry['byStore'][(int) $norma->getId()]['until']->format('Y-m-d'));
-        // Le meme prix du jour, hors promotion, reste retenu comme un prix normal.
-        $promo->setDiscounted(false)->setObservedOn(new \DateTime($day(10)));
+        self::assertSame($day(0), $entry['byStore'][(int) $norma->getId()]['until']->format('Y-m-d'));
+        // Hors promotion, la meme regle: le jour meme, puis plus rien.
+        $promo->setDiscounted(false);
         $this->entityManager->flush();
         $catalog->reset();
         self::assertNull($catalog->entry($user, 'g' . $flour->getPublicId())['byStore'][(int) $norma->getId()]['until']);
+        $promo->setObservedOn(new \DateTime($day(1)));
+        $this->entityManager->flush();
+        $catalog->reset();
+        self::assertArrayNotHasKey((int) $norma->getId(), $catalog->entry($user, 'g' . $flour->getPublicId())['byStore']);
 
-        // Ecarts de prix: les bonbons se comparent au kilo (10 € puis 6 €), pas a la piece (1 € puis 6 €);
-        // le lait, meme enseigne et meme libelle, tel que vendu; le pain (deux enseignes, pas de contenance) n'a pas d'ecart,
-        // ni les chaussettes (deux lignes du meme ticket).
+        // Ecarts de prix: les bonbons se comparent au kilo (10 € puis 6 €), pas a la piece (1 € puis 6 €); le lait,
+        // meme enseigne et meme libelle, tel que vendu; le pain (deux enseignes, pas de contenance) n'a pas d'ecart, ni
+        // les chaussettes (deux lignes du meme ticket).
         $changes = [];
         foreach (static::getContainer()->get(\App\Service\Course\CourseProductPriceAnalyticsService::class)->priceChanges($user) as $change) {
             $changes[$change['name']] = [$change['basis'], $change['unit'], $change['first'], $change['last'], $change['percent']];
@@ -1008,22 +1124,28 @@ final class CourseShopTest extends WebTestCase
 
         $state = $post('/courses/shop/add', ['key' => 'g' . $pasta->getPublicId()]);
         $listId = $state['list']['id'];
-        $sync = '/courses/shop/lists/' . $listId . '/sync';
+        $replay = static function (array $gestures) use ($post, $listId): array {
+            $result = $post('/courses/shop/replay', ['actions' => array_map(static fn (array $one): array => $one + ['list' => $listId], $gestures)]);
+
+            return $result + ['state' => $result['lists'][$listId] ?? null];
+        };
         self::assertSame(1, $state['version']);
+        // La ligne date d'avant les gestes du lot.
+        $this->entityManager->getConnection()->executeStatement('UPDATE course_shop_gesture SET made_at_ms = made_at_ms - 60000');
         $pastaLine = $state['items'][0]['id'];
         $salty = $state['items'][0]['familyId'];
         self::assertNotNull($salty);
 
         // Un lot de gestes faits sans reseau: un ajout (identifiant provisoire), sa coche en magasin, une quantite,
         // une ligne inconnue et un geste incompris.
-        $batch = ['base' => $state['version'], 'gestures' => [
+        $batch = [
             ['id' => 'g-1', 'at' => $at(-50), 'op' => 'add', 'tempId' => 'tmp-1', 'key' => 'g' . $eggs->getPublicId(), 'quantity' => 2],
             ['id' => 'g-2', 'at' => $at(-40), 'op' => 'check', 'item' => 'tmp-1', 'store' => $lidl],
             ['id' => 'g-3', 'at' => $at(-30), 'op' => 'qty', 'item' => $pastaLine, 'quantity' => 3],
             ['id' => 'g-4', 'at' => $at(-20), 'op' => 'check', 'item' => '01INCONNU00000000000000000'],
             ['id' => 'g-5', 'at' => $at(-10), 'op' => 'danse'],
-        ]];
-        $result = $post($sync, $batch);
+        ];
+        $result = $replay($batch);
         self::assertResponseIsSuccessful();
         self::assertSame(['g-1', 'g-2', 'g-3'], $result['applied']);
         self::assertSame([['g-4', 'missing'], ['g-5', 'invalid']], array_map(static fn (array $row): array => [$row['id'], $row['reason']], $result['rejected']));
@@ -1036,7 +1158,7 @@ final class CourseShopTest extends WebTestCase
         self::assertGreaterThan($state['version'], $result['state']['version']);
 
         // Le meme lot renvoye apres une coupure: rien n'est refait, l'identifiant provisoire mene a la meme ligne.
-        $again = $post($sync, $batch);
+        $again = $replay($batch);
         self::assertSame(['g-1', 'g-2', 'g-3'], $again['applied']);
         self::assertSame($eggLine, $again['idMap']['tmp-1']);
         self::assertCount(2, $again['state']['items']);
@@ -1046,10 +1168,10 @@ final class CourseShopTest extends WebTestCase
         // La quantite change en ligne depuis un autre appareil. Un geste plus ancien, envoye apres, est refuse; une
         // coche de la meme heure, que rien n'a contredite, passe.
         $post('/courses/shop/lists/' . $listId . '/items/' . $pastaLine, ['quantity' => 5]);
-        $late = $post($sync, ['gestures' => [
+        $late = $replay([
             ['id' => 'g-6', 'at' => $at(-3600), 'op' => 'qty', 'item' => $pastaLine, 'quantity' => 9],
             ['id' => 'g-7', 'at' => $at(-3600), 'op' => 'check', 'item' => $pastaLine, 'store' => $lidl],
-        ]]);
+        ]);
         self::assertSame(['g-7'], $late['applied']);
         self::assertSame([['g-6', 'conflict']], array_map(static fn (array $row): array => [$row['id'], $row['reason']], $late['rejected']));
         $byId = array_column($late['state']['items'], null, 'id');
@@ -1058,12 +1180,12 @@ final class CourseShopTest extends WebTestCase
 
         // Une ligne retiree ailleurs, puis decochee sans reseau: le geste est ignore, et l'ecran saura pourquoi.
         $post('/courses/shop/lists/' . $listId . '/items/' . $eggLine, ['remove' => true]);
-        $gone = $post($sync, ['gestures' => [['id' => 'g-8', 'at' => $at(0), 'op' => 'uncheck', 'item' => $eggLine]]]);
+        $gone = $replay([['id' => 'g-8', 'at' => $at(0), 'op' => 'uncheck', 'item' => $eggLine]]);
         self::assertSame([], $gone['applied']);
         self::assertSame('missing', $gone['rejected'][0]['reason']);
         self::assertStringContainsString('retiré', $gone['rejected'][0]['message']);
 
-        // Rayons: un seul passage chez Lidl (œufs puis coquillettes) n'apprend encore rien.
+        // Rayons: un seul passage chez Lidl (oeufs puis coquillettes) n'apprend encore rien.
         self::assertSame([], $gone['state']['aisles']);
         // Second passage, sur une nouvelle liste, dans le meme ordre: l'ordre du magasin est appris.
         $post('/courses/shop/lists/' . $listId, ['completed' => true]);
@@ -1082,7 +1204,8 @@ final class CourseShopTest extends WebTestCase
         $state = $post($items . $lines[$salty], ['checked' => true, 'store' => $lidl]);
         self::assertSame([$lidl => [$dairy, $salty]], $state['aisles']);
         self::assertSame(2, static::getContainer()->get(\App\Repository\CourseStoreAisleRepository::class)->findOneBy(['store' => $stores['Lidl Exempleville']->getId(), 'passes' => 2]) !== null ? 2 : 0);
-        // Une coche faite ailleurs qu'en magasin (sans « store ») n'apprend rien; un magasin d'un autre compte non plus.
+        // Une coche faite ailleurs qu'en magasin (sans « store ») n'apprend rien; un magasin d'un autre compte non
+        // plus.
         self::assertCount(2, static::getContainer()->get(\App\Repository\CourseStoreAisleRepository::class)->findAll());
     }
 
@@ -1141,6 +1264,9 @@ final class CourseShopTest extends WebTestCase
 
         // Promotion: rangee avec les offres, jusqu'a la date donnee; une date passee est refusee.
         self::assertSame(422, $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.5, 'promo' => true, 'until' => '2020-01-01'])[0]);
+        foreach (['2099-02-31', '9999-12-31'] as $impossible) {
+            self::assertSame(422, $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.5, 'promo' => true, 'until' => $impossible])[0], $impossible);
+        }
         $until = date('Y-m-d', strtotime('+3 days'));
         [$status, $promo] = $post($url, ['store' => $auchan->getPublicId(), 'price' => 0.5, 'promo' => true, 'until' => $until]);
         self::assertSame([200, 'offer', $until], [$status, $promo['kind'], $promo['until']]);
@@ -1169,8 +1295,8 @@ final class CourseShopTest extends WebTestCase
     }
 
     /**
-     * Deux noms usuels dans deux enseignes: "Coquillettes" (au kilo; un article sans contenance au Drive)
-     * et "Œufs" (a l'unite), et quatre magasins dont un Lidl sans aucun ticket.
+     * Deux noms usuels dans deux enseignes: « Coquillettes » (au kilo; un article sans contenance au Drive) et « Œufs »
+     * (a l'unite), et quatre magasins dont un Lidl sans aucun ticket.
      *
      * @return array{0: User, 1: CourseProductGroup, 2: CourseProductGroup, 3: array<string, CourseProduct>, 4: array<string, CourseStore>}
      */
@@ -1178,8 +1304,8 @@ final class CourseShopTest extends WebTestCase
     {
         [$user] = $this->fixture($username);
         $categories = static::getContainer()->get(CourseCategoryRepository::class);
-        $salty = $categories->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
-        $dairy = $categories->findOneBy(['user' => $user, 'name' => 'Crèmerie & Produits laitiers']);
+        $salty = Readable::one($categories, 'name', 'Épicerie salée', ['user' => $user]);
+        $dairy = Readable::one($categories, 'name', 'Crèmerie & Produits laitiers', ['user' => $user]);
         $stores = [
             'Lidl Exempleville' => $this->store($user, 'Lidl Exempleville', 'Lidl', 'FR'),
             'Lidl Autreville' => $this->store($user, 'Lidl Autreville', 'Lidl', 'FR'),

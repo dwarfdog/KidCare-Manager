@@ -8,18 +8,19 @@ use App\Entity\User;
 use App\Repository\BankAccountRepository;
 use App\Repository\BankLoanPostponementRepository;
 use App\Repository\BankTransactionRepository;
+use App\Repository\CourseReceiptPaymentRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Tient a jour les echeances des prets: depenses portees par le compte debite, rattachees au pret.
  *
  * - Les echeances des trois prochains mois existent comme operations prevues.
- * - Une echeance prevue jamais retouchee suit le pret (mensualite, jour, compte, categorie);
- *   une echeance retouchee a la main est conservee telle quelle.
+ * - Une echeance prevue non modifiee manuellement suit le pret (mensualite, jour, compte, categorie);
+ *   une echeance modifiee manuellement est conservee telle quelle.
  * - Une echeance est identifiee par son mois: la deplacer ou l'archiver ne la fait pas recreer.
  * - Un pret solde, incomplet ou cloture n'a plus d'echeance prevue.
- * - Un pret qui commence plus tard n'a pas d'echeance avant sa premiere echeance; pendant un differe
- *   partiel, le prelevement du differe est une echeance « (différé) »; un differe total n'en a pas.
+ * - Un pret qui commence plus tard n'a pas d'echeance avant sa premiere echeance; pendant un differe partiel, le
+ *   prelevement du differe est une echeance « (différé) »; un differe total n'en a pas.
  * - Un mois dont l'echeance est reportee en fin de pret n'a pas d'echeance.
  */
 final class BankLoanScheduleGenerator
@@ -35,6 +36,7 @@ final class BankLoanScheduleGenerator
         private readonly BankAccountManager $accountManager,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly CourseReceiptPaymentRepository $receiptPayments,
         private readonly ?BankLoanPostponementRepository $postponementRepository = null,
     ) {
     }
@@ -259,7 +261,9 @@ final class BankLoanScheduleGenerator
             $transaction->setOccurrenceDate($item['occurrence']);
             $changed = true;
         }
-        if (abs($transaction->getAbsoluteAmount() - $item['payment']) > 0.005) {
+        // Une echeance qui paie des tickets ne descend pas sous leur montant: elle garde alors le sien.
+        $user = $loan->getUser();
+        if (abs($transaction->getAbsoluteAmount() - $item['payment']) > 0.005 && ($user === null || $this->receiptPayments->loweringRefusal($user, $transaction, $item['payment']) === null)) {
             $transaction->setSignedAmount($item['payment'], BankTransaction::TYPE_EXPENSE);
             $changed = true;
         }

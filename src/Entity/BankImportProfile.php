@@ -27,9 +27,6 @@ class BankImportProfile
     #[ORM\JoinColumn(nullable: true, onDelete: 'CASCADE')]
     private ?BankAccount $account = null;
 
-    #[ORM\Column(length: 120)]
-    private string $name = '';
-
     #[ORM\Column(length: 8)]
     private string $delimiter = ';';
 
@@ -78,18 +75,6 @@ class BankImportProfile
     public function setAccount(?BankAccount $account): static
     {
         $this->account = $account;
-
-        return $this;
-    }
-
-    public function getName(): string
-    {
-        return $this->name;
-    }
-
-    public function setName(string $name): static
-    {
-        $this->name = trim($name);
 
         return $this;
     }

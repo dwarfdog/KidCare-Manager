@@ -57,11 +57,11 @@ final class BankBudgetSuggester
         $rows = [];
         foreach ($this->categoryRepository->findBy(['user' => $user, 'archivedAt' => null, 'type' => BankCategory::TYPE_EXPENSE]) as $category) {
             $average = round(($totals[(int) $category->getId()] ?? 0.0) / $months, 2);
-            // « À classer » n'est pas un poste de depense: lui fixer un plafond n'aurait pas de sens.
+            // « À classer » n'est pas un poste de depense: aucun plafond n'est propose.
             if ($average < 1.0 || isset($budgeted[(int) $category->getId()]) || BankCategoryKeywords::isCatchAll($category->getName())) {
                 continue;
             }
-            // Arrondi a la dizaine superieure: un plafond se retient mieux en chiffres ronds.
+            // Arrondi a la dizaine superieure.
             $rows[] = ['category' => $category, 'average' => $average, 'suggested' => (float) (ceil($average / 10) * 10)];
         }
 

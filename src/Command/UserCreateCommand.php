@@ -76,7 +76,7 @@ final class UserCreateCommand extends Command
 
         $email = trim((string) $input->getOption('email'));
         $user = (new User())->setUsername($username)->setEmail($email !== '' ? $email : null);
-        // Un compte ouvert a la main par la personne qui tient le serveur n'a pas d'e-mail a confirmer.
+        // Un compte cree depuis le serveur n'a pas d'adresse e-mail a confirmer.
         $user->setEmailVerified(true);
         $user->setPassword($this->passwordHasher->hashPassword($user, $password));
         if ($email !== '' && filter_var($email, \FILTER_VALIDATE_EMAIL) === false) {

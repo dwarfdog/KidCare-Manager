@@ -7,16 +7,28 @@ use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedLine;
 use League\Csv\Reader;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Reader\Html;
 
 /**
  * Lecture des exports CSV/XLSX structures a colonnes fixes (ex: export de courses en ligne type Drive).
- * Reutilise league/csv (deja utilise par l'import bancaire) et phpoffice/phpspreadsheet (deja utilise
- * pour les exports Bank). Si aucun App\Entity\CourseImportProfile ne correspond, le texte concatene des
- * cellules est renvoye pour etre analyse par CourseReceiptParser comme un ticket en texte libre.
+ *
+ * Reutilise league/csv (deja utilise par l'import bancaire) et phpoffice/phpspreadsheet (deja utilise pour les exports
+ * Bank). Si aucun App\Entity\CourseImportProfile ne correspond, le texte concatene des cellules est renvoye pour etre
+ * analyse par CourseReceiptParser comme un ticket en texte libre.
  */
 final class CourseStructuredRowReader
 {
+    /**
+     * Nombre de cases lues au plus: un ticket ou un export de commande en est tres loin, et 256 Mo de memoire y
+     * suffisent.
+     */
+    public const MAX_CELLS = 60_000;
+    private const MAX_COLUMNS = 500;
+    /** Taille maximale d'un tableau enregistre en page web, dont la lecture ne passe pas par le compte des cases. */
+    private const MAX_HTML_BYTES = 1024 * 1024;
+
     /** @return array{delimiter:string, headers:string[], rows:array<int,array<string,string>>} */
     public function inspectCsv(string $content): array
     {
@@ -25,6 +37,9 @@ final class CourseStructuredRowReader
         $delimiters = [';' => substr_count($first, ';'), ',' => substr_count($first, ','), "\t" => substr_count($first, "\t")];
         arsort($delimiters);
         $delimiter = (string) array_key_first($delimiters);
+        if ($delimiters[$delimiter] >= self::MAX_COLUMNS || substr_count($content, $delimiter) + substr_count($content, "\n") + substr_count($content, "\r") > self::MAX_CELLS) {
+            throw CourseCellLimit::exceeded(self::MAX_CELLS);
+        }
 
         $csv = Reader::fromString($content);
         $csv->setDelimiter($delimiter);
@@ -75,9 +90,19 @@ final class CourseStructuredRowReader
     public function inspectXlsx(string $filePath): array
     {
         CourseZipGuard::assertReasonable($filePath);
-        $spreadsheet = IOFactory::load($filePath);
+        $reader = IOFactory::createReaderForFile($filePath);
+        if ($reader instanceof Html && (int) filesize($filePath) > self::MAX_HTML_BYTES) {
+            throw CourseCellLimit::exceeded(self::MAX_CELLS);
+        }
+        $spreadsheet = $reader->setReadFilter(new CourseCellLimit(self::MAX_CELLS))->load($filePath);
         $sheet = $spreadsheet->getActiveSheet();
-        $data = $sheet->toArray(null, true, true, false);
+        // Une seule case remplie tres loin suffit a etendre le tableau: sa surface est limitee elle aussi.
+        $columns = Coordinate::columnIndexFromString($sheet->getHighestDataColumn());
+        if ($columns > self::MAX_COLUMNS || $columns * $sheet->getHighestDataRow() > 4 * self::MAX_CELLS) {
+            throw CourseCellLimit::exceeded(self::MAX_CELLS);
+        }
+        $data = $sheet->rangeToArray('A1:' . $sheet->getHighestDataColumn() . $sheet->getHighestDataRow(), null, true, true, false);
+        $spreadsheet->disconnectWorksheets();
         if ($data === []) {
             return ['headers' => [], 'rows' => []];
         }
@@ -107,8 +132,10 @@ final class CourseStructuredRowReader
     }
 
     /**
-     * Colonnes reconnues a leur en-tete quand aucun profil d'import n'est choisi ("Produit", "Quantite",
-     * "Prix unitaire", "Total"...). Il faut au moins le libelle et le montant, sinon null.
+     * Colonnes reconnues a leur en-tete quand aucun profil d'import n'est choisi ("Produit", "Quantite", "Prix
+     * unitaire", "Total"...).
+     *
+     * Il faut au moins le libelle et le montant, sinon null.
      *
      * @param string[] $headers
      *
@@ -163,7 +190,13 @@ final class CourseStructuredRowReader
                 ? CourseNumbers::parse((string) $row[$mapping['unitPrice']])
                 : ($quantity > 0 ? round($total / $quantity, 4) : null);
 
-            $lines[] = new CourseParsedLine($label, $quantity ?: 1.0, $unit, $unitPrice, $total, CourseReceiptLine::CONFIDENCE_HIGH);
+            $kind = abs($total) >= 0.005 && CourseDepositRule::reads($label) ? CourseReceiptLine::KIND_DEPOSIT : CourseReceiptLine::KIND_PRODUCT;
+            // Une ligne est sure quand ses chiffres sont ceux du tableau et se multiplient: un prix a l'unite calcule
+            // pour plusieurs exemplaires est a verifier.
+            $printed = isset($mapping['unitPrice']) && ($row[$mapping['unitPrice']] ?? '') !== '';
+            $kept = $quantity ?: 1.0;
+            $sure = $printed ? CourseParsedLine::multiplies($kept, $unit, (float) $unitPrice, $total) : abs($kept - 1.0) < 0.0005;
+            $lines[] = new CourseParsedLine($label, $kept, $unit, $unitPrice, $total, $sure ? CourseReceiptLine::CONFIDENCE_HIGH : CourseReceiptLine::CONFIDENCE_MEDIUM, 0.0, $kind);
         }
 
         return $lines;

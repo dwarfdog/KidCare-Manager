@@ -7,6 +7,7 @@ use App\Service\BankForecastService;
 use App\Service\BankHypothesisService;
 use App\Service\BankRequestResolver;
 use App\Service\BankSpendingBaseline;
+use App\Service\FrenchNumber;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -54,9 +55,11 @@ final class ForecastController extends AbstractController
     /**
      * Tresorerie a venir: les engagements connus, puis un scenario qui y ajoute les depenses courantes
      * habituelles, les entrees non recurrentes (moyennes modifiables) et les hypotheses "et si".
+     *
+     * @param array<string, string> $typed saisie d'un formulaire refuse
      */
     #[Route('/forecast', name: 'forecast', methods: ['GET'])]
-    public function forecast(Request $request, BankSpendingBaseline $baseline): Response
+    public function forecast(Request $request, BankSpendingBaseline $baseline, array $typed = []): Response
     {
         $user = $this->currentUser();
         $today = new \DateTimeImmutable('today');
@@ -67,10 +70,17 @@ final class ForecastController extends AbstractController
         $accounts = $this->forecast->spendableAccounts($user);
         $average = $baseline->monthly($user, $accounts, 3, $today);
         // Les deux montants du scenario viennent de la moyenne, sauf s'ils sont saisis dans la page.
-        $spending = BankRequestResolver::parseAmount($request->query->get('spending')) ?? $average['expense'];
-        $income = BankRequestResolver::parseAmount($request->query->get('income')) ?? $average['income'];
-        $spending = max(0.0, $spending);
-        $income = max(0.0, $income);
+        $scenario = $refused = [];
+        foreach (['spending' => ['Dépenses courantes par mois', $average['expense']], 'income' => ['Entrées non récurrentes par mois', $average['income']]] as $field => [$what, $usual]) {
+            $scenario[$field] = max(0.0, $usual);
+            try {
+                $scenario[$field] = BankRequestResolver::typedAmount($request->query->get($field), $what) ?? $scenario[$field];
+            } catch (\InvalidArgumentException $refusal) {
+                $refused[$field] = $request->query->getString($field);
+                $this->addFlash('error', $refusal->getMessage() . sprintf(' Le calcul ci-dessous garde la moyenne (%s).', FrenchNumber::money($scenario[$field])));
+            }
+        }
+        ['spending' => $spending, 'income' => $income] = $scenario;
 
         // La part nounou ne se retire que des depenses moyennes: un montant saisi est pris tel quel.
         $nannyShare = abs($spending - $average['expense']) < 0.005 ? $average['nanny'] : 0.0;
@@ -88,6 +98,8 @@ final class ForecastController extends AbstractController
             'customized' => $request->query->has('spending') || $request->query->has('income'),
             'nanny_share' => $nannyShare,
             'hypotheses' => $this->hypotheses->list($user),
+            'typed' => $typed,
+            'refused' => $refused,
             'today' => $today,
         ]);
     }
@@ -96,12 +108,15 @@ final class ForecastController extends AbstractController
     public function hypothesisAdd(Request $request): Response
     {
         $this->requireCsrf($request, 'bank_hypothesis');
-        $amount = BankRequestResolver::parseAmount($request->request->get('amount'));
         $date = BankRequestResolver::parseDate((string) $request->request->get('date'));
         $sign = $request->request->get('direction') === 'income' ? 1 : -1;
         try {
+            $amount = BankRequestResolver::typedAmount($request->request->get('amount'), 'Montant', signed: true);
             if ($amount === null || $date === null) {
                 throw new \InvalidArgumentException('Indiquez un montant et une date pour l\'hypothèse.');
+            }
+            if ($sign > 0 && $amount < 0) {
+                throw new \InvalidArgumentException(sprintf('« %s » est négatif, et une entrée ne peut pas l\'être : choisissez « Dépense », ou écrivez le montant sans le signe « - ».', mb_substr(trim((string) $request->request->get('amount')), 0, 40)));
             }
             $this->hypotheses->add(
                 $this->currentUser(),
@@ -115,6 +130,8 @@ final class ForecastController extends AbstractController
             $this->addFlash('success', 'Hypothèse ajoutée au scénario.');
         } catch (\InvalidArgumentException $exception) {
             $this->addFlash('error', $exception->getMessage());
+
+            return $this->refusedForm($request, 'forecast', 'app_bank_forecast', [], $this->forecastQuery($request));
         }
 
         return $this->redirectToRoute('app_bank_forecast', $this->forecastQuery($request));

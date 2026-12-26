@@ -10,7 +10,7 @@ use Doctrine\ORM\Mapping as ORM;
  * Un geste recu sur une liste de courses (coche, quantite, ajout, retrait...), fait en ligne ou rejoue
  * apres un passage sans reseau. Deux roles: un geste deja recu n'est jamais applique deux fois
  * ($gestureId, fabrique par l'appareil), et quand deux appareils ont touche le meme article, le geste le
- * plus recent ($madeAtMs, heure de l'appareil en millisecondes) l'emporte. Garde 30 jours.
+ * plus recent ($madeAtMs, heure du geste a l'horloge du serveur, en millisecondes) l'emporte. Garde 30 jours.
  */
 #[ORM\Entity(repositoryClass: CourseShopGestureRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_COURSE_SHOP_GESTURE', fields: ['user', 'gestureId'])]
@@ -61,6 +61,11 @@ class CourseShopGesture
         $this->user = $user;
 
         return $this;
+    }
+
+    public function getShoppingList(): ?CourseShoppingList
+    {
+        return $this->shoppingList;
     }
 
     public function setShoppingList(CourseShoppingList $shoppingList): static

@@ -29,8 +29,8 @@
                 {{ include('components/_help.html.twig', {text: "Mensualités des prêts en cours rapportées à vos revenus récurrents (récurrences pas encore terminées, comptes courants). Le repère des banques est de 35 %."}) }}
             </p>
             {% if capacity.debt_ratio is not null %}
-                <p class="mt-2 text-2xl font-semibold tabular-nums {{ capacity.debt_ratio > capacity.limit ? 'text-rose-700' : '' }}">{{ capacity.debt_ratio|number_format(1, ',', ' ') }} %</p>
-                <div class="relative mt-2 h-2 rounded-full bg-slate-100" role="img" aria-label="Taux d'endettement {{ capacity.debt_ratio|number_format(1, ',', ' ') }} %, repère {{ capacity.limit|number_format(0) }} %">
+                <p class="mt-2 text-2xl font-semibold tabular-nums {{ capacity.debt_ratio > capacity.limit ? 'text-rose-700' : '' }}">{{ capacity.debt_ratio|decimal(1) }} %</p>
+                <div class="relative mt-2 h-2 rounded-full bg-slate-100" role="img" aria-label="Taux d'endettement {{ capacity.debt_ratio|decimal(1) }} %, repère {{ capacity.limit|number_format(0) }} %">
                     <div class="h-2 rounded-full {{ capacity.debt_ratio > capacity.limit ? 'bg-rose-600' : 'bg-brand-700' }}" style="width: {{ min(capacity.debt_ratio, 60) / 60 * 100 }}%"></div>
                     <div class="absolute -top-1 h-4 w-0.5 bg-slate-700" style="left: {{ capacity.limit / 60 * 100 }}%"></div>
                 </div>

@@ -3,8 +3,10 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Densite de l'interface (voir tailwind.config.js): valeurs resserrees a l'ecran, valeurs Tailwind d'origine a l'impression. */
+/* Densite de l'interface (voir tailwind.config.js): valeurs resserrees a l'ecran, valeurs Tailwind d'origine a
+   l'impression. */
 :root {
+    --sp-2: .5rem;
     --sp-3: .5rem;
     --sp-4: .625rem;
     --sp-5: .75rem;
@@ -33,7 +35,7 @@
 /* Les puces d'une liste sont dessinees dans la marge gauche: elle garde sa largeur d'origine. */
 ul.list-disc, ol.list-decimal { padding-left: 1.25rem; }
 
-/* Defilement : une zone qui defile dans la page garde la molette et le doigt pour elle
+/* Defilement: une zone qui defile dans la page garde la molette et le doigt pour elle
    quand elle arrive au bout, la page ne part pas avec elle; un tableau large ne declenche pas le geste
    « page precedente » du telephone. Une zone qui ne deborde pas laisse defiler la page normalement. */
 [class*="overflow-y-auto"], [class*="overflow-auto"] { overscroll-behavior: contain; }
@@ -48,6 +50,10 @@ body.swal2-shown { padding-right: 0 !important; }
 /* Charte: police Inter, chiffres a chasse fixe (les montants s'alignent), focus clavier visible partout. */
 
 @layer base {
+    /* Le texte reserve aux lecteurs d'ecran (.sr-only, en position absolue) se place dans la zone qui defile et
+       defile avec elle; sinon il elargit la page. Une fenetre native garde la position que lui donne le navigateur.
+       Sans poids: « absolute » ou « fixed » d'un gabarit passe devant. */
+    :where([class*="overflow-x-auto"], [class*="overflow-y-auto"], [class*="overflow-auto"]):where(:not(dialog, [popover])) { position: relative; }
     html { -webkit-tap-highlight-color: transparent; }
     body {
         font-feature-settings: 'cv11', 'ss01';
@@ -69,7 +75,7 @@ body.swal2-shown { padding-right: 0 !important; }
     /* Boutons communs. Un seul bouton principal par zone; le danger est reserve aux suppressions. */
     .btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md px-3.5 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
     .btn-sm { @apply px-2.5 py-1.5 text-xs; }
-    .btn-lg { @apply px-5 py-[0.75rem] text-base; } /* hors de l'echelle resserree: le bouton principal garde 48 px de haut */
+    .btn-lg { @apply px-5 py-[0.75rem] text-base; } /* Hors de l'echelle resserree: le bouton principal garde 48 px de haut. */
     .btn-primary { @apply bg-brand-700 text-white shadow-sm hover:bg-brand-800; }
     .btn-secondary { @apply border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900; }
     .btn-ghost { @apply text-slate-700 hover:bg-slate-100 hover:text-slate-900; }
@@ -92,6 +98,48 @@ body.swal2-shown { padding-right: 0 !important; }
 
     /* Champ fichier: bouton habille et en francais via le libelle de la page, pas le "Choose file" du navigateur. */
     .file-field { @apply block w-full text-sm text-slate-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-slate-700 hover:file:bg-slate-200; }
+
+    /* Au doigt, tout ce qui se touche fait au moins 44 x 44 px (tests/e2e/courses-touch-targets.spec.js,
+       touch-targets.spec.js). Les boutons, champs et cases suivent la regle generale plus bas; un lien ou une cible
+       dont le dessin est petit prend:
+       .tap: le dessin garde sa taille, seule la zone qui repond s'agrandit; a reserver aux cibles qui ont la place
+       autour.
+       .tap-box: la cible elle-meme prend 44 px (liens empiles, pastilles serrees);
+       .tap-line: lien d'une ligne coupee par « truncate », il deborde un peu sur les marges de sa rangee pour ne pas
+       la grossir;
+       .tap-check: libelle autour d'une case seule dans un tableau;
+       .tap-row: rangee de tableau dont un lien couvre toute la surface;
+       .tap-none: lien trop petit pour le doigt, que l'appui laisse a la case qui l'entoure (il reste au clavier et a
+       la souris). */
+    @media (pointer: coarse), (max-width: 39.99em) {
+        .tap, .help-tip, .app-chip { position: relative; }
+        .tap::after, .help-tip::after, .app-chip::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%); }
+        .tap-box { display: inline-flex; align-items: center; align-content: center; }
+        .tap-line { position: relative; display: inline-block; margin-block: -0.5rem; align-content: center; }
+        .tap-row > :first-child { height: 2.75rem; }
+        .tap-none { pointer-events: none; }
+        .tap-check { display: flex; align-items: center; justify-content: center; margin-block: -0.5rem; }
+    }
+}
+
+/* Au doigt, dans toute l'application, meme sans classe commune. « html » passe devant les hauteurs posees dans un
+   gabarit (min-h-[2.25rem], sm:min-h-0). */
+@media (pointer: coarse), (max-width: 39.99em) {
+    html :is(.btn, .btn-icon, .icon-action, .tap-box, .tap-line, .tap-check, button:not(.help-tip, .tap, .app-chip), summary, [role="button"], [role="tab"], [role="option"], [role="menuitem"]):not([class*="min-h-[3rem]"]) { min-width: 2.75rem; min-height: 2.75rem; }
+    html :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select) { min-height: 2.75rem; }
+    html :is(label:has(> :is([type="checkbox"], [type="radio"])), :is([type="checkbox"], [type="radio"]) + label) { min-height: 2.75rem; align-content: center; }
+    /* Une icone d'information se touche pour lire son texte. */
+    html :is(i, span)[tabindex="0"][data-tippy-content] { position: relative; }
+    html :is(i, span)[tabindex="0"][data-tippy-content]::after { content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 2.75rem); height: max(100%, 2.75rem); transform: translate(-50%, -50%); }
+    html .help-tip::after { inset: 50% auto auto 50%; z-index: 1; } /* Devant « after:-inset-2.5 » des gabarits, et devant le tableau qui suit. */
+}
+
+/* Champ refuse, par le navigateur ou par l'application: amene a l'ecran, il s'arrete avant les barres collees du
+   haut et du bas (barre de confirmation, barre du bas du telephone). */
+:is(input, select, textarea, button):is(:invalid, [aria-invalid="true"]) { scroll-margin-block: min(12rem, 30vh); }
+/* Au telephone, la case et tout son texte (une dizaine de lignes) s'arretent au-dessus des reponses collees en bas. */
+@media not all and (min-width: 40em) {
+    [data-suggestion-confirm] input:is(:invalid, :valid) { scroll-margin-bottom: 30rem; }
 }
 
 /* Accueil: un bloc replie ne garde que son titre. */
@@ -154,15 +202,20 @@ html[data-theme="dark"] .bank-locked {
 /* Planning: vignettes a glisser, champ d'heure illisible. */
 .care-preset { cursor: grab; user-select: none; touch-action: none; }
 .care-preset:active { cursor: grabbing; }
-input[aria-invalid="true"] { border-color: rgb(225 29 72) !important; box-shadow: 0 0 0 1px rgb(225 29 72); }
+:is(input, select, textarea, button)[aria-invalid="true"] { border-color: rgb(225 29 72) !important; box-shadow: 0 0 0 1px rgb(225 29 72); }
 
 /* Courses, mode "en magasin" sur telephone: pastilles et barre des espaces laissent toute la place a la liste. */
-@media (max-width: 1023px) {
+@media (max-width: 63.99em) {
     body.course-shopping .course-tabs,
     body.course-shopping .app-chips,
     body.course-shopping .app-bottom-bar { display: none; }
     body.course-shopping .app-main { padding-bottom: 1.5rem; }
 }
+
+/* Bandeau du reseau (templates/_shell/_topbar.html.twig): quand il est visible, la barre du haut est plus haute;
+   ce qui colle juste dessous descend d'autant (--app-banner, pose par assets/controllers/network_controller.js). */
+.app-main .sticky.top-14 { top: calc(3.5rem + var(--app-banner, 0px)); }
+.app-main .sticky.top-\[7rem\] { top: calc(7rem + var(--app-banner, 0px)); }
 
 /* Coquille de l'application: fenetres natives (menu du telephone, recherche rapide). */
 dialog.app-sheet::backdrop, dialog.app-palette::backdrop { background: rgba(15, 23, 42, .45); backdrop-filter: blur(2px); }
@@ -173,6 +226,8 @@ dialog.app-palette[open] { animation: app-pop-in .14s ease-out; }
 @media (prefers-reduced-motion: reduce) { dialog.app-sheet[open], dialog.app-palette[open] { animation: none; } }
 .palette-option.is-active { background-color: #f3f3ff; color: #36327f; }
 .palette-option.is-active i { color: #5e55e3; }
+/* Le gris des textes secondaires passe sous 4,5 de contraste sur le fond violet clair d'une ligne mise en evidence. */
+html:not([data-theme="dark"]) :is(.palette-option.is-active, .bank-transaction-row.is-focused) .text-slate-500 { color: #475569; }
 .app-nav-group > summary::-webkit-details-marker { display: none; }
 /* Un logo d'enseigne est dessine pour un fond clair. */
 .course-logo { background-color: #ffffff; }
@@ -182,4 +237,52 @@ dialog.app-palette[open] { animation: app-pop-in .14s ease-out; }
     body.has-shell > div.lg\:pl-64 { padding-left: 0 !important; }
     .app-main { max-width: none !important; padding: 0 !important; }
     body { background: #ffffff !important; }
+}
+
+/* Texte agrandi sur un telephone (taille de police du navigateur, zoom de l'affichage): en « em », la largeur de
+   l'ecran se compte en caracteres. Un ecran de 360 px entre ici a partir de 120 %, aucun telephone a la taille
+   ordinaire. Les boutons passent a la ligne, les colonnes s'empilent, les commandes du haut gardent 44 px
+   (tests/e2e/screen-sizes.spec.js). */
+@media screen and (max-width: 19em) {
+    html :is(.btn, button, summary, .tap-box, .badge) { white-space: normal; }
+    .app-topbar > div { gap: 4px; padding-inline: 8px; }
+    html .app-topbar :is(.app-back, .btn-icon, [aria-haspopup="menu"]) { flex: none; justify-content: center; width: 44px; height: 44px; min-width: 44px !important; min-height: 44px !important; margin-inline: 0; }
+    .app-topbar .app-logo-mark + span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .app-main :is(.grid-cols-2, .grid-cols-3) { grid-template-columns: minmax(0, 1fr); }
+    .app-main table { table-layout: auto; }
+    .app-topbar .tap::after { width: 44px; height: 44px; }
+    .app-topbar .tap > .h-8 { flex: none; width: 36px; height: 36px; }
+    .app-bottom-bar .w-12 { width: 2.5rem; }
+    .app-main :is(.flex:has(> .btn):not(.overflow-x-auto), .justify-between) { flex-wrap: wrap; }
+    .app-main :is(label, .btn, .flex > *) { max-width: 100%; }
+    .app-main [class*="min-w-["] { min-width: 0; }
+    .app-main :is(tr.flex, .notification-row) { flex-wrap: wrap; }
+    .app-main .flex > .flex-1 { flex-basis: 8rem; }
+    /* Ligne de la liste de courses: le nom prend la rangee, le total et les quantites passent dessous. */
+    .app-main [data-list-row] { flex-wrap: wrap; justify-content: space-between; }
+    .app-main [data-list-row] > button { flex-basis: 100%; }
+    .app-main [role="group"].flex { flex-wrap: wrap; }
+    .app-main [role="group"] > button.flex-1 { flex-basis: auto; }
+    .app-main .grid:not(.grid-cols-7):has(> [class*="col-span-"], > label) { grid-template-columns: minmax(0, 1fr); }
+    .app-main .grid > [class*="col-span-"] { grid-column: auto; }
+    .app-main [role="group"] > button { padding-inline: 4px; font-size: 0.75rem; }
+    .app-main { overflow-wrap: break-word; }
+    /* « Operations » de la Banque: les totaux, empiles sur trois rangees, defilent avec la page (colles en haut, ils
+       couvriraient la liste des qu'un bandeau s'affiche); la barre de la selection colle alors sous la barre du haut. */
+    .app-main [data-live-region="totaux"].sticky { position: static; }
+    .app-main [data-bank-batch-target="bar"].sticky { top: calc(3.5rem + var(--app-banner, 0px)); }
+}
+/* Moins de 16 caracteres de large (360 px a 150 %): les cinq commandes de 44 px tiennent dans la barre du haut; le logo
+   leur laisse sa place, l'accueil reste dans la barre du bas. */
+@media screen and (max-width: 16em) {
+    .app-topbar > div { gap: 2px; padding-inline: 4px; }
+    .app-topbar > div > div { gap: 2px; }
+    .app-topbar > div > a:has(> .app-logo-mark) { display: none; }
+}
+/* Telephone couche: les barres collees dans la page defilent avec elle; seules restent celle du haut et celle du
+   bas. */
+@media screen and (max-height: 27em) {
+    .app-main :is(.sticky.top-0, .sticky.top-14, .sticky.top-\[7rem\]) { position: static; }
+    /* « relative » garde aux pastilles posees sur la barre leur repere. */
+    .app-main .sticky[class*="bottom-"] { position: relative; inset: auto; }
 }

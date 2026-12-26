@@ -1,5 +1,6 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS } from '../lib/money-text';
 
 /*
  * Charge anticipee dans le formulaire d'une operation. Pendant la saisie d'une depense, propose les charges de meme
@@ -84,7 +85,7 @@ export default class extends Controller {
     }
 
     render(suggestions) {
-        const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+        const money = EUROS;
         const items = suggestions.map((suggestion) => {
             const row = document.createElement('div');
             row.className = 'flex flex-wrap items-center justify-between gap-2 rounded-md border border-brand-200 bg-brand-50/60 px-3 py-2 text-sm text-brand-900';

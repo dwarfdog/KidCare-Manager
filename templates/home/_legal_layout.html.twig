@@ -7,7 +7,7 @@
         <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Sommaire</p>
         <ol class="space-y-1 text-sm">
             {% for anchor, label in sections %}
-                <li><a href="#{{ anchor }}" class="block rounded-md px-2 py-1 text-slate-600 hover:bg-white hover:text-slate-900">{{ label }}</a></li>
+                <li><a href="#{{ anchor }}" class="block rounded-md px-2 py-1 text-slate-600 touch:flex touch:min-h-[2.75rem] touch:items-center hover:bg-white hover:text-slate-900">{{ label }}</a></li>
             {% endfor %}
         </ol>
     </nav>

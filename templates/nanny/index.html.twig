@@ -16,10 +16,10 @@
         {% for nanny in nannies %}
             {% set rates = rates_by_nanny[nanny.publicId] ?? [] %}
             <article class="card p-5">
-                <a href="{{ path('app_nanny_show', {publicId: nanny.publicId}) }}" class="text-lg font-semibold text-slate-900 hover:text-brand-700">{{ nanny.fullName }}</a>
+                <a href="{{ path('app_nanny_show', {publicId: nanny.publicId}) }}" class="tap text-lg font-semibold text-slate-900 hover:text-brand-700">{{ nanny.fullName }}</a>
                 <p class="text-sm text-slate-600">{{ [nanny.postalCode, nanny.city]|filter(v => v)|join(' ')|default('Adresse non renseignée') }}</p>
                 {% if rates|length > 0 %}
-                    <p class="mt-3 text-sm tabular-nums text-slate-700">{{ rates[0].hourlyRate|number_format(2, ',', ' ') }} {{ currency }} l'heure · {{ rates[0].mealRate|number_format(2, ',', ' ') }} {{ currency }} le repas</p>
+                    <p class="mt-3 text-sm tabular-nums text-slate-700">{{ rates[0].hourlyRate|money(2, currency) }} l'heure · {{ rates[0].mealRate|money(2, currency) }} le repas</p>
                 {% else %}
                     <p class="mt-3 text-sm font-medium text-amber-800"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i>Tarif manquant</p>
                 {% endif %}

@@ -23,9 +23,10 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
- * Lecteur de code-barres de « Mes courses »: fiche retrouvee a coup sûr, fiche proposee, code inconnu, et
- * les trois gestes qui completent une fiche. Open Food Facts est remplace par des reponses connues.
- * Tout est invente.
+ * Lecteur de code-barres de « Mes courses »: fiche retrouvee a coup sur, fiche proposee, code inconnu, et les trois
+ * gestes qui completent une fiche.
+ *
+ * Open Food Facts est remplace par des reponses connues. Tout est invente.
  */
 final class CourseBarcodeTest extends WebTestCase
 {
@@ -68,7 +69,7 @@ final class CourseBarcodeTest extends WebTestCase
         $spread = $this->product($user, 'Pâte à tartiner', $dairy, null)->setBarcode($spreadCode);
         $chocolate = $this->product($user, 'Chocolat noir', $dairy, null);
         $foreign = $this->product($other, 'Beurre', static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $other]), null);
-        // Le code du lait a ete lu sur un ticket confirme: c'est ce qui le rend sûr.
+        // Le code du lait a ete lu sur un ticket confirme: c'est ce qui le rend sur.
         $store = (new CourseStore())->setUser($user)->setEncryptedName($this->encryption->encrypt('Magasin Exemple') ?? '')->setChain('Exemple')->setCountry('FR');
         $this->entityManager->persist($store);
         $receipt = (new CourseReceipt())->setUser($user)->setStore($store)->setSourceFormat(CourseReceipt::SOURCE_MANUAL)->setPurchaseDate(new \DateTime('-10 days'))->setTotalAmount(1.05);
@@ -80,6 +81,7 @@ final class CourseBarcodeTest extends WebTestCase
         FakeOpenServicesHttpClient::$responses = [
             $milkCode => ['status' => 1, 'product' => ['product_name_fr' => 'Lait demi-écrémé UHT', 'brands' => 'Marque Exemple', 'quantity' => '6 x 1 L']],
             $chocolateCode => ['status' => 1, 'product' => ['product_name_fr' => 'Chocolat noir 70 %', 'brands' => 'Autre Marque', 'quantity' => 'environ une tablette']],
+            self::code('304692002801') => ['status' => 1, 'product' => ['product_name_fr' => 'Eau de source', 'brands' => 'Autre Marque', 'quantity' => '6 bouteilles de 1,5 L']],
         ];
         $this->client->loginUser($user);
         $get = function (string $code): array {
@@ -88,7 +90,8 @@ final class CourseBarcodeTest extends WebTestCase
             return [$this->client->getResponse()->getStatusCode(), json_decode((string) $this->client->getResponse()->getContent(), true)];
         };
 
-        // Lu sur un ticket: la fiche, sans question. Sa contenance manque: celle d'Open Food Facts est donnee, deja analysee.
+        // Lu sur un ticket: la fiche, sans question. Sa contenance manque: celle d'Open Food Facts est donnee, deja
+        // analysee.
         [$status, $sure] = $get($milkCode);
         self::assertSame(200, $status);
         self::assertSame(['sure', true, $milk->getPublicId(), 'g' . $milkGroup->getPublicId(), 'Lait demi-écrémé', 'LAIT 1/2 ECR UHT', true, false, []], [$sure['certainty'], $sure['found'], $sure['product']['publicId'], $sure['product']['key'], $sure['product']['name'], $sure['product']['label'], $sure['product']['sizeMissing'], $sure['product']['hasPicture'], $sure['candidates']]);
@@ -99,9 +102,13 @@ final class CourseBarcodeTest extends WebTestCase
         // Ecrit sur la fiche sans avoir ete lu sur un ticket: propose, jamais ouvert d'office.
         [, $proposed] = $get($spreadCode);
         self::assertSame(['proposed', null, [$spread->getPublicId()]], [$proposed['certainty'], $proposed['product'], array_column($proposed['candidates'], 'publicId')]);
-        // Connu d'Open Food Facts seulement: les fiches au nom proche sont proposees; une contenance illisible n'est pas proposee.
+        // Connu d'Open Food Facts seulement: les fiches au nom proche sont proposees; une contenance illisible n'est
+        // pas proposee.
         [, $near] = $get($chocolateCode);
         self::assertSame(['proposed', [$chocolate->getPublicId()], 'Chocolat noir 70 %', null, null], [$near['certainty'], array_column($near['candidates'], 'publicId'), $near['off']['name'], $near['off']['sizeValue'], $near['off']['sizeUnit']]);
+        // « 6 bouteilles de 1,5 L »: ni 1,5 l ni 9 l ne sont proposes d'office, le texte est montre tel quel.
+        [, $pack] = $get(self::code('304692002801'));
+        self::assertSame(['6 bouteilles de 1,5 L', null, null], [$pack['off']['quantity'], $pack['off']['sizeValue'], $pack['off']['sizeUnit']]);
         // Inconnu partout.
         [$status, $none] = $get($unknownCode);
         self::assertSame([200, 'none', false, null, [], null, false], [$status, $none['certainty'], $none['found'], $none['product'], $none['candidates'], $none['off'], $none['offUnavailable']]);
@@ -128,21 +135,22 @@ final class CourseBarcodeTest extends WebTestCase
 
         [$status, $set] = $post('/courses/products/' . $chocolate->getPublicId() . '/barcode-set', ['barcode' => $chocolateCode], $token);
         self::assertSame([200, true, $chocolateCode], [$status, $set['ok'], $set['product']['barcode']]);
-        // Un code deja porte par une autre fiche n'est pas pose une seconde fois (deux fiches ne sont jamais reunies d'office).
+        // Un code deja porte par une autre fiche n'est pas pose une seconde fois (deux fiches ne sont jamais reunies
+        // d'office).
         [$status, $conflict] = $post('/courses/products/' . $chocolate->getPublicId() . '/barcode-set', ['barcode' => $spreadCode, 'replace' => true], $token);
         self::assertSame([422, $spread->getPublicId()], [$status, $conflict['conflict']['publicId']]);
         // Une fiche qui a deja un autre code: remplacement seulement s'il est demande.
         [$status, $kept] = $post('/courses/products/' . $chocolate->getPublicId() . '/barcode-set', ['barcode' => $unknownCode], $token);
         self::assertSame([422, true, $chocolateCode], [$status, $kept['canReplace'], $kept['current']]);
         self::assertSame(200, $post('/courses/products/' . $chocolate->getPublicId() . '/barcode-set', ['barcode' => $unknownCode, 'replace' => true], $token)[0]);
-        // Pose par l'utilisateur lui-meme: a la lecture suivante, ce code ouvre directement la fiche.
+        // Code pose a la main: a la lecture suivante, ce code ouvre directement la fiche.
         $mine = $get($unknownCode)[1];
         self::assertSame(['sure', $chocolate->getPublicId()], [$mine['certainty'], $mine['product']['publicId']]);
         self::assertSame(422, $post('/courses/products/' . $chocolate->getPublicId() . '/barcode-set', ['barcode' => '3017620422004'], $token)[0]);
         // La fiche d'un autre compte n'existe pas.
         self::assertSame(404, $post('/courses/products/' . $foreign->getPublicId() . '/barcode-set', ['barcode' => $chocolateCode], $token)[0]);
 
-        // Contenance acceptee: posee une fois, comme une saisie de l'utilisateur.
+        // Contenance acceptee: posee une fois, comme une saisie manuelle.
         [$status, $sized] = $post('/courses/products/' . $milk->getPublicId() . '/size-set', ['quantity' => 6, 'unit' => 'l'], $token);
         self::assertSame([200, '6 l', false], [$status, $sized['product']['size'], $sized['product']['sizeMissing']]);
         self::assertSame(422, $post('/courses/products/' . $milk->getPublicId() . '/size-set', ['quantity' => 1, 'unit' => 'l'], $token)[0]);
@@ -191,7 +199,8 @@ final class CourseBarcodeTest extends WebTestCase
             return $products->find($product->getId())->getBarcode();
         };
 
-        // Ecran ouvert par le bouton « Retrouver le code-barres par le nom »: un code a la cle fausse est refuse et la fiche garde le sien.
+        // Ecran ouvert par le bouton « Retrouver le code-barres par le nom »: un code a la cle fausse est refuse et la
+        // fiche garde le sien.
         $url = '/courses/products/' . $milk->getPublicId() . '/barcode';
         $token = $this->client->request('GET', '/courses/products/' . $milk->getPublicId() . '/edit')->filter('form[action$="/enrich"] input[name="_token"]')->attr('value');
         $this->client->request('POST', $url, ['_token' => $token, 'barcode' => '3017620422004']);
@@ -232,7 +241,7 @@ final class CourseBarcodeTest extends WebTestCase
         $manager->persist($double);
         $manager->flush();
         $summary = static::getContainer()->get(\App\Service\Course\CourseProductOrganizer::class)->organize($owner);
-        self::assertSame(['merged' => 0, 'proposed' => 1], $summary);
+        self::assertSame(['merged' => 0, 'proposed' => 1, 'withdrawn' => 0], $summary);
         self::assertFalse($double->isArchived());
     }
 
@@ -245,6 +254,28 @@ final class CourseBarcodeTest extends WebTestCase
         }
 
         return $twelve . ((10 - $sum % 10) % 10);
+    }
+
+    /** Un paquet dont seul le nombre d'unites est connu a un contenu: rien n'est demande a Open Food Facts. */
+    public function testAPackKnownByItsCountHasAContent(): void
+    {
+        $user = $this->user('nombre');
+        $family = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user]);
+        $eggs = (new CourseProductGroup())->setUser($user)->setEncryptedName($this->encryption->encrypt('Œufs') ?? '')->setCompare('unit', 'œuf');
+        $this->entityManager->persist($eggs);
+        [$boxCode, $waterCode] = [self::code('325039000011'), self::code('325039000012')];
+        $this->product($user, 'BOITE OEUFS', $family, $eggs)->setBarcode($boxCode)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER)->setUnitCount(10);
+        $this->product($user, 'EAU PACK', $family, null)->setBarcode($waterCode)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER)->setUnitCount(6)->setPackageQuantity(6.9)->setContentUnit('l');
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $get = function (string $code): array {
+            $this->client->request('GET', '/courses/barcode/' . $code, [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+            $product = json_decode((string) $this->client->getResponse()->getContent(), true)['product'];
+
+            return [$product['size'], $product['sizeMissing']];
+        };
+        self::assertSame([['10 œufs', false], ['6 × 1,15 l', false]], [$get($boxCode), $get($waterCode)]);
+        self::assertSame([], FakeOpenServicesHttpClient::$requests);
     }
 
     private function user(string $username): User

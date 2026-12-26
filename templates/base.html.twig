@@ -7,19 +7,22 @@
         <title>{% if page_title|trim is not empty %}{{ page_title }} · {% endif %}{{ app_name }}</title>
         <meta name="description" content="{% block meta_description %}Garde d'enfants, budget et courses du foyer, au même endroit.{% endblock %}">
         <link rel="icon" href="{{ asset('favicon.png') }}">
-        {# Applique le theme (clair, sombre ou celui de l'appareil) avant le premier affichage, pour eviter un eclair de page claire. #}
+        {# Applique le theme (clair, sombre ou celui de l'appareil) avant le premier affichage, pour eviter un eclair
+           de page claire. #}
         <script>(function () { try { var p = window.localStorage.getItem('app-theme') || window.localStorage.getItem('bank-theme') || 'system'; if (p === 'dark' || (p === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)) { document.documentElement.setAttribute('data-theme', 'dark'); } } catch (e) {} })();</script>
+        {{ include('_early_submit.html.twig') }}
         {% block stylesheets %}{{ encore_entry_link_tags('app') }}{% endblock %}
         {% block javascripts_head %}{{ encore_entry_script_tags('app') }}{% endblock %}
         {# Application installable et liste hors ligne: balises fournies par ce gabarit a part, s'il existe. #}
         {{ include('_pwa_head.html.twig', ignore_missing = true) }}
-        {# Pages de navigation prechargees au survol (Chrome, Edge): seulement les liens des menus, qui n'ont aucun effet de bord. #}
+        {# Pages de navigation prechargees au survol (Chrome, Edge): seulement les liens des menus, qui n'ont aucun
+           effet de bord. #}
         <script type="speculationrules">{"prefetch": [{"where": {"and": [{"selector_matches": "[data-prefetch] a[href^='/']"}, {"not": {"href_matches": "/logout"}}]}, "eagerness": "moderate"}]}</script>
     </head>
     {% set current_route = app.request.attributes.get('_route')|default('') %}
     {# Mot de passe donne mais code de la seconde etape pas encore: la page reste celle d'un visiteur. #}
     {% set signed_in = app.user and not is_granted('IS_AUTHENTICATED_2FA_IN_PROGRESS') %}
-    <body class="min-h-screen bg-canvas text-slate-900 {{ signed_in ? 'has-shell' : 'is-visitor' }}" {{ stimulus_controller('tippy') }}>
+    <body class="min-h-screen bg-canvas text-slate-900 {{ signed_in ? 'has-shell' : 'is-visitor' }}"{% if current_route starts with 'app_courses' %} data-space="courses"{% endif %} {{ stimulus_controller('tippy') }}>
         <a href="#contenu" class="sr-only z-[100] rounded-md bg-white px-4 py-2 text-sm font-semibold text-brand-800 shadow-pop focus:not-sr-only focus:fixed focus:left-3 focus:top-3">Aller au contenu</a>
 
         {% if signed_in %}
@@ -40,7 +43,7 @@
         {% else %}
             <header class="app-visitor-header border-b border-slate-200 bg-white print:hidden">
                 <nav class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8" aria-label="Navigation principale">
-                    <a href="{{ path('app_home') }}" class="flex items-center gap-2.5">
+                    <a href="{{ path('app_home') }}" class="tap flex items-center gap-2.5">
                         <span class="app-logo-mark flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700 text-sm text-white" aria-hidden="true"><i class="fa-solid fa-house-chimney-user"></i></span>
                         <span class="text-[15px] font-semibold tracking-tight text-slate-900">{{ app_name }}</span>
                     </a>
@@ -53,9 +56,14 @@
             </header>
         {% endif %}
 
-                <div id="flash-messages" data-flashes='{{ app.flashes|json_encode }}' {{ stimulus_controller('notyf') }}></div>
+                {# Lecture de fond pour le hors ligne (public/sw.js, en-tete X-Maisonnee-Copie): elle ne consomme pas
+                   les messages destines a la prochaine page de l'utilisateur. #}
+                <div id="flash-messages" data-flashes='{{ app.request.headers.has('X-Maisonnee-Copie') ? '[]' : app.flashes|json_encode }}' {{ stimulus_controller('notyf') }}></div>
 
-                <main id="contenu" tabindex="-1" class="mx-auto w-full flex-1 px-4 focus:outline-none sm:px-6 lg:px-8 {{ signed_in ? 'app-main max-w-[1600px] pb-24 pt-4 lg:pb-10 lg:pt-6' : 'max-w-6xl py-8' }}">
+                {# Page rendue a la suite d'un envoi: l'adresse et les noms des champs envoyes, jamais une valeur, pour
+                   retrouver le formulaire refuse (assets/lib/refused-form.js). Plusieurs formulaires a la meme adresse et aux
+                   memes champs: le modele marque celui qui est refuse (« data-refused »). #}
+                <main id="contenu" tabindex="-1"{% if app.request.method == 'POST' %} data-refused-form="{{ {path: app.request.baseUrl ~ app.request.pathInfo, names: []|merge(app.request.request.all|keys|filter(name => (name ~ '') matches '/^[a-z][a-z_]{0,40}$/i'))}|json_encode }}"{% endif %} class="mx-auto w-full flex-1 px-4 focus:outline-none sm:px-6 lg:px-8 {{ signed_in ? 'app-main max-w-[1600px] pb-24 pt-4 lg:pb-10 lg:pt-6' : 'max-w-6xl py-8' }}">
                     {% block body %}{% endblock %}
                 </main>
 
@@ -67,8 +75,8 @@
                 <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-sm text-slate-500 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
                     <p>&copy; {{ "now"|date("Y") }} {{ app_name }}</p>
                     <div class="flex flex-wrap gap-4">
-                        <a href="{{ path('app_privacy_policy') }}" class="hover:text-slate-900">Confidentialité</a>
-                        <a href="{{ path('app_terms_of_service') }}" class="hover:text-slate-900">Conditions</a>
+                        <a href="{{ path('app_privacy_policy') }}" class="tap hover:text-slate-900">Confidentialité</a>
+                        <a href="{{ path('app_terms_of_service') }}" class="tap hover:text-slate-900">Conditions</a>
                     </div>
                 </div>
             </footer>

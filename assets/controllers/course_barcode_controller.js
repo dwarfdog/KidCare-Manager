@@ -3,17 +3,20 @@ import { Controller } from '@hotwired/stimulus';
 import { cleanCode, reasonOf, startScan, support, validCode } from '../lib/barcode';
 import { canvasToJpeg, decodeImage, drawScaled } from '../lib/image';
 import { sessionExpired, showSessionExpired } from '../lib/session';
-import { holdFocus } from '../lib/dialog';
+import { holdFocus, isTop } from '../lib/dialog';
+import { ACTION_HEADER, actionId, answered, canQueue, isNetworkError, isOffline, notKept, queueAction } from '../lib/courses_queue';
 import { defaultUntil, lastStore, rememberStore, shelfBody, shelfProblem, today } from '../lib/shelf';
 
 // Code-barres au telephone, fenetre plein ecran ouverte depuis « Mes courses »
 // (templates/courses/_scan_dialog.html.twig):
 //  viser un produit -> le serveur dit quelle fiche c'est (GET lookup) -> l'ajouter a la liste, ouvrir sa fiche,
-//  completer sa contenance ou sa photo. Rien n'est ecrit sans un geste de l'utilisateur.
+//  completer sa contenance ou sa photo. Rien n'est ecrit sans action explicite.
 //  - code « sur » (lu sur un ticket): la fiche est donnee d'emblee;
-//  - code « propose »: l'ecran demande « Est-ce « … » ? » ou « Est-ce un de ces produits ? » (rapprochement propose, jamais applique);
+//  - code « propose »: l'ecran demande « Est-ce « … » ? » ou « Est-ce un de ces articles ? » (rapprochement propose,
+//    jamais applique);
 //  - contenance d'Open Food Facts: proposee, jamais appliquee seule.
-// L'ajout a la liste passe par l'evenement « course:scan-add » que recoit l'ecran « Mes courses »: lui seul parle a la liste.
+// L'ajout a la liste passe par l'evenement « course:scan-add » que recoit l'ecran « Mes courses »: lui seul parle a la
+// liste.
 export default class extends Controller {
     static targets = ['dialog', 'video', 'status', 'result', 'manualInput', 'torch', 'stage', 'picture'];
     static values = { lookupUrl: String, barcodeSetUrl: String, sizeSetUrl: String, pictureSetUrl: String, tokenUrl: String, engine: String, shelfUrl: String, newProductUrl: String };
@@ -28,13 +31,13 @@ export default class extends Controller {
         this.stopCamera();
     }
 
-    // --- Ouverture et fermeture ---
+    // Ouverture et fermeture.
 
     async open() {
         this.dialogTarget.classList.remove('hidden');
         this.dialogTarget.classList.add('flex');
         document.documentElement.classList.add('overflow-hidden');
-        if (!this.release) this.release = holdFocus(this.dialogTarget);
+        if (!this.release) this.release = holdFocus(this.dialogTarget, undefined, () => this.close());
         this.clearResult();
         await this.startCamera();
     }
@@ -49,7 +52,7 @@ export default class extends Controller {
     }
 
     escape(event) {
-        if (event.key === 'Escape' && !this.dialogTarget.classList.contains('hidden')) this.close();
+        if (event.key === 'Escape' && isTop(this.dialogTarget)) this.close();
     }
 
     async startCamera() {
@@ -72,12 +75,12 @@ export default class extends Controller {
         try {
             const session = await startScan(this.videoTarget, (code) => this.found(code), { engine: this.engineValue || undefined });
             if (run !== this.run) {
-                try { session.stop(); } catch (error) { /* deja arretee */ }
+                try { session.stop(); } catch (error) { /* Deja arretee. */ }
                 return;
             }
             this.session = session;
             // Un message de saisie refusee, ecrit pendant l'ouverture de la camera, n'est pas efface.
-            if (!this.keepNote) this.say('Visez le code-barres du produit, bien à plat, dans le cadre.');
+            if (!this.keepNote) this.say('Visez le code-barres de l\'article, bien à plat, dans le cadre.');
             if (this.hasTorchTarget) this.torchTarget.classList.toggle('hidden', !this.session.torch);
         } catch (error) {
             if (run !== this.run) return;
@@ -92,7 +95,7 @@ export default class extends Controller {
 
     stopCamera() {
         this.run = (this.run || 0) + 1;
-        try { this.session?.stop(); } catch (error) { /* deja arrete */ }
+        try { this.session?.stop(); } catch (error) { /* Deja arrete. */ }
         this.session = null;
         this.torchOn = false;
     }
@@ -103,7 +106,7 @@ export default class extends Controller {
         try { await this.session.torch(this.torchOn); } catch (error) { this.torchOn = !this.torchOn; }
     }
 
-    // --- Un code est lu ou tape ---
+    // Un code est lu ou tape.
 
     manualSubmit(event) {
         event.preventDefault();
@@ -121,7 +124,7 @@ export default class extends Controller {
         this.busy = true;
         this.stopCamera();
         this.stageTarget.classList.add('hidden');
-        this.say('Code ' + code + ' : recherche du produit…');
+        this.say('Code ' + code + ' : recherche de l\'article…');
         this.clearResult();
         try {
             const response = await fetch(this.lookupUrlValue.replace('__CODE__', code), { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -146,7 +149,7 @@ export default class extends Controller {
         }
     }
 
-    // --- Resultat ---
+    // Resultat.
 
     clearResult() {
         this.resultTarget.replaceChildren();
@@ -177,13 +180,13 @@ export default class extends Controller {
         this.say('Code ' + code);
 
         if (data.offUnavailable) {
-            card.append(this.el('p', 'rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800', 'Open Food Facts ne répond pas pour le moment : seule votre liste de produits a été consultée.'));
+            card.append(this.el('p', 'rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800', 'Open Food Facts ne répond pas pour le moment : seuls vos articles ont été consultés.'));
         }
 
         if (product && data.certainty === 'sure') {
             card.append(this.productBlock(product, off));
         } else if (data.certainty === 'proposed' && (data.candidates || []).length > 0) {
-            card.append(this.el('p', 'text-base font-semibold', 'Est-ce un de ces produits ?'));
+            card.append(this.el('p', 'text-base font-semibold', 'Est-ce un de ces articles ?'));
             card.append(this.el('p', 'text-xs text-slate-500', 'Ce code n\'a pas encore été lu sur un de vos tickets : rien n\'est rattaché sans votre accord.'));
             for (const candidate of data.candidates) {
                 const row = this.el('div', 'flex items-center justify-between gap-3 rounded-md border border-slate-200 px-3 py-2');
@@ -195,10 +198,10 @@ export default class extends Controller {
         } else if (product) {
             // Fiche trouvee sans certitude et sans autre candidat: a confirmer de la meme facon.
             card.append(this.el('p', 'text-base font-semibold', 'Est-ce « ' + product.name + ' » ?'));
-            card.append(this.button('C\'est ce produit', 'bg-brand-700 text-white hover:bg-brand-800', () => this.attach(product)));
+            card.append(this.button('C\'est cet article', 'bg-brand-700 text-white hover:bg-brand-800', () => this.attach(product)));
             if (off) card.append(this.offBlock(off));
         } else {
-            card.append(this.el('p', 'text-base font-semibold', 'Ce code ne correspond à aucun de vos produits.'));
+            card.append(this.el('p', 'text-base font-semibold', 'Ce code ne correspond à aucun de vos articles.'));
             if (off) card.append(this.offBlock(off));
             else card.append(this.el('p', 'text-sm text-slate-600', 'Il n\'est pas non plus connu d\'Open Food Facts.'));
             const label = off && off.name ? off.name : 'Code ' + code;
@@ -206,8 +209,8 @@ export default class extends Controller {
             const choices = this.el('div', 'flex flex-wrap gap-2');
             choices.append(this.button('Ajouter à la liste comme article libre', 'border border-slate-300 hover:bg-slate-50', () => this.addToList({ label }, label)));
             if (this.newProductUrlValue) {
-                // Le code est donné à la page de création (?barcode=): à elle de le préremplir.
-                const create = this.el('a', 'inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50', 'Créer la fiche du produit');
+                // Le code est donne a la page de creation (?barcode=): a elle de le preremplir.
+                const create = this.el('a', 'inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50', 'Créer la fiche de l\'article');
                 create.href = this.newProductUrlValue + (this.newProductUrlValue.includes('?') ? '&' : '?') + 'barcode=' + encodeURIComponent(code);
                 choices.append(create);
             }
@@ -230,7 +233,7 @@ export default class extends Controller {
 
     offBlock(off) {
         const box = this.el('div', 'rounded-md bg-slate-50 px-3 py-2 text-sm');
-        box.append(this.el('p', 'font-medium', off.name || 'Produit sans nom'));
+        box.append(this.el('p', 'font-medium', off.name || 'Article sans nom'));
         const detail = [off.brand, off.quantity].filter(Boolean).join(' · ');
         if (detail) box.append(this.el('p', 'text-xs text-slate-500', detail + ' (Open Food Facts)'));
         return box;
@@ -239,7 +242,7 @@ export default class extends Controller {
     productBlock(product, off) {
         const box = this.el('div', 'space-y-3');
         box.append(this.el('p', 'text-base font-semibold', product.name));
-        box.append(this.el('p', 'text-xs text-slate-500', [product.family, product.size ? 'Contenance : ' + product.size : 'Contenance non renseignée'].filter(Boolean).join(' · ')));
+        box.append(this.el('p', 'text-xs text-slate-500', [product.family, product.size ? 'Contenu : ' + product.size : 'Contenu non renseigné'].filter(Boolean).join(' · ')));
         const actions = this.el('div', 'flex flex-wrap gap-2');
         actions.append(this.button('Ajouter à la liste', 'bg-brand-700 text-white hover:bg-brand-800', () => this.addToList({ key: product.key }, product.name)));
         if (product.cardUrl) {
@@ -247,7 +250,7 @@ export default class extends Controller {
             link.href = product.cardUrl;
             actions.append(link);
         }
-        // Prix vu en rayon (la fiche est trouvée: le code est celui d'un article précis).
+        // Prix vu en rayon (la fiche est trouvee: le code est celui d'un article precis).
         if (product.publicId && this.shelfUrlValue) {
             const shelfBox = this.el('div', 'hidden');
             actions.append(this.button('Prix vu en rayon', 'border border-slate-300 hover:bg-slate-50', () => {
@@ -260,25 +263,26 @@ export default class extends Controller {
         } else {
             box.append(actions);
         }
-        // Contenance: proposee (jamais appliquee seule), quand la fiche n'en a pas et qu'Open Food Facts en donne une exploitable.
+        // Contenance: proposee (jamais appliquee seule), quand la fiche n'en a pas et qu'Open Food Facts en donne une
+        // exploitable.
         if (product.sizeMissing && off && off.sizeValue && off.sizeUnit) {
             const text = off.sizeText || off.quantity;
             const proposal = this.el('div', 'flex flex-wrap items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900');
             proposal.append(this.el('span', '', 'Open Food Facts indique ' + (off.quantity || text) + '.'));
-            proposal.append(this.button('Utiliser ' + text + ' comme contenance', 'border border-amber-400 bg-white hover:bg-amber-100', () => this.applySize(product, off)));
+            proposal.append(this.button('Utiliser ' + text + ' comme contenu', 'border border-amber-400 bg-white hover:bg-amber-100', () => this.applySize(product, off)));
             box.append(proposal);
         }
         if (!product.hasPicture) {
             const picture = this.el('div', 'flex flex-wrap items-center gap-2 rounded-md bg-slate-50 px-3 py-2 text-sm');
             picture.append(this.el('span', '', 'Cette fiche n\'a pas de photo.'));
-            picture.append(this.button('Photographier le produit', 'border border-slate-300 bg-white hover:bg-slate-100', () => this.pictureTarget.click()));
+            picture.append(this.button('Photographier l\'article', 'border border-slate-300 bg-white hover:bg-slate-100', () => this.pictureTarget.click()));
             box.append(picture);
         }
         return box;
     }
 
-    // --- Prix vu en rayon ---
-    // Hors mode « En magasin » (le lecteur n'est pas ouvert dans ce mode): l'écran fait choisir le magasin parmi ceux de la page.
+    // Prix vu en rayon. Hors mode « En magasin » (le lecteur n'est pas ouvert dans ce mode): l'ecran fait choisir le
+    // magasin parmi ceux de la page.
     stores() {
         try { return JSON.parse(document.getElementById('course-shop-config').textContent).stores || []; } catch (error) { return []; }
     }
@@ -332,28 +336,60 @@ export default class extends Controller {
         };
         const save = this.button('Enregistrer', 'bg-brand-700 text-white hover:bg-brand-800 disabled:opacity-40', () => {});
         save.type = 'submit';
+        // « Photographier l'étiquette » (assets/controllers/course_label_controller.js) trouve les champs par leur nom.
+        store.name = 'store';
+        price.name = 'price';
+        unit.name = 'unit';
+        let content = null;
+        const labelBox = this.el('div');
+        const freshLabel = () => {
+            content = null;
+            const photo = this.el('div');
+            photo.dataset.courseLabelUrlValue = this.tokenUrlValue;
+            photo.dataset.courseLabelArticleValue = product.publicId;
+            photo.dataset.courseLabelNameValue = product.label || product.name;
+            photo.dataset.controller = 'course-label';
+            labelBox.replaceChildren(photo);
+        };
+        labelBox.addEventListener('label-content', (event) => { content = event.detail; });
+        freshLabel();
+        // Reseau perdu depuis la lecture du code: le prix attend sur l'appareil, date de maintenant.
+        const keep = async (values, id = null) => {
+            if (!(await canQueue())) return showNote('Un prix vu en rayon demande le réseau : réessayez dès que la connexion est revenue.', true);
+            await queueAction({ op: 'shelf.price', product: product.publicId, label: product.label || product.name, ...shelfBody(values), ...(id ? { id } : {}) });
+            rememberStore(values.store);
+            // Un autre prix ecrit pendant l'enregistrement reste dans le champ.
+            if (price.value === values.price) price.value = '';
+            freshLabel();
+            showNote('Prix gardé sur cet appareil : il sera envoyé au retour du réseau, daté de maintenant.', false);
+        };
         form.append(
             this.el('p', 'text-slate-700', 'Prix vu en rayon pour « ' + (product.label || product.name) + ' »'),
-            label('Magasin', store), row, promoWrap, untilWrap,
-            this.el('p', 'text-xs text-slate-500', 'Saisi par erreur ? Un prix vu en rayon se retire depuis la fiche du produit.'),
+            label('Magasin', store), labelBox, row, promoWrap, untilWrap,
+            this.el('p', 'text-xs text-slate-500', 'Saisi par erreur ? Un prix vu en rayon se retire depuis la fiche de l\'article.'),
             note, save,
         );
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
-            const values = { store: store.value, price: price.value, unit: unit.value, promo: promo.checked, until: until.value };
+            const values = { store: store.value, price: price.value, unit: unit.value, promo: promo.checked, until: until.value, content };
             const problem = shelfProblem(values);
             if (problem) return showNote(problem, true);
-            if (!window.navigator.onLine) return showNote('Un prix vu en rayon demande le réseau : réessayez dès que la connexion est revenue.', true);
             save.disabled = true;
+            const lost = async (failure) => showNote(await notKept('Ce prix n\'a pas pu être gardé sur cet appareil', failure), true);
+            const [url, body] = [this.shelfUrlValue.replace('__ID__', product.publicId), shelfBody(values)];
             try {
-                const result = await this.post(this.shelfUrlValue.replace('__ID__', product.publicId), shelfBody(values));
+                if (isOffline()) return await keep(values).catch(lost);
+                const result = await this.post(url, body, false, { [ACTION_HEADER]: actionId(url, body) });
                 if (!result) return;
+                if (!result.failed) answered(url, body);
                 if (!result.ok) return showNote(result.data.error || 'Le prix n\'a pas pu être enregistré.', true);
                 rememberStore(values.store);
                 showNote(result.data.message || 'Prix enregistré.', false);
-                price.value = '';
+                if (price.value === values.price) price.value = '';
+                freshLabel();
                 window.dispatchEvent(new CustomEvent('course:shelf-saved'));
             } catch (error) {
+                if (isNetworkError(error)) return await keep(values, actionId(url, body)).then(() => answered(url, body)).catch(lost);
                 showNote('Le serveur ne répond pas : vérifiez la connexion, puis réessayez.', true);
             } finally {
                 save.disabled = false;
@@ -362,15 +398,17 @@ export default class extends Controller {
         return form;
     }
 
-    // --- Gestes ---
+    // Gestes.
 
     // L'ecran « Mes courses » fait l'ajout et rend sa promesse dans detail.result: le message dit ce qui s'est
     // reellement passe (son propre message d'erreur est cache derriere cette fenetre).
     async addToList(detail, name) {
         window.dispatchEvent(new CustomEvent('course:scan-add', { detail }));
         let added = false;
-        try { added = Boolean(await detail.result); } catch (error) { added = false; }
-        if (added) {
+        try { added = await detail.result; } catch (error) { added = false; }
+        if (typeof added === 'string') {
+            this.say(added, true);
+        } else if (added) {
             this.say('« ' + name + ' » ajouté à la liste.');
             this.flash('Ajouté à la liste');
         } else {
@@ -402,11 +440,11 @@ export default class extends Controller {
     }
 
     // POST avec le jeton de la page, redemande une fois s'il est perime (meme mecanisme que la liste).
-    async post(url, body, isForm) {
+    async post(url, body, isForm, headers = {}) {
         let token = this.fresh || await this.token();
         const send = () => fetch(url, {
             method: 'POST',
-            headers: Object.assign({ 'X-CSRF-Token': token, 'X-Requested-With': 'XMLHttpRequest' }, isForm ? {} : { 'Content-Type': 'application/json' }),
+            headers: Object.assign({ 'X-CSRF-Token': token, 'X-Requested-With': 'XMLHttpRequest', ...headers }, isForm ? {} : { 'Content-Type': 'application/json' }),
             body: isForm ? body : JSON.stringify(body),
         });
         let response = await send();
@@ -423,20 +461,21 @@ export default class extends Controller {
             return null;
         }
         const data = await response.json().catch(() => ({}));
-        return { ok: response.ok, data };
+        return { ok: response.ok, failed: response.status >= 500, data };
     }
 
     async attach(candidate) {
         let result = await this.post(this.barcodeSetUrlValue.replace('__ID__', candidate.publicId), { barcode: this.code });
         if (!result) return;
-        // La fiche porte deja un autre code: le remplacer demande l'accord de l'utilisateur.
+        // La fiche porte deja un autre code: son remplacement demande une confirmation.
         if (!result.ok && result.data.canReplace) {
             if (!window.confirm((result.data.error || 'Cette fiche porte déjà un autre code.') + '\n\nLe remplacer par ' + this.code + ' ?')) return;
             result = await this.post(this.barcodeSetUrlValue.replace('__ID__', candidate.publicId), { barcode: this.code, replace: true });
             if (!result) return;
         }
         if (!result.ok) {
-            // Une autre fiche porte deja ce code (jamais reunies d'office), ou le code est refuse: le serveur dit pourquoi.
+            // Une autre fiche porte deja ce code (jamais reunies d'office), ou le code est refuse: le serveur dit
+            // pourquoi.
             this.say(result.data.error || 'Le code n\'a pas pu être rattaché.', true);
             return;
         }
@@ -448,10 +487,10 @@ export default class extends Controller {
         const result = await this.post(this.sizeSetUrlValue.replace('__ID__', product.publicId), { quantity: off.sizeValue, unit: off.sizeUnit });
         if (!result) return;
         if (!result.ok) {
-            this.say(result.data.error || 'La contenance n\'a pas pu être enregistrée.', true);
+            this.say(result.data.error || 'Le contenu n\'a pas pu être enregistré.', true);
             return;
         }
-        this.say('Contenance enregistrée : ' + (off.sizeText || off.quantity) + '.');
+        this.say('Contenu enregistré : ' + (off.sizeText || off.quantity) + '.');
         this.show(this.code, { found: true, certainty: 'sure', product: result.data.product || { ...product, size: off.sizeText || off.quantity, sizeMissing: false }, off: null });
     }
 
@@ -488,7 +527,7 @@ export default class extends Controller {
 
     say(text, warning = false) {
         this.statusTarget.textContent = text;
-        this.statusTarget.classList.toggle('text-amber-300', warning);
-        this.statusTarget.classList.toggle('text-white', !warning);
+        this.statusTarget.classList.toggle('text-[#fcd34d]', warning);
+        this.statusTarget.classList.toggle('text-[#f8fafc]', !warning);
     }
 }

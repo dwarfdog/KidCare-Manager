@@ -1,7 +1,21 @@
-{# Fiche d'un nom usuel (ou d'un article sans nom usuel). Rendue seule dans la fenetre, ou dans une page complete. #}
+{# Fiche d'un type de produit (ou d'un article sans type). Rendue seule dans la fenetre, ou dans une page complete.
+   C'est le seul endroit ou se reglent l'unite de comparaison, la famille et la sous-categorie d'un type. #}
 {% set modal = app.request.isXmlHttpRequest %}
-{% set unit_words = {kg: 'au kilo', l: 'au litre', piece: 'à la pièce', unit: 'à l\'unité : par ' ~ entry.unitLabel} %}
-{% set needs_count = entry.unit == 'unit' %}
+{% set unit_words = {kg: 'au kilo', l: 'au litre', piece: 'paquet par paquet, sans être ramenés à une unité', unit: 'à l\'unité : par ' ~ entry.unitLabel} %}
+{# Le nombre d'unites manque vraiment quand l'unite porte un nom (oeuf, couche): sans nom, un paquet compte pour une
+   piece. #}
+{% set needs_count = entry.unit == 'unit' and entry.compareLabel %}
+{% set article_count = entry.articles|length %}
+{% if modal %}
+    {# Barre collee en haut de la fenetre: « Fermer » reste a portee quelle que soit la longueur de la fiche. #}
+    <div data-card-bar class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-1.5 sm:rounded-t-xl sm:px-6">
+        <p class="min-w-0 truncate text-sm font-semibold text-slate-700">{{ entry.name }}</p>
+        <div class="flex shrink-0 items-center gap-2">
+            <a href="{{ path('app_courses_card', {key: entry.key}) }}" target="_blank" rel="noopener" class="tap-box relative inline-flex justify-center rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-700 hover:bg-slate-50" title="Ouvrir dans un nouvel onglet"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i><span class="sr-only">Ouvrir la fiche dans un nouvel onglet</span></a>
+            <button type="button" data-card-close data-action="course-card#close" class="btn btn-secondary"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Fermer</button>
+        </div>
+    </div>
+{% endif %}
 <div class="p-5 sm:p-6">
     <div class="flex flex-wrap items-start gap-4">
         <div class="relative h-24 w-24 shrink-0">
@@ -10,8 +24,8 @@
             </div>
             <form method="post" action="{{ path('app_courses_card_picture', {key: entry.key}) }}" enctype="multipart/form-data" data-card-form data-card-key="{{ entry.key }}" class="absolute -bottom-2 -right-2">
                 <input type="hidden" name="_token" value="{{ token }}">
-                <label class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50" data-tippy-content="Envoyer une photo" title="Envoyer une photo">
-                    <i class="fa-solid fa-camera text-xs" aria-hidden="true"></i><span class="sr-only">Envoyer une photo de ce produit</span>
+                <label class="flex h-8 w-8 touch:h-11 touch:w-11 cursor-pointer items-center justify-center rounded-full border border-slate-300 bg-white text-slate-700 shadow-sm hover:bg-slate-50" data-tippy-content="Envoyer une photo" title="Envoyer une photo">
+                    <i class="fa-solid fa-camera text-xs" aria-hidden="true"></i><span class="sr-only">Envoyer une photo {{ entry.group ? 'de ce type de produit' : 'de cet article' }}</span>
                     <input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only">
                 </label>
             </form>
@@ -20,11 +34,12 @@
             <p class="text-xs font-semibold uppercase tracking-wide text-brand-700">{{ entry.familyName }}{% if entry.subName %} <span aria-hidden="true">›</span> {{ entry.subName }}{% endif %}</p>
             <h2 class="text-xl font-semibold leading-tight text-slate-950">{{ entry.name }}</h2>
             <p class="mt-1 text-sm text-slate-600">
-                Prix comparés {{ unit_words[entry.unit]|default('à la pièce') }}
-                · {{ entry.articles|length }} article{{ entry.articles|length > 1 ? 's' : '' }}
+                {{ entry.named ? 'Type de produit' : 'Article sans type de produit' }}
+                · prix comparés {{ unit_words[entry.unit]|default(unit_words.piece) }}
+                · {{ article_count }} article{{ article_count > 1 ? 's' : '' }}
                 · {% if entry.purchases > 0 %}{{ entry.purchases }} achat{{ entry.purchases > 1 ? 's' : '' }}, le dernier le {{ entry.lastDate|date('d/m/Y') }}{% else %}jamais acheté{% endif %}
             </p>
-            {% if not entry.named %}<p class="mt-1 text-sm text-amber-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Cet article n'a pas encore de nom usuel : donnez-lui-en un plus bas pour le comparer aux autres.</p>{% endif %}
+            {% if not entry.named %}<p class="mt-1 text-sm text-amber-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Cet article n'a pas encore de type de produit : donnez-lui-en un dans « Réglages de cet article », en bas de cette fiche, pour le comparer aux autres.</p>{% endif %}
             {% if entry.group and entry.group.pictureRef %}
                 <form method="post" action="{{ path('app_courses_card_picture', {key: entry.key}) }}" data-card-form data-card-key="{{ entry.key }}" class="mt-1">
                     <input type="hidden" name="_token" value="{{ token }}"><input type="hidden" name="remove" value="1">
@@ -32,41 +47,39 @@
                 </form>
             {% endif %}
         </div>
-        <div class="flex shrink-0 items-center gap-2">
-            <button type="button" data-action="course-card#add" data-url="{{ path('app_courses_shop_add') }}" data-token="{{ token }}" data-key="{{ entry.key }}" data-unit="{{ entry.unit in ['kg', 'l'] and entry.articles|filter(a => a.product.defaultUnit == 'piece')|length == 0 ? entry.unit : 'piece' }}" class="rounded-md bg-brand-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 {{ modal ? '' : 'hidden' }}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Ajouter à ma liste</button>
-            {% if modal %}
-                <a href="{{ path('app_courses_card', {key: entry.key}) }}" target="_blank" rel="noopener" class="rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-700 hover:bg-slate-50" title="Ouvrir dans un nouvel onglet"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i><span class="sr-only">Ouvrir la fiche dans un nouvel onglet</span></a>
-                <button type="button" data-card-close data-action="course-card#close" class="rounded-md border border-slate-300 bg-white px-2.5 py-2 text-sm text-slate-700 hover:bg-slate-50"><i class="fa-solid fa-xmark" aria-hidden="true"></i><span class="sr-only">Fermer</span></button>
-            {% endif %}
+        <div class="flex shrink-0 items-center gap-2 max-sm:w-full">
+            <button type="button" data-action="course-card#add" data-url="{{ path('app_courses_shop_add') }}" data-token="{{ token }}" data-key="{{ entry.key }}" data-unit="{{ entry.addUnit }}" class="rounded-md bg-brand-700 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-800 max-sm:w-full {{ modal ? '' : 'hidden' }}"><i class="fa-solid fa-plus" aria-hidden="true"></i> Ajouter à ma liste</button>
         </div>
     </div>
     <p data-card-message hidden class="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert"></p>
+    <p data-card-notice hidden class="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700" role="status"></p>
 
-    {# ---------- Prix par enseigne ---------- #}
+    {# Prix par enseigne. #}
     <section class="mt-5">
-        <h3 class="text-sm font-semibold text-slate-900">Prix le plus bas connu par enseigne <i class="fa-regular fa-circle-question text-xs text-slate-500" tabindex="0" role="img" aria-label="Aide : Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai." data-tippy-content="Dans chaque enseigne, le prix le plus bas parmi les articles de ce nom, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai."></i></h3>
+        <h3 class="text-sm font-semibold text-slate-900">Prix le plus bas connu par enseigne <i class="fa-regular fa-circle-question text-xs text-slate-500" tabindex="0" role="img" aria-label="Aide : Dans chaque enseigne, le prix le plus bas parmi les articles de ce type, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai." data-tippy-content="Dans chaque enseigne, le prix le plus bas parmi les articles de ce type, chacun à son dernier prix connu. Un prix récent passe devant un prix ancien, même plus bas : l'ancien n'est peut-être plus vrai."></i></h3>
         {% if prices|length %}
             <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {% for row in prices %}
                     <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
-                        {% if row.chain.logo %}<img src="{{ row.chain.logo }}" alt="" class="course-logo h-7 w-7 shrink-0 rounded-sm object-contain">{% else %}<span class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[9px] font-bold text-slate-700" aria-hidden="true">{{ row.chain.name|slice(0, 2)|upper }}</span>{% endif %}
+                        {% if row.chain.logo %}<img src="{{ row.chain.logo }}" alt="" class="course-logo h-7 w-7 shrink-0 rounded-sm object-contain">{% else %}<span class="h-7 w-7 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-xs font-bold text-slate-700" aria-hidden="true">{{ row.chain.name|slice(0, 2)|upper }}</span>{% endif %}
                         <div class="min-w-0 flex-1">
-                            <p class="truncate text-sm font-medium text-slate-900">{{ row.chain.name }} <span class="font-normal text-slate-500">· {{ row.store.name }}</span></p>
-                            <p class="truncate text-xs text-slate-600">
+                            <p class="text-sm font-medium text-slate-900 [overflow-wrap:anywhere]">{{ row.chain.name }} <span class="font-normal text-slate-500">· {{ row.store.name }}</span></p>
+                            <p class="text-xs text-slate-600 [overflow-wrap:anywhere]" data-card-article>
                                 {{ row.sold }}{% if row.sizePhrase %} {{ row.sizePhrase }}{% endif %}{% if row.articleText %} · {{ row.articleText }}{% endif %}
                                 {% if row.promoText %} · payé {{ row.promoText }} en promotion{% endif %}
                             </p>
                         </div>
-                        <div class="text-right">
+                        <div class="text-right max-sm:max-w-[7.5rem]">
                             {% if row.comparable %}
-                                <p class="text-base font-semibold tabular-nums {{ loop.first and prices|length > 1 ? 'text-brand-700' : 'text-slate-900' }}">{{ row.text }}{% if loop.first and prices|length > 1 %} <span class="sr-only">(le moins cher)</span><i class="fa-solid fa-arrow-down text-xs" aria-hidden="true"></i>{% endif %}</p>
+                                <p class="text-base font-semibold tabular-nums {{ row.cheapest ? 'text-brand-700' : 'text-slate-900' }}">{{ row.text }}{% if row.cheapest %} <span class="sr-only">(le moins cher)</span><i class="fa-solid fa-arrow-down text-xs" aria-hidden="true"></i>{% endif %}</p>
                             {% else %}
                                 <p class="text-sm font-semibold tabular-nums text-slate-900">{{ row.sold }}</p>
-                                <p class="text-xs text-amber-800">contenance à compléter pour comparer</p>
+                                <p class="text-xs text-amber-800">{{ row.gap ?: 'contenu du paquet à compléter pour comparer' }}</p>
                             {% endif %}
+                            {% if row.withDeposit|default(null) %}<p class="text-xs text-slate-600">hors consigne</p><p class="text-sm font-medium tabular-nums text-slate-900" data-with-deposit>{{ row.withDeposit }} <span class="text-xs font-normal text-slate-600 max-sm:block">consigne comprise</span></p>{% endif %}
                             <p class="text-xs text-slate-500">
                                 {% if row.source == 'offer' %}offre jusqu'au {{ row.until|date('d/m/Y') }}
-                                {% elseif row.source == 'web' %}{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer" class="underline">trouvé sur le web</a>{% else %}trouvé sur le web{% endif %} le {{ row.date|date('d/m/Y') }}{% if row.until %} · en promotion, retenu jusqu'au {{ row.until|date('d/m/Y') }}{% endif %}
+                                {% elseif row.source == 'web' %}{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener noreferrer" class="underline">trouvé sur le web</a>{% else %}trouvé sur le web{% endif %} le {{ row.date|date('d/m/Y') }}{% if row.until %} · en promotion{% endif %}, compté ce jour-là seulement
                                 {% elseif row.source == 'public' %}relevé public du {{ row.date|date('d/m/Y') }}
                                 {% elseif row.source == 'shelf' %}vu en rayon le {{ row.date|date('d/m/Y') }}
                                 {% else %}ticket du {{ row.date|date('d/m/Y') }}{% endif %}
@@ -77,18 +90,18 @@
                 {% endfor %}
             </ul>
         {% else %}
-            <p class="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">Aucun prix connu : ce produit n'apparaît sur aucun ticket confirmé.</p>
+            <p class="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-600">Aucun prix connu : {{ entry.group ? 'aucun article de ce type de produit n\'apparaît sur un' : 'cet article n\'apparaît sur aucun' }} ticket confirmé.</p>
         {% endif %}
     </section>
 
-    {# ---------- Prix vus en rayon: les saisies, pour retirer une erreur ---------- #}
+    {# Prix vus en rayon: les saisies, pour retirer une erreur. #}
     {% if shelf|length %}
         <section class="mt-5">
             <h3 class="text-sm font-semibold text-slate-900">Prix vus en rayon <i class="fa-regular fa-circle-question text-xs text-slate-500" tabindex="0" role="img" aria-label="Aide : Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant." data-tippy-content="Un prix vu en rayon compte comme le prix d'un ticket dans les comparaisons, les parcours et les alertes. Ce n'est pas un achat : rien dans vos dépenses ni dans la Banque. Le même jour, dans le même magasin, le ticket passe devant."></i></h3>
             <ul class="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
                 {% for seen in shelf %}
                     <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-                        <span class="min-w-0 flex-1 truncate">{{ seen.store }} <span class="text-slate-500">· {{ seen.article }} · le {{ seen.date|date('d/m/Y') }}</span></span>
+                        <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">{{ seen.store }} <span class="text-slate-500">· {{ seen.article }} · le {{ seen.date|date('d/m/Y') }}</span></span>
                         <span class="font-semibold tabular-nums">{{ seen.sold }}</span>
                         <form method="post" action="{{ path('app_courses_shelf_price_remove', {id: seen.id}) }}" data-card-form data-card-key="{{ entry.key }}">
                             <input type="hidden" name="_token" value="{{ token }}">
@@ -100,78 +113,132 @@
         </section>
     {% endif %}
 
-    {# ---------- Evolution ---------- #}
+    {# Evolution. #}
     {# Une courbe demande au moins deux achats: un point seul ne dit rien d'une evolution. #}
     {% if history.hasData and history.points > 1 %}
         <section class="mt-5" data-controller="course-price-chart" data-course-price-chart-data-value="{{ {hasData: true, unitLabel: history.unitLabel, series: history.series}|json_encode|e('html_attr') }}">
-            <h3 class="text-sm font-semibold text-slate-900">Évolution du prix par {{ history.unitLabel }}, une courbe par enseigne</h3>
-            <div class="relative mt-2 h-56"><canvas data-course-price-chart-target="canvas" role="img" aria-label="Évolution du prix de {{ entry.name }} par enseigne"></canvas></div>
+            <h3 class="text-sm font-semibold text-slate-900">Évolution du prix par {{ history.unitLabel|course_unit_word }}, une courbe par enseigne</h3>
+            <div class="relative mt-2 h-56"><canvas data-course-price-chart-target="canvas" role="img" aria-label="Évolution du prix {{ course_of(entry.name) }} par enseigne"></canvas></div>
             <p class="mt-1 text-xs text-slate-500" data-course-price-chart-target="note"></p>
-            {% if history.skipped > 0 %}<p class="text-xs text-amber-800">{{ history.skipped }} achat{{ history.skipped > 1 ? 's' : '' }} hors de la courbe : contenance à compléter.</p>{% endif %}
+            {% if history.skipped > 0 %}<p class="text-xs text-amber-800">{{ history.skipped }} achat{{ history.skipped > 1 ? 's' : '' }} hors de la courbe : contenu à compléter, ou d'une autre unité que la comparaison.</p>{% endif %}
         </section>
     {% endif %}
 
-    {# ---------- Articles ---------- #}
+    {# Articles. #}
     <section class="mt-5">
-        <h3 class="text-sm font-semibold text-slate-900">{{ entry.articles|length > 1 ? 'Les ' ~ entry.articles|length ~ ' articles sous ce nom' : 'L\'article' }}</h3>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-semibold text-slate-900">{{ article_count > 1 ? 'Les ' ~ article_count ~ ' articles de ce type' : 'L\'article' }}</h3>
+            {% if entry.group %}
+                <a href="{{ path('app_courses_product_new', {type: entry.group.publicId, back: back}) }}" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouvel article de ce type</a>
+            {% endif %}
+        </div>
+        <datalist id="card-type-names-{{ entry.key }}">{% for name in typeNames %}<option value="{{ name }}"></option>{% endfor %}</datalist>
         <ul class="mt-2 space-y-2">
-            {% for article in entry.articles %}
-                <li class="rounded-lg border border-slate-200 p-3">
+            {% for article in listed.articles %}
+                {% set variant_head = listed.heads[article.id]|default(null) %}
+                {% if variant_head %}
+                    {# Meme produit en plusieurs gouts, parfums ou tailles: chaque declinaison reste un article, avec
+                       ses prix. #}
+                    <li class="pt-1" data-variant-head><h4 class="text-sm text-slate-700"><span class="font-semibold text-slate-900">{{ variant_head.title }}</span> — {{ variant_head.text }}</h4></li>
+                {% endif %}
+                {% set variant_prices = listed.prices[article.id]|default(null) %}
+                {% set lines = lineCounts[article.product.id]|default(0) %}
+                {% set last_price = null %}
+                {% for price in article.prices %}{% if last_price is null or price.date > last_price.date %}{% set last_price = price %}{% endif %}{% endfor %}
+                {% set proposal = course_content_proposal(article.product) %}
+                <li class="rounded-lg border border-slate-200 p-3{{ listed.prices[article.id] is defined ? ' ml-2 border-l-4 border-l-brand-300 sm:ml-4' }}"{% if listed.prices[article.id] is defined %} data-variant="{{ article.id }}"{% endif %}>
                     <div class="flex flex-wrap items-start gap-3">
                         <div class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-slate-50">
                             {% if article.image %}<img src="{{ article.image }}" alt="" referrerpolicy="no-referrer" class="h-full w-full object-contain">{% else %}<i class="fa-solid fa-box text-slate-300" aria-hidden="true"></i>{% endif %}
                         </div>
                         <div class="min-w-0 flex-1">
                             <p class="text-sm font-medium text-slate-900">
-                                {{ article.brand ?: 'Sans marque connue' }}
-                                {% set lot = article.content and article.content.unit == 'piece' %}
-                                {% if article.contentText and not (lot and needs_count) %}<span class="font-normal text-slate-600">· {{ article.contentText }}</span>{% endif %}
-                                {% if lot and needs_count %}<span class="font-normal text-slate-600">· {{ article.content.quantity|number_format(0, ',', ' ') }} {{ entry.unitLabel }}{{ article.content.quantity > 1 ? 's' : '' }}</span>{% endif %}
-                                {% if article.count and not lot %}<span class="font-normal text-slate-600">· {{ article.count|number_format(0, ',', ' ') }} {{ needs_count ? entry.unitLabel : 'unité' }}{{ article.count > 1 ? 's' : '' }}</span>{% endif %}
-                                {% if article.contentSource == 'claude' %}<span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600" title="Contenance déduite par Claude : corrigez-la si elle est fausse">déduit</span>{% endif %}
+                                {{ article.label }}
+                                {% if article.contentSource == 'claude' %}<span class="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600" title="Contenu déduit par Claude : corrigez-le s'il est faux">contenu déduit par Claude</span>{% endif %}
                             </p>
                             <p class="text-xs text-slate-500">{{ article.name }} · {{ article.purchases }} achat{{ article.purchases > 1 ? 's' : '' }}</p>
                             {% for chainKey, labels in article.labels %}
                                 <p class="mt-0.5 text-xs text-slate-600"><span class="font-medium text-slate-700">{{ chains[chainKey].name|default(chainKey) }}</span> : {{ labels|join(' · ') }}</p>
                             {% endfor %}
+                            {% if article.product.depositAmount is not null %}
+                                {% set with_deposit = article_count > 1 and last_price ? course_price_with_deposit(last_price, article.product, entry.unit, entry.compareLabel) : null %}
+                                <p class="mt-0.5 text-xs text-slate-600" data-deposit><span class="font-medium text-slate-700">{{ article.product.depositAmount > 0 ? 'Consigne : ' ~ article.product.depositAmount|money : 'Pas de consigne' }}</span>{% if with_deposit %} · dernier prix connu : {{ last_price.compare ? course_price(last_price.compare.price, last_price.compare.label) : course_price(last_price.unitPrice, 'pièce') }} hors consigne, {{ with_deposit }} consigne comprise{% endif %}</p>
+                            {% endif %}
+                            {% if variant_prices is not null %}
+                                <ul class="mt-1 space-y-0.5 text-xs text-slate-600" aria-label="Derniers prix de cette déclinaison par enseigne">
+                                    {% for price in variant_prices %}
+                                        <li><span class="font-medium text-slate-700">{{ chains[price.k].name|default(price.k) }}</span> : <span class="font-medium tabular-nums text-slate-900">{{ price.s }}</span>{% if price.t is defined %} · <span class="tabular-nums">{{ price.t }}</span>{% endif %}, {{ {ticket: 'acheté', shelf: 'vu en rayon', web: 'trouvé sur le web'}[price.src]|default('relevé') }} le {{ price.d }}{% if price.p is defined %} <span class="font-medium text-emerald-800"><i class="fa-solid fa-percent" aria-hidden="true"></i> payé {{ price.p }} en promotion</span>{% endif %}{% if price.old %} <span class="text-amber-800">· ancien</span>{% endif %}</li>
+                                    {% else %}
+                                        <li class="text-slate-500">Aucun prix connu</li>
+                                    {% endfor %}
+                                </ul>
+                            {% endif %}
                         </div>
-                        <div class="flex shrink-0 items-center gap-1.5 text-sm">
-                            {% if modal and entry.named and entry.articles|length > 1 %}
-                                <button type="button" data-action="course-card#add" data-url="{{ path('app_courses_shop_add') }}" data-token="{{ token }}" data-key="{{ entry.key }}" data-article="{{ article.id }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-plus" aria-hidden="true"></i> Celui-ci</button>
+                        <div class="flex shrink-0 items-center gap-1.5 text-sm max-sm:w-full max-sm:justify-end">
+                            {% if modal and entry.named and article_count > 1 %}
+                                <button type="button" data-action="course-card#add" data-url="{{ path('app_courses_shop_add') }}" data-token="{{ token }}" data-key="{{ entry.key }}" data-article="{{ article.id }}" data-unit="{{ article.addUnit }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-plus" aria-hidden="true"></i> Celui-ci<span class="sr-only"> : {{ article.label }}</span></button>
                             {% endif %}
                             <form method="post" action="{{ path('app_courses_card_picture', {key: entry.key}) }}" enctype="multipart/form-data" data-card-form data-card-key="{{ entry.key }}">
                                 <input type="hidden" name="_token" value="{{ token }}"><input type="hidden" name="article" value="{{ article.id }}">
-                                <label class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" title="Envoyer une photo de cet article"><i class="fa-solid fa-camera text-xs" aria-hidden="true"></i><span class="sr-only">Envoyer une photo de cet article</span><input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only"></label>
+                                <label class="flex h-11 w-11 cursor-pointer items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 sm:h-8 sm:w-8" title="Envoyer une photo de cet article"><i class="fa-solid fa-camera text-xs" aria-hidden="true"></i><span class="sr-only">Envoyer une photo de l'article {{ article.label }}</span><input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only"></label>
                             </form>
-                            <a href="{{ path('app_courses_product_edit', {publicId: article.id}) }}" class="flex h-8 w-8 items-center justify-center rounded-md border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" title="Modifier cet article"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i><span class="sr-only">Modifier cet article</span></a>
+                            <form method="post" action="{{ path('app_courses_product_delete', {publicId: article.id}) }}" data-card-form data-card-key="{{ entry.key }}"
+                                  data-controller="confirm" data-action="confirm#submit"
+                                  data-confirm-title-value="{{ lines > 0 ? 'Archiver « ' ~ article.label ~ ' » ?' : 'Supprimer définitivement « ' ~ article.label ~ ' » ?' }}"
+                                  data-confirm-text-value="{{ lines > 0 ? 'Cet article apparaît sur ' ~ lines ~ ' ligne' ~ (lines > 1 ? 's' : '') ~ ' de ticket : il est archivé, pas effacé. Ses tickets et son historique de prix restent ; il se rétablit depuis les Archives.' : 'Cet article n\'apparaît sur aucun ticket : il est effacé avec ses libellés appris, ses prix relevés, ses offres et sa photo. Cette suppression ne se défait pas.' }}{{ article_count == 1 and entry.named ? ' Ce type n\'aura plus d\'article : il sera archivé.' : '' }}"
+                                  data-confirm-confirm-text-value="{{ lines > 0 ? 'Archiver' : 'Supprimer' }}">
+                                <input type="hidden" name="_token" value="{{ token }}">
+                                <button type="submit" class="flex h-11 w-11 items-center justify-center rounded-md border border-slate-300 bg-white text-rose-700 hover:bg-rose-50 sm:h-8 sm:w-8" title="Supprimer cet article"><i class="fa-solid fa-trash-can text-xs" aria-hidden="true"></i><span class="sr-only">Supprimer l'article {{ article.label }}</span></button>
+                            </form>
                         </div>
                     </div>
-                    {% if article.missing or (needs_count and not article.count) or (entry.unit in ['kg', 'l'] and not article.contentText and article.product.defaultUnit == 'piece') %}
-                        <form method="post" action="{{ path('app_courses_complete') }}" data-card-form data-card-key="{{ entry.key }}" class="mt-2 flex flex-wrap items-end gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs">
+                    {% set incomplete = article.missing or (needs_count and not article.count) or (entry.unit in ['kg', 'l'] and not article.content and article.product.defaultUnit == 'piece') %}
+                    <details class="mt-2 text-xs" {{ incomplete ? 'open' : '' }}>
+                        <summary class="cursor-pointer text-brand-800 hover:underline touch:flex touch:min-h-[2.75rem] touch:items-center touch:gap-1.5"><i class="fa-solid fa-pen" aria-hidden="true"></i> <span>Modifier cet article<span class="sr-only"> ({{ article.label }})</span> : marque, précision, contenu, type</span></summary>
+                        <form method="post" action="{{ path('app_courses_card_article', {key: entry.key, publicId: article.id}) }}" data-card-form data-card-key="{{ entry.key }}" class="mt-2 space-y-3 rounded-md border {{ incomplete ? 'border-amber-200 bg-amber-50' : 'border-slate-200 bg-slate-50' }} px-3 py-3">
                             <input type="hidden" name="_token" value="{{ token }}">
-                            <p class="w-full text-amber-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Il manque {{ needs_count ? 'le nombre de ' ~ entry.unitLabel ~ 's par paquet' : 'la contenance' }} pour ramener son prix {{ unit_words[entry.unit]|default('à l\'unité') }}.</p>
-                            {% if needs_count %}
-                                <label class="block">Nombre par paquet<input type="text" inputmode="decimal" name="rows[{{ article.id }}][count]" value="{{ article.proposedCount ?: '' }}" class="mt-0.5 block w-24 rounded border border-slate-300 px-2 py-1.5" placeholder="ex. 6"></label>
-                            {% else %}
-                                {% set proposal = article.proposedContent %}
-                                <label class="block">Contenance<input type="text" inputmode="decimal" name="rows[{{ article.id }}][quantity]" value="{{ proposal ? proposal.quantity : '' }}" class="mt-0.5 block w-24 rounded border border-slate-300 px-2 py-1.5" placeholder="ex. 250"></label>
-                                <label class="block">Unité<select name="rows[{{ article.id }}][unit]" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5">{% for u, l in {g: 'g', kg: 'kg', ml: 'ml', l: 'l'} %}<option value="{{ u }}" {{ (proposal and proposal.unit == u) or (not proposal and ((entry.unit == 'l' and u == 'ml') or (entry.unit != 'l' and u == 'g'))) ? 'selected' : '' }}>{{ l }}</option>{% endfor %}</select></label>
+                            {% if incomplete %}
+                                <p class="text-amber-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ article.reason ?: 'Il manque ' ~ (needs_count ? 'le nombre de ' ~ course_plural(entry.unitLabel, 2) ~ ' du paquet' : 'le contenu du paquet') ~ ' pour ramener son prix ' ~ unit_words[entry.unit]|default('à l\'unité') ~ '.' }}</p>
                             {% endif %}
-                            <button type="submit" class="btn btn-primary btn-sm">{{ article.proposedContent or article.proposedCount ? 'Confirmer' : 'Enregistrer' }}</button>
-                            {% if article.proposedContent or article.proposedCount %}<span class="text-slate-600"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Proposé par Claude : à vérifier</span>{% endif %}
+                            <div class="flex flex-wrap items-end gap-2">
+                                <label class="block text-xs font-medium text-slate-600">Marque
+                                    <input type="text" name="brand" value="{{ article.brand }}" maxlength="80" autocomplete="off" class="field mt-1 block w-44 px-2.5">
+                                </label>
+                                <label class="block min-w-[12rem] flex-1 text-xs font-medium text-slate-600">Précision <span class="font-normal text-slate-500">(ce qui le distingue : « râpé », « demi-sel », « en bloc »)</span>
+                                    <input type="text" name="precision" value="{{ article.precision }}" maxlength="120" autocomplete="off" class="field mt-1 block w-full px-2.5">
+                                </label>
+                            </div>
+                            {{ include('courses/_content_fields.html.twig', {
+                                names: {count: 'unitCount', each: 'unitQuantity', unit: 'contentUnit'},
+                                values: course_content_fields(article.product),
+                                proposal: proposal,
+                                proposal_note: proposal and last_price and last_price.unit == 'piece' and entry.compareUnit ? course_proposed_price(last_price.unitPrice, {quantity: proposal.quantity, unit: proposal.unit, count: proposal.count ?: article.count, label: entry.compareLabel}, entry.compareUnit) : '',
+                                unit_name: entry.compareLabel,
+                                prefer: entry.unit == 'l' ? 'ml' : 'g',
+                                subject: article.label,
+                            }) }}
+                            <label class="block text-xs font-medium text-slate-600">Type de produit
+                                <input type="text" name="type" value="{{ entry.named ? entry.name : '' }}" maxlength="120" list="card-type-names-{{ entry.key }}" autocomplete="off" class="field mt-1 block w-full max-w-md px-2.5" placeholder="ex. Mimolette">
+                                <span class="mt-1 block font-normal text-slate-500">Changer ce nom déplace cet article seul vers un autre type (créé s'il n'existe pas) : il en prend la famille et l'unité de comparaison.</span>
+                            </label>
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button type="submit" class="btn btn-primary btn-sm touch:min-h-[2.75rem]">Enregistrer l'article<span class="sr-only"> {{ article.label }}</span></button>
+                                <a href="{{ path('app_courses_product_edit', {publicId: article.id, back: back}) }}" class="tap-box text-brand-800 hover:underline">Tous ses réglages (libellé, vente, code-barres, fusion)</a>
+                            </div>
                         </form>
-                    {% endif %}
+                    </details>
                     {% if shelfStores|length %}
                         <details class="mt-2 text-xs">
-                            <summary class="cursor-pointer text-brand-800 hover:underline"><i class="fa-solid fa-tag" aria-hidden="true"></i> J'ai vu son prix en rayon</summary>
+                            <summary class="cursor-pointer text-brand-800 hover:underline touch:flex touch:min-h-[2.75rem] touch:items-center touch:gap-1.5"><i class="fa-solid fa-tag" aria-hidden="true"></i> <span>J'ai vu son prix en rayon<span class="sr-only"> : {{ article.label }}</span></span></summary>
                             <form method="post" action="{{ path('app_courses_product_shelf_price', {publicId: article.id}) }}" data-card-form data-card-key="{{ entry.key }}" class="mt-2 flex flex-wrap items-end gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
                                 <input type="hidden" name="_token" value="{{ token }}">
-                                <label class="block">Magasin<select name="store" required class="mt-0.5 block max-w-[14rem] rounded border border-slate-300 px-2 py-1.5">{% for store in shelfStores %}<option value="{{ store.id }}">{{ store.name }}</option>{% endfor %}</select></label>
+                                <label class="block">Magasin<select name="store" required class="mt-0.5 block w-full max-w-full rounded border sm:w-auto sm:max-w-[14rem] border-slate-300 px-2 py-1.5">{% for store in shelfStores %}<option value="{{ store.id }}">{{ store.name }}</option>{% endfor %}</select></label>
                                 <label class="block">Prix<input type="text" inputmode="decimal" name="price" required class="mt-0.5 block w-20 rounded border border-slate-300 px-2 py-1.5" placeholder="1,89"></label>
-                                <label class="block">Pour<select name="unit" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5">{% for u, l in {piece: 'la pièce', kg: 'le kg', l: 'le litre'} %}<option value="{{ u }}" {{ article.product.defaultUnit == u ? 'selected' : '' }}>{{ l }}</option>{% endfor %}</select></label>
+                                <label class="block">Pour<select name="unit" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5">{% for u, l in {piece: 'la pièce', kg: 'le kg', l: 'le litre'} %}<option value="{{ u }}" {{ article.addUnit == u ? 'selected' : '' }}>{{ l }}</option>{% endfor %}</select></label>
                                 <label class="flex items-center gap-1.5 py-1.5"><input type="checkbox" name="promo" value="1" class="rounded border-slate-300"> C'est une promotion</label>
                                 <label class="block">Si promotion, jusqu'au<input type="date" name="until" value="{{ shelfUntil }}" min="{{ 'today'|date('Y-m-d') }}" class="mt-0.5 block rounded border border-slate-300 px-2 py-1.5"></label>
-                                <button type="submit" class="btn btn-primary btn-sm">Enregistrer</button>
+                                <button type="submit" class="btn btn-primary btn-sm touch:min-h-[2.75rem]">Enregistrer</button>
+                                {{ include('courses/_label_photo.html.twig', {article: article.id, name: article.label, hidden: true}, with_context = false) }}
                             </form>
                         </details>
                     {% endif %}
@@ -180,54 +247,137 @@
         </ul>
     </section>
 
-    {# ---------- Nom, sous-categorie, unite ---------- #}
-    <details class="mt-5 rounded-lg border border-slate-200">
-        <summary class="cursor-pointer px-3 py-2.5 text-sm font-semibold text-slate-900">Nom usuel, sous-catégorie et unité de comparaison</summary>
-        <form method="post" action="{{ path('app_courses_card_settings', {key: entry.key}) }}" data-card-form data-card-key="{{ entry.key }}" class="grid gap-3 border-t border-slate-200 p-3 text-sm sm:grid-cols-2">
-            <input type="hidden" name="_token" value="{{ token }}">
-            <label class="block sm:col-span-2"><span class="mb-1 block text-xs font-medium text-slate-600">Nom usuel, sans marque ni contenance</span>
-                <input type="text" name="name" value="{{ entry.named ? entry.name : '' }}" maxlength="120" class="field w-full px-2.5" placeholder="{{ entry.named ? '' : 'ex. Lait demi-écrémé' }}">
-                <span class="mt-1 block text-xs text-slate-500">Si ce nom existe déjà, les deux fiches n'en font plus qu'une.</span>
-            </label>
-            {% if family and family.subs|length %}
-                <label class="block"><span class="mb-1 block text-xs font-medium text-slate-600">Sous-catégorie de « {{ family.name }} »</span>
-                    <select name="subcategory" class="field w-full px-2.5">
-                        <option value="">À ranger</option>
-                        {% for sub in family.subs %}<option value="{{ sub.id }}" {{ entry.sub == sub.id ? 'selected' : '' }}>{{ sub.name }}</option>{% endfor %}
-                    </select>
-                </label>
-            {% endif %}
-            {% if entry.group %}
-                <div class="flex gap-2">
-                    <label class="block flex-1"><span class="mb-1 block text-xs font-medium text-slate-600">Prix comparés</span>
-                        <select name="compareUnit" class="field w-full px-2.5">
-                            <option value="" {{ entry.group.compareUnit is null ? 'selected' : '' }}>Automatique</option>
-                            {% for u, l in {kg: 'au kilo', l: 'au litre', unit: 'à l\'unité comptée', piece: 'à la pièce'} %}<option value="{{ u }}" {{ entry.group.compareUnit == u ? 'selected' : '' }}>{{ l }}</option>{% endfor %}
-                        </select>
-                    </label>
-                    <label class="block w-32"><span class="mb-1 block text-xs font-medium text-slate-600">Unité comptée</span>
-                        <input type="text" name="compareLabel" value="{{ entry.group.compareLabel }}" maxlength="40" class="field w-full px-2.5" placeholder="œuf, couche…">
-                    </label>
-                </div>
-            {% endif %}
-            <div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Enregistrer</button></div>
-        </form>
-    </details>
-
-    {# ---------- Achats ---------- #}
+    {# Achats. #}
     {% if history.rows|length %}
-        <details class="mt-3 rounded-lg border border-slate-200" {{ modal ? '' : 'open' }}>
-            <summary class="cursor-pointer px-3 py-2.5 text-sm font-semibold text-slate-900">Les {{ history.rows|length }} achat{{ history.rows|length > 1 ? 's' : '' }}</summary>
+        <details class="mt-5 rounded-lg border border-slate-200" {{ modal ? '' : 'open' }}>
+            <summary class="flex min-h-[2.75rem] cursor-pointer items-center gap-2 px-3 text-sm font-semibold text-slate-900"><i class="fa-solid fa-chevron-down text-xs text-slate-500" aria-hidden="true"></i> {% set shown_rows = modal ? 12 : 200 %}{{ history.rows|length > shown_rows ? 'Les ' ~ shown_rows ~ ' derniers achats sur ' ~ history.rows|length : (history.rows|length > 1 ? 'Les ' ~ history.rows|length ~ ' achats' : 'Le seul achat') }}</summary>
             <div class="overflow-x-auto border-t border-slate-200">
                 <table data-controller="table-sort" class="min-w-full text-left text-xs">
-                    <thead class="bg-slate-50 text-slate-500"><tr><th data-table-sort-target="header" data-sort="date" class="px-3 py-2 font-medium">Date</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Magasin</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Libellé du ticket</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right font-medium">Prix</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right font-medium">Par {{ history.unitLabel }}</th></tr></thead>
+                    <thead class="bg-slate-50 text-slate-500"><tr><th data-table-sort-target="header" data-sort="date" class="px-3 py-2 font-medium">Date</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Magasin</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Libellé du ticket</th><th data-table-sort-target="header" data-sort="text" class="px-3 py-2 font-medium">Contenu de cet achat</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right font-medium">Prix normal</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right font-medium">Par {{ history.unitLabel|course_unit_word }}</th></tr></thead>
                     <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
-                        {% for row in history.rows|slice(0, modal ? 12 : 200) %}
-                            <tr><td class="whitespace-nowrap px-3 py-1.5">{{ row.date|date('d/m/Y') }}</td><td class="px-3 py-1.5">{{ row.store }}</td><td class="px-3 py-1.5 text-slate-600">{{ row.label }}</td><td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{{ row.sold }}{% if row.discounted %} <span class="text-slate-500">(promo)</span>{% endif %}</td><td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{{ row.plotted ? row.compare : '—' }}</td></tr>
+                        {% for row in history.rows|slice(0, shown_rows) %}
+                            <tr><td class="whitespace-nowrap px-3 py-1.5">{{ row.date|date('d/m/Y') }}</td><td class="px-3 py-1.5">{{ row.store }}</td><td class="px-3 py-1.5 text-slate-600">{{ row.label }}</td><td class="px-3 py-1.5 text-slate-600">{% if row.own %}{{ row.own }} <span class="text-slate-500">({{ row.ownSource == 'line' ? 'propre à cet achat' : 'lu sur le libellé' }})</span>{% else %}<span class="text-slate-500">celui de l'article</span>{% endif %}</td><td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{{ row.sold }}{% if row.discounted %}<span class="block text-emerald-700">payé {{ row.paidEach }} en promotion</span>{% endif %}</td><td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums">{{ row.plotted ? row.compare : '—' }}</td></tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
+            {% if modal and history.rows|length > shown_rows %}<p class="border-t border-slate-200 px-3 text-xs"><a href="{{ path('app_courses_card', {key: entry.key}) }}" class="flex min-h-[2.75rem] items-center font-medium text-brand-700 hover:underline">Voir tous les achats sur la fiche entière</a></p>{% endif %}
         </details>
     {% endif %}
+
+    {# Reglages: replies, sauf pour un article qui n'a pas encore de type (il lui en faut un)
+       course_card_controller.js garde ce volet ouvert quand la fiche est relue apres un enregistrement. #}
+    {% set chosen_unit = entry.compareUnit %}
+    {# « Ne plus proposer » se voit sans rien ouvrir; sinon ce bloc est dans les reglages. #}
+    {% set rebuy_block %}
+    {% if rebuy %}
+        <section class="p-3 text-sm" aria-labelledby="card-rebuy-{{ entry.key }}" data-card-rebuy>
+            <h3 id="card-rebuy-{{ entry.key }}" class="font-semibold text-slate-900">À racheter bientôt</h3>
+            <p class="mt-1 text-slate-600">
+                {% if rebuy.every %}
+                    Acheté {{ rebuy.every > 1 ? 'tous les ' ~ rebuy.every ~ ' jours' : 'tous les jours' }} environ ({{ rebuy.days }} jours d'achat sur les 12 derniers mois).
+                {% else %}
+                    Pas encore de rythme d'achat : il faut au moins 3 jours d'achat différents sur les 12 derniers mois, il y en a {{ rebuy.days }}.
+                {% endif %}
+                {% if rebuy.hiddenAt %}
+                    <span class="font-medium text-slate-900">Vous avez choisi le {{ rebuy.hiddenAt|date('d/m/Y') }} de ne plus voir ce type proposé dans « À racheter bientôt ».</span>
+                {% elseif rebuy.excluded %}
+                    <span class="font-medium text-slate-900">Ce type n'est pas proposé : sa famille « {{ rebuy.excluded }} » est exclue dans les <a href="{{ path('app_courses_settings') }}#racheter" class="text-brand-800 underline">réglages des courses</a>.</span>
+                {% elseif rebuy.every %}
+                    Sans nouvel achat, il est proposé sur « Mes courses » du {{ rebuy.from|date('d/m/Y') }} au {{ rebuy.until|date('d/m/Y') }}.
+                {% endif %}
+            </p>
+            {% if rebuy.hiddenAt or rebuy.every %}
+                <form method="post" action="{{ path('app_courses_card_rebuy', {key: entry.key}) }}" data-card-form data-card-key="{{ entry.key }}" class="mt-2">
+                    <input type="hidden" name="_token" value="{{ token }}"><input type="hidden" name="hidden" value="{{ rebuy.hiddenAt ? 0 : 1 }}">
+                    <button type="submit" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]">{{ rebuy.hiddenAt ? 'Le proposer à nouveau' : 'Ne plus proposer' }}</button>
+                </form>
+            {% endif %}
+        </section>
+    {% endif %}
+    {% endset %}
+    {% if rebuy and rebuy.hiddenAt %}<div class="rounded-lg border border-slate-200">{{ rebuy_block }}</div>{% endif %}
+    <details class="mt-5 rounded-lg border border-slate-200" data-card-settings {{ entry.named ? '' : 'open' }}>
+        <summary class="flex min-h-[2.75rem] cursor-pointer flex-wrap items-center gap-x-2 px-3 py-2 text-sm font-semibold text-slate-900"><i class="fa-solid fa-gear text-xs text-slate-500" aria-hidden="true"></i> Réglages de {{ entry.named ? 'ce type' : 'cet article' }} <span class="font-normal text-slate-600">unité de comparaison, {{ rebuy ? '« À racheter bientôt », ' }}nom et famille</span>{% if not chosen_unit %} <span class="font-medium text-amber-800">· unité de comparaison à choisir</span>{% endif %}</summary>
+        <div class="divide-y divide-slate-200 border-t border-slate-200">
+    {# Prix et unites: le seul endroit ou se regle la comparaison. #}
+    <section class="p-3" aria-labelledby="card-units-{{ entry.key }}">
+        <h3 id="card-units-{{ entry.key }}" class="text-sm font-semibold text-slate-900">Prix et unités</h3>
+        <p class="mt-1 text-sm text-slate-600">
+            {% if entry.named %}
+                Comment comparer les prix de ce type d'une enseigne à l'autre. Ce réglage n'existe qu'ici et vaut pour {{ article_count > 1 ? 'les ' ~ article_count ~ ' articles' : 'l\'article' }} de ce type, et pour tout article qui le rejoindra.
+            {% else %}
+                Comment comparer les prix de cet article. Il n'a pas de type de produit : ce réglage est le sien. S'il rejoint un type, il suivra celui du type.
+            {% endif %}
+            {% if not chosen_unit %}<span class="font-medium text-amber-800">Aucun réglage n'est choisi : les prix sont pour l'instant comparés {{ unit_words[entry.unit]|default(unit_words.piece) }}{{ entry.unit in ['kg', 'l'] ? ', d\'après le contenu des paquets' }}.</span>{% endif %}
+        </p>
+        <form method="post" action="{{ path('app_courses_card_settings', {key: entry.key}) }}" data-card-form data-card-key="{{ entry.key }}" data-controller="course-compare" class="mt-3 space-y-2 text-sm">
+            <input type="hidden" name="_token" value="{{ token }}">
+            <fieldset class="space-y-2">
+                <legend class="sr-only">Comparer les prix</legend>
+                {% for u, words in {kg: 'Au kilo', l: 'Au litre', unit: 'À l\'unité'} %}
+                    {% set example = examples[u] %}
+                    {% set other = u == 'kg' ? examples.volume : (u == 'l' ? examples.mass : 0) %}
+                    <div class="rounded-md border border-slate-200 px-3 py-2 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+                        <label class="flex min-h-[2.75rem] cursor-pointer flex-wrap items-center gap-x-2 gap-y-1">
+                            <input type="radio" name="compareUnit" value="{{ u }}" {{ chosen_unit == u ? 'checked' : '' }} required class="h-4 w-4 border-slate-300 text-brand-700">
+                            <span class="font-medium text-slate-900">{{ words }} :</span>
+                            <span class="text-slate-600">{{ u == 'kg' ? 'le prix divisé par le poids du paquet' : (u == 'l' ? 'le prix divisé par le volume du paquet' : 'le prix divisé par le nombre d\'unités du paquet') }}</span>
+                        </label>
+                        {% if u == 'unit' %}
+                            <label class="mt-1 flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600">Nom de l'unité
+                                <input type="text" name="compareLabel" value="{{ entry.compareLabel }}" maxlength="40" placeholder="pièce" autocomplete="off" class="field w-40 px-2.5" data-course-compare-target="label" data-action="input->course-compare#show">
+                                <span class="font-normal text-slate-600">œuf, couche, rouleau, lavage… Vide : « pièce », et un paquet sans nombre d'unités compte pour 1.</span>
+                            </label>
+                        {% endif %}
+                        {% if example %}
+                            <p class="mt-1 text-xs {{ example.ok ? 'text-slate-700' : 'text-amber-800' }}"{% if u == 'unit' %} data-course-compare-target="example" data-sold="{{ example.sold }}" data-price="{{ example.price }}" data-count="{{ example.count }}"{% endif %}>
+                                <span class="font-medium">Exemple avec un dernier prix :</span> {{ example.text }}
+                            </p>
+                        {% else %}
+                            <p class="mt-1 text-xs text-slate-600">Pas d'exemple : aucun prix connu pour l'instant.</p>
+                        {% endif %}
+                        {% if other > 0 %}
+                            <p class="mt-1 text-xs text-amber-800"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ other }} article{{ other > 1 ? 's' : '' }} sur {{ article_count }} {{ other > 1 ? 'ont' : 'a' }} un contenu {{ u == 'kg' ? 'en volume (ml, l)' : 'en poids (g, kg)' }} : {{ other > 1 ? 'leur' : 'son' }} prix ne se ramènera pas {{ u == 'kg' ? 'au kilo' : 'au litre' }}.</p>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </fieldset>
+            <button type="submit" class="btn btn-primary">Enregistrer la comparaison</button>
+        </form>
+    </section>
+
+    {# « À racheter bientôt »: ou en est ce type, et le seul endroit ou il se remet. #}
+    {% if rebuy and not rebuy.hiddenAt %}{{ rebuy_block }}{% endif %}
+
+    {# Nom du type, famille, sous-categorie. #}
+    <section class="p-3" aria-labelledby="card-name-{{ entry.key }}">
+        <h3 id="card-name-{{ entry.key }}" class="text-sm font-semibold text-slate-900">Nom, famille et sous-catégorie {{ entry.named ? 'de ce type' : 'de cet article' }}</h3>
+        <form method="post" action="{{ path('app_courses_card_settings', {key: entry.key}) }}" data-card-form data-card-key="{{ entry.key }}" data-controller="course-family" class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+            <input type="hidden" name="_token" value="{{ token }}">
+            <label class="block sm:col-span-2"><span class="mb-1 block text-xs font-medium text-slate-600">{{ entry.named ? 'Nom du type de produit, large, sans marque ni contenu' : 'Type de produit à lui donner, large, sans marque ni contenu' }}</span>
+                <input type="text" name="name" value="{{ entry.named ? entry.name : '' }}" maxlength="120" list="card-type-names-{{ entry.key }}" autocomplete="off" class="field w-full px-2.5" placeholder="{{ entry.named ? '' : 'ex. Mimolette, Œufs, Yaourts aux fruits' }}">
+                <span class="mt-1 block text-xs text-slate-500">{{ entry.named ? 'Si un autre type porte déjà ce nom, les deux fiches n\'en font plus qu\'une : ses articles prennent la famille et l\'unité de comparaison de l\'autre.' : 'S\'il existe déjà, l\'article le rejoint et prend sa famille et son unité de comparaison.' }}</span>
+            </label>
+            <label class="block"><span class="mb-1 block text-xs font-medium text-slate-600">Famille</span>
+                <select name="category" required class="field w-full px-2.5" data-course-family-target="family" data-action="course-family#filter">
+                    {% if not entry.family %}<option value="" selected>Choisir une famille</option>{% endif %}
+                    {% for item in families %}<option value="{{ item.id }}" {{ entry.family == item.id ? 'selected' : '' }}>{{ item.name }}</option>{% endfor %}
+                </select>
+            </label>
+            <label class="block"><span class="mb-1 block text-xs font-medium text-slate-600">Sous-catégorie</span>
+                <select name="subcategory" class="field w-full px-2.5" data-course-family-target="sub">
+                    <option value="">À ranger</option>
+                    {% for item in families %}{% for sub in item.subs %}<option value="{{ sub.id }}" data-family="{{ item.id }}" {{ entry.sub == sub.id ? 'selected' : '' }}>{{ sub.name }}</option>{% endfor %}{% endfor %}
+                </select>
+            </label>
+            <p class="text-xs text-slate-500 sm:col-span-2">
+                {% if entry.named %}La famille et la sous-catégorie valent pour {{ article_count > 1 ? 'les ' ~ article_count ~ ' articles' : 'l\'article' }} de ce type et pour tout article qui le rejoindra.{% endif %}
+                Les prochains tickets suivront cette famille ; les tickets déjà confirmés et leur répartition dans la Banque ne sont pas modifiés.
+            </p>
+            <div class="sm:col-span-2"><button type="submit" class="btn btn-primary">Enregistrer</button></div>
+        </form>
+    </section>
+        </div>
+    </details>
 </div>

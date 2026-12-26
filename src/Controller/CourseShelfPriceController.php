@@ -6,10 +6,13 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\Course\CourseCatalog;
+use App\Service\Course\CourseMergedArticle;
 use App\Service\Course\CourseShelfPrices;
+use App\Service\Course\Offline\CourseReceivedActions;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -27,49 +30,57 @@ final class CourseShelfPriceController extends AbstractController
     public function __construct(
         private readonly CourseShelfPrices $shelf,
         private readonly CourseCatalog $catalog,
+        private readonly CourseMergedArticle $merged,
     ) {
     }
 
     /**
      * Corps (JSON ou formulaire): store (identifiant public du magasin), price, unit (piece, kg, l...),
      * promo (vrai: c'est une promotion, rangee avec les offres), until (AAAA-MM-JJ, fin de la promotion).
+     * Article ou magasin reuni a un autre entre-temps: le prix va a celui qui est garde, et « message » le nomme.
+     * Envoye deux fois sous le meme identifiant (CourseReceivedActions), il n'est enregistre qu'une fois.
      */
     #[Route('/products/{publicId}/shelf-price', name: 'product_shelf_price', requirements: ['publicId' => self::ULID], methods: ['POST'])]
-    public function record(string $publicId, Request $request, CourseProductRepository $products, CourseStoreRepository $stores): JsonResponse
+    public function record(string $publicId, Request $request, CourseProductRepository $products, CourseReceivedActions $received): Response
     {
         $data = $this->guarded($request);
+
+        return $received->once($this->getUser(), $request, 'shelf.price', fn (): JsonResponse => $this->save($publicId, $data, $products));
+    }
+
+    /** @param array<string, mixed> $data */
+    private function save(string $publicId, array $data, CourseProductRepository $products): JsonResponse
+    {
         $user = $this->getUser();
         $product = $products->findOneForUserByPublicId($user, $publicId);
-        if (!$product instanceof CourseProduct || $product->isArchived()) {
-            throw $this->createNotFoundException('Produit introuvable.');
+        if (!$product instanceof CourseProduct) {
+            throw $this->createNotFoundException('Article introuvable.');
         }
-        $store = is_string($data['store'] ?? null) ? $stores->findOneForUserByPublicId($user, $data['store']) : null;
-        if ($store === null || $store->isArchived()) {
-            return $this->json(['error' => 'Choisissez le magasin où vous avez vu ce prix.'], 422);
+        ['product' => $product, 'moved' => $moved, 'own' => $own, 'problem' => $problem] = $this->merged->article($user, $product);
+        $storeMoved = null;
+        if (is_string($data['store'] ?? null) && $data['store'] !== '') {
+            ['store' => $store, 'moved' => $storeMoved, 'problem' => $storeProblem] = $this->merged->store($user, $data['store']);
+            $problem ??= $storeProblem;
+            $data['store'] = $store?->getPublicId();
         }
-        $price = round((float) str_replace([',', ' ', '€'], ['.', '', ''], is_scalar($data['price'] ?? null) ? (string) $data['price'] : ''), 2);
-        if ($price <= 0 || $price > 9999) {
-            return $this->json(['error' => 'Indiquez le prix vu en rayon (un nombre, par exemple 1,89).'], 422);
+        if ($product === null || $problem !== null) {
+            return $this->json(['error' => $problem . ' : le prix n\'a pas été enregistré.'], 422);
         }
-        $unit = in_array($data['unit'] ?? null, CourseProduct::UNITS, true) ? (string) $data['unit'] : $product->getDefaultUnit();
-        $promo = filter_var($data['promo'] ?? false, FILTER_VALIDATE_BOOL);
-        $until = null;
-        if ($promo && is_string($data['until'] ?? null) && $data['until'] !== '') {
-            $until = \DateTimeImmutable::createFromFormat('!Y-m-d', $data['until']);
-            if ($until === false || $until < new \DateTimeImmutable('today')) {
-                return $this->json(['error' => 'La fin de la promotion doit être une date, aujourd\'hui ou plus tard.'], 422);
-            }
+        // Memes regles que le rejeu d'un prix note sans reseau (CourseShelfPrices::submit).
+        $result = $this->shelf->submit($user, $product, $data, null, $own);
+        if ($result['error'] !== null) {
+            return $this->json(['error' => $result['error']], 422);
         }
-        $result = $this->shelf->record($user, $product, $store, $price, $unit, $promo, $until);
         $this->catalog->reset();
+        $said = CourseMergedArticle::said($moved, $storeMoved);
 
         return $this->json([
             'ok' => true,
             'kind' => $result['kind'],
             'until' => $result['until']?->format('Y-m-d'),
-            'message' => $result['kind'] === 'offer'
+            'message' => ($said !== null ? $said . '. ' : '') . ($result['known'] ? CourseShelfPrices::ALREADY : ($result['kind'] === 'offer'
                 ? sprintf('Promotion enregistrée avec vos offres, valable jusqu\'au %s.', $result['until']->format('d/m/Y'))
-                : 'Prix vu en rayon enregistré : il compte dans vos comparaisons dès maintenant.',
+                : 'Prix vu en rayon enregistré : il compte dans vos comparaisons dès maintenant.')),
         ]);
     }
 

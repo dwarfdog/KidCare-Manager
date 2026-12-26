@@ -1,4 +1,5 @@
-{# Origine d'une opération générée (récurrence, prêt, charge anticipée), et signalement d'une occurrence déplacée ou retouchée. #}
+{# Origine d'une operation generee (recurrence, pret, charge anticipee), et signalement d'une occurrence deplacee ou
+   retouchee. #}
 {% if transaction.recurringRule %}
     <span class="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" data-tippy-content="Occurrence d'une récurrence{% if transaction.occurrenceDate %}, échéance théorique du {{ transaction.occurrenceDate|date('d/m/Y') }}{% endif %}"><i class="fa-solid fa-rotate text-xs"></i> Récurrence</span>
 {% elseif transaction.loanAccount %}

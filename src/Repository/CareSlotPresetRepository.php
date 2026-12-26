@@ -17,7 +17,8 @@ class CareSlotPresetRepository extends ServiceEntityRepository
     }
 
     /**
-     * Vignettes actives, rangees par heure de debut puis de fin; avec une nounou, les siennes et celles communes a toutes.
+     * Vignettes actives, rangees par heure de debut puis de fin; avec une nounou, les siennes et celles communes a
+     * toutes.
      *
      * @return CareSlotPreset[]
      */

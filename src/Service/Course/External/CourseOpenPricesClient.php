@@ -2,10 +2,14 @@
 
 namespace App\Service\Course\External;
 
+use App\Service\Course\CourseDates;
+
 /**
- * Open Prices (Open Food Facts): prix releves par des contributeurs, par code-barres et par magasin
- * (identifiant OpenStreetMap). Lecture seule: rien n'est publie. Ce qui part: le code-barres, et
- * l'identifiant OpenStreetMap du magasin quand la recherche porte sur un magasin.
+ * Open Prices (Open Food Facts): prix releves par des contributeurs, par code-barres et par magasin (identifiant
+ * OpenStreetMap).
+ *
+ * Lecture seule: rien n'est publie. Ce qui part: le code-barres, et l'identifiant OpenStreetMap du magasin quand la
+ * recherche porte sur un magasin.
  */
 final class CourseOpenPricesClient
 {
@@ -35,8 +39,8 @@ final class CourseOpenPricesClient
             if (!is_array($item) || !isset($item['id'], $item['price'], $item['date'])) {
                 continue;
             }
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', substr((string) $item['date'], 0, 10));
-            if ($date === false || (float) $item['price'] <= 0) {
+            $date = CourseDates::purchase(CourseDates::day(substr((string) $item['date'], 0, 10)));
+            if ($date === null || (float) $item['price'] <= 0) {
                 continue;
             }
             $location = is_array($item['location'] ?? null) ? $item['location'] : [];

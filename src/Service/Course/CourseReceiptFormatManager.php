@@ -10,11 +10,12 @@ use App\Model\CourseParsedPayment;
 use App\Repository\CourseReceiptFormatRepository;
 use App\Service\BankEncryptionService;
 use App\Service\Course\Reader\ConfigurableReader;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Formats de ticket decrits par l'utilisateur: lecteurs a passer au parseur, apercu d'un reglage sur
- * le texte d'un ticket, enregistrement et suppression.
+ * Formats de ticket propres au compte: lecteurs a passer au parseur, apercu d'un reglage sur le texte d'un ticket,
+ * enregistrement et suppression.
  */
 final class CourseReceiptFormatManager
 {
@@ -60,8 +61,8 @@ final class CourseReceiptFormatManager
     public function preview(string $rawText, array $input): array
     {
         $lines = $this->parser->lines($rawText);
-        $detect = trim((string) ($input['detectText'] ?? ''));
-        $reader = new ConfigurableReader('apercu', trim((string) ($input['name'] ?? '')) ?: 'Format', $detect, (string) ($input['country'] ?? 'FR'), $this->configFrom($input));
+        $detect = trim(RequestText::of($input['detectText'] ?? null));
+        $reader = new ConfigurableReader('apercu', trim(RequestText::of($input['name'] ?? null)) ?: 'Format', $detect, RequestText::of($input['country'] ?? null, 'FR'), $this->configFrom($input));
         $recognised = $detect !== '' && $reader->supports($lines, $rawText);
         $parsed = $reader->read($lines);
 
@@ -91,8 +92,8 @@ final class CourseReceiptFormatManager
      */
     public function save(User $user, ?CourseReceiptFormat $format, array $input): CourseReceiptFormat
     {
-        $name = trim((string) ($input['name'] ?? ''));
-        $detect = trim((string) ($input['detectText'] ?? ''));
+        $name = trim(RequestText::of($input['name'] ?? null));
+        $detect = trim(RequestText::of($input['detectText'] ?? null));
         if ($name === '') {
             throw new \InvalidArgumentException('Donnez un nom au format (en général, celui de l\'enseigne).');
         }
@@ -106,7 +107,7 @@ final class CourseReceiptFormatManager
 
         $isNew = $format === null;
         $format ??= (new CourseReceiptFormat())->setUser($user);
-        $format->setName($name)->setDetectText($detect)->setCountry((string) ($input['country'] ?? 'FR'))->setConfig($config);
+        $format->setName($name)->setDetectText($detect)->setCountry(RequestText::of($input['country'] ?? null, 'FR'))->setConfig($config);
         if ($isNew) {
             $this->entityManager->persist($format);
         }
@@ -128,14 +129,14 @@ final class CourseReceiptFormatManager
     private function configFrom(array $input): array
     {
         return ConfigurableReader::normalize([
-            'start' => $input['start'] ?? '',
-            'end' => $input['end'] ?? '',
-            'totalWord' => $input['totalWord'] ?? '',
-            'label' => $input['label'] ?? ConfigurableReader::LABEL_SAME,
+            'start' => RequestText::of($input['start'] ?? null),
+            'end' => RequestText::of($input['end'] ?? null),
+            'totalWord' => RequestText::of($input['totalWord'] ?? null),
+            'label' => RequestText::of($input['label'] ?? null, ConfigurableReader::LABEL_SAME),
             'wrap' => !empty($input['wrap']),
-            'before' => array_values(array_filter((array) ($input['before'] ?? []), static fn ($value): bool => $value !== '')),
-            'after' => array_values(array_filter((array) ($input['after'] ?? []), static fn ($value): bool => $value !== '')),
-            'detail' => $input['detail'] ?? ConfigurableReader::DETAIL_NONE,
+            'before' => array_values(array_filter(RequestText::all($input['before'] ?? []), static fn ($value): bool => $value !== '')),
+            'after' => array_values(array_filter(RequestText::all($input['after'] ?? []), static fn ($value): bool => $value !== '')),
+            'detail' => RequestText::of($input['detail'] ?? null, ConfigurableReader::DETAIL_NONE),
         ]);
     }
 }

@@ -1,0 +1,52 @@
+{# La liste a imprimer: invisible a l'ecran, seule a l'impression (assets/styles/shop-print.css). Memes blocs que
+   « En magasin »: un tableau par magasin, les produits dans l'ordre de ses rayons. Batie par
+   assets/alpine/shop/print.js depuis l'etat de l'ecran: elle marche sans reseau. #}
+<style>@media print { @page { size: A4 portrait; margin: 12mm; } }</style>
+<div class="shop-print" aria-hidden="true">
+    <template x-if="state && state.count">
+        <div>
+            <div class="shop-print-head">
+                <p class="shop-print-title" x-text="state?.list.name"></p>
+                <p><span x-show="state?.list.created" x-text="'Liste créée le ' + state?.list.created + ' · '"></span><span x-text="state?.count + ' article' + (state?.count > 1 ? 's' : '')"></span><span x-show="readingTotal > 0" x-text="' · ' + readingLabel + ' (estimation) : ' + money(readingTotal)"></span><span x-show="uncounted > 0" x-text="' · ' + uncounted + ' article' + (uncounted > 1 ? 's' : '') + ' sans prix compté'"></span></p>
+                <p class="shop-print-legend" x-show="printLegend">Sous chaque nom : l'article le moins cher connu dans ce magasin. Sous son prix : d'où vient ce prix et sa date.</p>
+            </div>
+            <template x-for="sheet in printSheets" :key="sheet.id">
+                <table class="shop-print-sheet">
+                    <colgroup><col><col><col><col><col><col></colgroup>
+                    {# En-tete repete en haut de chaque page que le magasin occupe. #}
+                    <thead>
+                        <tr><th colspan="6" class="shop-print-store" x-text="sheet.name"></th></tr>
+                        <tr class="shop-print-cols"><th></th><th>Quantité</th><th>Type de produit ou article</th><th>Prix de l'article</th><th>Prix au kilo, au litre ou à l'unité</th><th>Total de la ligne</th></tr>
+                    </thead>
+                    {# Repete en bas de chaque page: garde la place du pied « Imprimé le ». #}
+                    <tfoot><tr><td colspan="6"></td></tr></tfoot>
+                    <template x-for="group in sheet.groups" :key="group.name">
+                        <tbody>
+                            <tr class="shop-print-aisle"><th colspan="6" x-text="group.name"></th></tr>
+                            <template x-for="{ line, v } in group.rows" :key="line.id">
+                                <tr class="shop-print-line">
+                                    <td><span class="shop-print-box" x-text="line.checked ? '✓' : ''"></span></td>
+                                    <td x-text="line.qtyText"></td>
+                                    <td class="shop-print-product">
+                                        <strong x-text="line.name"></strong>
+                                        <span x-show="v.article || v.detail" x-text="v.article || v.detail"></span>
+                                        <small x-show="v.price && !v.counted" x-text="v.price ? 'Prix connu chez ' + v.store : ''"></small>
+                                        <template x-for="note in v.notes" :key="note.text"><small x-text="note.text"></small></template>
+                                        <small x-show="v.none" x-text="v.none"></small>
+                                    </td>
+                                    <td><span x-text="v.price ? (v.price.weighed ? v.weighed : v.price.sold) : '—'"></span><small x-show="v.source" x-text="v.source"></small></td>
+                                    <td x-text="v.measure || '—'"></td>
+                                    <td><span x-text="v.counted ? money(v.total) : '—'"></span><small x-show="v.calc" x-text="v.calc"></small></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </template>
+                    <template x-if="sheetStore(sheet)">
+                        <tbody><tr class="shop-print-total"><th colspan="5" x-text="'Total estimé chez ' + sheet.name"></th><td x-text="money(sheet.total)"></td></tr></tbody>
+                    </template>
+                </table>
+            </template>
+            <p class="print-footer" x-text="'Imprimé le ' + printedOn"></p>
+        </div>
+    </template>
+</div>

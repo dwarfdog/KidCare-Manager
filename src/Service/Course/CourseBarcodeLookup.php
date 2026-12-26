@@ -11,18 +11,20 @@ use App\Service\Course\External\CourseOpenFoodFactsClient;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
- * Un code-barres lu en rayon ou a la maison: a quelle fiche du catalogue appartient-il ?
+ * Recherche de la fiche du catalogue a laquelle appartient un code-barres lu.
  *
  * Trois degres de certitude:
- *  - « sure »: le code a ete lu sur un ticket confirme d'une seule fiche. L'ecran l'ouvre directement.
- *  - « proposed »: le code est ecrit sur une fiche sans avoir ete lu sur un de ses tickets (il vient alors
- *    de la recherche de Claude ou d'une saisie), ou bien Open Food Facts connait le produit et des fiches
- *    du catalogue portent un nom proche. L'ecran demande « Est-ce « … » ? » ou « Est-ce un de ces produits ? »:
- *    rien n'est rapproche seul.
+ *  - « sure »: le code a ete lu sur un ticket confirme d'une seule fiche, ou saisi manuellement sur elle. L'ecran
+ *    l'ouvre directement.
+ *  - « proposed »: le code est ecrit sur une fiche sans avoir ete lu sur un de ses tickets ni saisi manuellement (il
+ *    vient alors de la recherche de Claude), ou bien Open Food Facts connait le produit et des fiches du catalogue
+ *    portent un nom proche. L'ecran demande « Est-ce « … » ? » ou « Est-ce un de ces articles ? »: rien n'est rapproche
+ *    seul.
  *  - « none »: ni le catalogue ni Open Food Facts ne connaissent ce code.
  *
  * Rien n'est ecrit. Seul le code-barres part vers Open Food Facts, et seulement quand il le faut: fiche
- * non trouvee a coup sûr, ou fiche sans contenance (la contenance d'Open Food Facts est alors PROPOSEE).
+ * non trouvee avec certitude, ou fiche au contenu inconnu (ni poids, ni volume, ni nombre d'unites: celui d'Open Food
+ * Facts est alors propose).
  */
 final class CourseBarcodeLookup
 {
@@ -36,6 +38,7 @@ final class CourseBarcodeLookup
         private readonly CourseCatalog $catalog,
         private readonly CourseOpenFoodFactsClient $openFoodFacts,
         private readonly UrlGeneratorInterface $urls,
+        private readonly CourseTextKey $keys,
     ) {
     }
 
@@ -73,22 +76,41 @@ final class CourseBarcodeLookup
     }
 
     /**
+     * Pour chacun de ces codes, l'article actif qui le porte (rien pour un code que personne ne porte).
+     *
+     * @param list<string> $codes
+     *
+     * @return array<string, CourseProduct> par code, tel qu'il est donne
+     */
+    public function holders(User $user, array $codes): array
+    {
+        $codes = array_filter(array_unique($codes), static fn (string $code): bool => $code !== '');
+        $found = [];
+        foreach ($codes !== [] ? $this->products->findActiveForUser($user) : [] as $product) {
+            foreach ($codes as $code) {
+                if (self::same((string) $product->getBarcode(), $code)) {
+                    $found[$code] ??= $product;
+                }
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * @return array{code: string, valid: bool, found: bool, certainty: string, product: array<string, mixed>|null, candidates: list<array<string, mixed>>, off: array<string, mixed>|null, offUnavailable: bool, error: ?string}
      */
     public function lookup(User $user, string $code): array
     {
         $valid = self::valid($code);
-        $read = $this->lines->barcodesReadByProduct($user);
+        $key = $this->keys->ofBarcode((int) $user->getId(), $code);
+        $read = $key !== null ? $this->lines->productsReadWithBarcode($user, $key) : [];
         $sure = [];
         $carried = [];
-        foreach ($this->products->findActiveForUser($user) as $product) {
-            $onTicket = false;
-            foreach (array_keys($read[(int) $product->getId()] ?? []) as $seen) {
-                $onTicket = $onTicket || self::same((string) $seen, $code);
-            }
+        foreach ($key !== null ? $this->products->findActiveByBarcode($user, $key, $read) : [] as $product) {
             $carries = self::same((string) $product->getBarcode(), $code);
-            if ($onTicket || ($carries && $product->getBarcodeSource() === CourseProduct::BARCODE_SOURCE_USER)) {
-                // Lu sur un de ses tickets, ou pose sur la fiche par l'utilisateur lui-meme.
+            if (in_array($product->getId(), $read, true) || ($carries && $product->getBarcodeSource() === CourseProduct::BARCODE_SOURCE_USER)) {
+                // Lu sur un de ses tickets, ou saisi manuellement sur la fiche.
                 $sure[] = $product;
             } elseif ($carries) {
                 $carried[] = $product;
@@ -147,7 +169,7 @@ final class CourseBarcodeLookup
                 $article = $candidate;
             }
         }
-        $content = CoursePriceBook::productContent($product);
+        $size = (string) ($article['contentText'] ?? '');
 
         return [
             'key' => $key,
@@ -156,8 +178,8 @@ final class CourseBarcodeLookup
             'label' => (string) ($article['name'] ?? ''),
             'brand' => $article['brand'] ?? null,
             'family' => $entry['familyName'] ?? null,
-            'size' => $content !== null ? CourseUnits::content($content['quantity'], $content['unit']) : null,
-            'sizeMissing' => $content === null,
+            'size' => $size !== '' ? $size : null,
+            'sizeMissing' => $size === '',
             'hasPicture' => ($entry['image'] ?? null) !== null,
             'image' => $entry['image'] ?? null,
             'barcode' => $product->getBarcode(),
@@ -178,7 +200,7 @@ final class CourseBarcodeLookup
         if ($record === null || ($name === '' && $record['brand'] === null)) {
             return null;
         }
-        $parsed = $record['quantity'] !== null ? CourseContentParser::parse($record['quantity']) : null;
+        $parsed = $record['quantity'] !== null ? CourseContentParser::parseRecord($record['quantity']) : null;
         $usable = $parsed !== null && in_array($parsed['unit'], self::CONTENT_UNITS, true);
 
         return [
@@ -211,7 +233,8 @@ final class CourseBarcodeLookup
                 if ($own === [] || $entryWords === []) {
                     continue;
                 }
-                // Tous les mots du nom usuel se retrouvent dans le nom cherche, et au moins la moitie du nom cherche dans la fiche.
+                // Tous les mots du nom usuel se retrouvent dans le nom cherche, et au moins la moitie du nom cherche
+                // dans la fiche.
                 $shared = count(array_intersect($words, $own));
                 if (array_diff($entryWords, $words) !== [] || $shared * 2 < count($words)) {
                     continue;

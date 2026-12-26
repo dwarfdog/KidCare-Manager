@@ -4,6 +4,7 @@ namespace App\Service\Course;
 
 use App\Entity\CourseAuditLog;
 use App\Entity\User;
+use App\Service\JournalContext;
 use Doctrine\ORM\EntityManagerInterface;
 use Psr\Log\LoggerInterface;
 
@@ -29,6 +30,6 @@ final class CourseAuditLogger
             'entity_type' => $entityType,
             'entity_public_id' => $entityPublicId,
             'actor' => $user?->getUserIdentifier(),
-        ] + $context);
+        ] + JournalContext::withoutNames($context));
     }
 }

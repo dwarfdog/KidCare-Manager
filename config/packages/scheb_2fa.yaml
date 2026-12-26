@@ -1,4 +1,5 @@
-# Seconde etape de connexion (App\Security\SecondStep). Reference: https://symfony.com/bundles/SchebTwoFactorBundle/6.x/configuration.html
+# Seconde etape de connexion (App\Security\SecondStep). Reference:
+# https://symfony.com/bundles/SchebTwoFactorBundle/6.x/configuration.html
 scheb_two_factor:
     # Le code est demande apres une connexion par mot de passe. Le jeton de « se souvenir de moi »
     # (RememberMeToken) n'est pas dans la liste: au retour par ce cookie, aucun code n'est demande.

@@ -18,13 +18,16 @@ class CourseReceiptFormatRepository extends ServiceEntityRepository
     /** @return CourseReceiptFormat[] */
     public function findActiveForUser(User $user): array
     {
-        return $this->createQueryBuilder('f')
+        $formats = $this->createQueryBuilder('f')
             ->andWhere('f.user = :user')
             ->andWhere('f.archivedAt IS NULL')
             ->setParameter('user', $user)
-            ->orderBy('f.name', 'ASC')
             ->getQuery()
             ->getResult();
+        // Le nom est chiffre: le tri se fait ici.
+        usort($formats, static fn (CourseReceiptFormat $a, CourseReceiptFormat $b): int => \App\Service\Course\CourseOrder::compare($a->getName(), $b->getName()));
+
+        return $formats;
     }
 
     public function findOneForUserByPublicId(User $user, string $publicId): ?CourseReceiptFormat
