@@ -50,11 +50,7 @@ final class CareControllerCalendarDateTimeTest extends TestCase
         ], 'start']);
     }
 
-    /**
-     * @param list<mixed> $arguments
-     *
-     * @return mixed
-     */
+    /** @param list<mixed> $arguments */
     private function invokePrivateMethod(object $object, string $method, array $arguments): mixed
     {
         $reflectionMethod = new \ReflectionMethod($object, $method);

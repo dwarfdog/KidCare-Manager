@@ -1,9 +1,14 @@
 /* Styles propres a l'espace Nounou, clair puis sombre (html[data-theme="dark"]). */
 
-/* ---------------------------------------------------------------- Planning (FullCalendar) */
+/* Planning (FullCalendar). */
 
 /* Libelle d'un jour ferie ou de vacances: sombre sur la teinte, sans italique, hors du numero du jour. */
 .fc .fc-bg-event .fc-event-title { color: #334155; font-size: .75rem; font-weight: 600; font-style: normal; line-height: 1.2; padding: .3rem .4rem; max-width: calc(100% - 2.25rem); }
+/* Un jour ferie pendant les vacances: en Semaine et Jour, seul le jour ferie est nomme dans sa colonne; au Mois, le
+   nom des vacances vaut pour toute la semaine et celui du jour ferie passe dessous. Les deux sont ecrits sous le
+   calendrier. */
+.fc .fc-timegrid-col:has(.care-day-holiday) .care-day-school .fc-event-title { display: none; }
+.fc .fc-daygrid-day:has(.care-day-school) .care-day-holiday .fc-event-title { padding-top: 1.5rem; }
 .fc .fc-daygrid-day-top { position: relative; z-index: 1; }
 .fc .fc-daygrid-day-number { font-weight: 600; color: #334155; padding: .3rem .45rem; }
 .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number { color: #64748b; font-weight: 500; }
@@ -17,12 +22,12 @@
 @media (pointer: coarse) { .care-event-delete { display: none; } }
 
 /* Telephone: un jour a la fois, la liste du mois est la vue d'ensemble. */
-@media (max-width: 767px) {
+@media (max-width: 47.99em) {
     .fc .fc-timegrid-slot { height: 2.4rem; }
     .fc .fc-col-header-cell-cushion { font-size: .9375rem; }
 }
 
-/* ---------------------------------------------------------------- Theme sombre */
+/* Theme sombre. */
 html[data-theme="dark"] .fc .fc-bg-event .fc-event-title { color: #e2e8f0; }
 html[data-theme="dark"] .fc .fc-daygrid-day-number,
 html[data-theme="dark"] .fc .fc-col-header-cell-cushion { color: #e2e8f0; }

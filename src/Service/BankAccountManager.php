@@ -75,7 +75,7 @@ final class BankAccountManager
         }
 
         $this->entityManager->persist($account);
-        // Le constat de capital d'un pret entre dans son historique (courbe reelle, estimation du taux).
+        // Le constat de capital d'un pret entre dans son historique (courbe reelle et estimation du taux).
         $this->statementBook->recordReference($user, $account);
         $this->auditLogger->record($user, $isNew ? 'bank.account.create' : 'bank.account.update', 'bank_account', $account->getPublicId(), [
             'type' => $account->getType(),
@@ -163,7 +163,7 @@ final class BankAccountManager
         $initialCapital = $data['loanInitialCapital'] ?? null;
         $referenceCapital = $data['loanReferenceCapital'] ?? null;
         if (($referenceCapital === null || $referenceCapital === '') && $isNew) {
-            // Pret tout juste contracte: le capital restant est le montant emprunte.
+            // Pret nouvellement contracte: le capital restant est le montant emprunte.
             $referenceCapital = $initialCapital;
         }
         $referenceDate = ($data['loanReferenceDate'] ?? null) instanceof \DateTimeInterface
@@ -224,8 +224,8 @@ final class BankAccountManager
 
             return;
         }
-        // Pret deja en cours de remboursement: un depart encore a venir n'a plus lieu d'etre. Un differe deja
-        // termine reste enregistre: il explique le capital tant que le constat date d'avant sa fin.
+        // Pret deja en cours de remboursement: une date de depart a venir est retiree. Un differe deja termine reste
+        // enregistre: il explique le capital tant que le constat date d'avant sa fin.
         $first = BankLoanCalculator::firstCapitalDate($account);
         if ($first !== null && $first > $today) {
             $account->clearLoanStart();

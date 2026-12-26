@@ -19,10 +19,14 @@ final class BankCategoryType extends AbstractType
         $builder
             ->add('name', TextType::class, [
                 'label' => 'Nom',
+                'empty_data' => '',
                 'constraints' => [new NotBlank()],
             ])
             ->add('type', ChoiceType::class, [
                 'label' => 'Type',
+                // Vide: le message de la contrainte, sans toucher au type deja porte.
+                'setter' => static fn (BankCategory $category, ?string $value): ?BankCategory => $value !== null ? $category->setType($value) : null,
+                'constraints' => [new NotBlank(['message' => 'Choisissez un type.'])],
                 'choices' => [
                     'Dépense' => BankCategory::TYPE_EXPENSE,
                     'Revenu' => BankCategory::TYPE_INCOME,
@@ -46,6 +50,8 @@ final class BankCategoryType extends AbstractType
             ])
             ->add('color', ColorType::class, [
                 'label' => 'Couleur',
+                'empty_data' => '',
+                'constraints' => [new NotBlank(['message' => 'Choisissez une couleur.'])],
             ])
             ->add('icon', TextType::class, [
                 'label' => 'Icône',

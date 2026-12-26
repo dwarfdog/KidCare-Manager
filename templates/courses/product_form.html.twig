@@ -4,37 +4,140 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-{{ include('components/_page_header.html.twig', {title: title, back: {url: path('app_courses_products'), label: 'Catalogue'}}) }}
-<div class="mx-auto max-w-4xl space-y-5">
+{% set back_url = back|default(null) ?: path('app_courses_products') %}
+{{ include('components/_page_header.html.twig', {title: title, back: {url: back_url, label: back|default(null) ? 'Retour' : 'Catalogue'}}) }}
+{% set type_state = typeState|default(null) %}
+{% set article = product is defined and product ? product : null %}
+{# Sans reseau, l'enregistrement et la suppression sont gardes sur l'appareil et envoyes ensuite
+   (course_product_queue_controller.js). #}
+<div class="mx-auto max-w-4xl space-y-5" data-controller="course-product-queue" data-offline="queue" data-course-product-queue-product-value="{{ article ? article.publicId : '' }}" data-course-product-queue-card-value="{{ article ? (article.group and not article.group.archived ? 'g' ~ article.group.publicId : 'p' ~ article.publicId) : '' }}" data-course-product-queue-back-value="{{ back_url }}">
+    <p data-course-product-queue-target="status" hidden role="status" class="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"></p>
     <div class="card p-6">
-        {{ form_start(form, {attr: {'data-controller': 'course-unit-family'}}) }}
-            {# Deux colonnes dès md; les deux premiers champs (noms) restent pleine largeur. #}
-            <div class="grid gap-x-6 md:grid-cols-2 md:[&>div:nth-child(-n+2)]:col-span-2">
-            {{ form_widget(form) }}
+        {{ form_start(form, {attr: {'data-controller': 'course-family'}}) }}
+            {% if back|default(null) %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+            {{ form_errors(form) }}
+            <datalist id="course-type-names">{% for name in typeNames|default([]) %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+
+            <h2 class="text-base font-semibold text-slate-900">L'article</h2>
+            <div class="mt-3 grid gap-x-6 md:grid-cols-2">
+                <div class="md:col-span-2">{{ form_row(form.name) }}</div>
+                <div class="md:col-span-2">{{ form_row(form.usualName) }}</div>
+                {{ form_row(form.brand) }}
+                {{ form_row(form.precision) }}
             </div>
+
+            <h2 class="mt-6 text-base font-semibold text-slate-900">Famille</h2>
+            {% if form.category is defined %}
+                <p class="mt-1 text-sm text-slate-600">Cet article n'a pas de type de produit : sa famille et sa sous-catégorie se choisissent ici. Dès qu'il aura un type, il prendra celles du type.</p>
+                <div class="mt-3 grid gap-x-6 md:grid-cols-2">
+                    {{ form_row(form.category) }}
+                    {{ form_row(form.subcategory) }}
+                </div>
+            {% else %}
+                <p class="mt-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
+                    <strong class="font-semibold">{{ type_state.family ?? 'Sans famille' }}{% if type_state.sub %} › {{ type_state.sub }}{% endif %}</strong> :
+                    c'est la famille du type « {{ type_state.name }} », la même pour {{ type_state.count > 1 ? 'ses ' ~ type_state.count ~ ' articles' : 'tous ses articles' }}.
+                    <a href="{{ path('app_courses_card', {key: type_state.key}) }}" class="font-medium text-brand-700 hover:underline">Changer la famille sur la fiche du type</a>
+                </p>
+            {% endif %}
+
+            <h2 class="mt-6 text-base font-semibold text-slate-900">Vente et contenu du paquet</h2>
+            <div class="mt-3 grid gap-x-6 md:grid-cols-2">
+                {{ form_row(form.defaultUnit) }}
+                <div class="mb-4">
+                    <p class="field-label">Contenu du paquet</p>
+                    <div class="mt-1">
+                        {{ include('courses/_content_fields.html.twig', {
+                            names: {count: form.unitCount.vars.full_name, each: form.unitQuantity.vars.full_name, unit: form.contentUnit.vars.full_name},
+                            values: {count: form.unitCount.vars.value, each: form.unitQuantity.vars.value, unit: form.contentUnit.vars.value},
+                            proposal: offContent|default(null) ?: (article ? course_content_proposal(article) : null),
+                            unit_name: type_state ? type_state.label : (article and article.compareUnit == 'unit' ? article.compareLabel : null),
+                            prefer: (type_state ? type_state.unit : (article ? article.compareUnit : null)) == 'l' ? 'ml' : 'g',
+                        }) }}
+                    </div>
+                    {{ form_errors(form.unitCount) }}{{ form_errors(form.unitQuantity) }}{{ form_errors(form.contentUnit) }}
+                    {% do form.unitCount.setRendered %}{% do form.unitQuantity.setRendered %}{% do form.contentUnit.setRendered %}
+                </div>
+            </div>
+
+            <h2 class="mt-2 text-base font-semibold text-slate-900">Consigne</h2>
+            <p class="mt-1 text-sm text-slate-600">La consigne payée en plus du prix, pour un article acheté (un pack de 6 bouteilles compte pour un article). 0 : pas de consigne. Vide : pas encore indiquée. Les prix se comparent toujours hors consigne.</p>
+            <div class="mb-4 mt-2">
+                {{ include('courses/_deposit_field.html.twig', {name: form.deposit.vars.full_name, value: form.deposit.vars.value, proposal: article ? course_deposit_proposal(article) : null}, with_context = false) }}
+                {{ form_errors(form.deposit) }}
+                {% do form.deposit.setRendered %}
+            </div>
+
+            <h2 class="mt-2 text-base font-semibold text-slate-900">Comparaison des prix</h2>
+            <p class="mt-1 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-700">
+                {% if type_state %}
+                    {% set type_unit = type_state.unit %}
+                    Les prix du type « {{ type_state.name }} » se comparent
+                    <strong class="font-semibold">{% if type_unit %}{{ {kg: 'au kilo', l: 'au litre', unit: 'à l\'unité'}[type_unit] }}{% if type_unit == 'unit' %} (par {{ type_state.label ?: 'pièce' }}){% endif %}{% else %}d'après le contenu de chaque paquet (aucun réglage choisi){% endif %}</strong>.
+                    Ce réglage n'existe qu'à un endroit, pour tous les articles du type :
+                    <a href="{{ path('app_courses_card', {key: type_state.key}) }}" class="font-medium text-brand-700 hover:underline">bloc « Prix et unités » de la fiche du type</a>.
+                {% elseif article %}
+                    Cet article n'a pas de type de produit : il a son propre réglage (au kilo, au litre ou à l'unité), dans le
+                    <a href="{{ path('app_courses_card', {key: 'p' ~ article.publicId}) }}" class="font-medium text-brand-700 hover:underline">bloc « Prix et unités » de sa fiche</a>.
+                    S'il rejoint un type, il suivra le réglage du type.
+                {% else %}
+                    L'unité de comparaison (au kilo, au litre ou à l'unité) se règle à un seul endroit : le bloc « Prix et unités » de la fiche du type de produit, pour tous ses articles. Un article sans type la règle sur sa propre fiche.
+                {% endif %}
+            </p>
+
+            <h2 class="mt-6 text-base font-semibold text-slate-900">Pour le retrouver</h2>
+            <div class="mt-3 grid gap-x-6 md:grid-cols-2">
+                {{ form_row(form.barcode) }}
+                {{ form_row(form.germanName) }}
+            </div>
+            {% if question|default(null) %}
+                {% import 'courses/_receipt_splits.html.twig' as splits %}
+                {{ splits.verified(question, 'L\'article n\'est pas encore enregistré.') }}
+            {% endif %}
             <div class="mt-4 flex flex-wrap gap-3">
                 <button class="btn btn-primary">Enregistrer</button>
-                <a href="{{ path('app_courses_products') }}" class="btn btn-secondary">Annuler</a>
+                <a href="{{ back_url }}" class="btn btn-secondary">Annuler</a>
             </div>
         {{ form_end(form) }}
     </div>
+
+    {% if article %}
+        {% set lines = lineCount|default(0) %}
+        <div class="card p-6 text-sm">
+            <h2 class="text-base font-semibold">Supprimer cet article</h2>
+            <p class="mt-1 text-slate-600">
+                {% if lines > 0 %}
+                    Cet article apparaît sur {{ lines }} ligne{{ lines > 1 ? 's' }} de ticket : il sera <strong class="font-semibold">archivé</strong>, pas effacé. Il disparaît du catalogue et des listes ; ses tickets, ses dépenses et son historique de prix restent intacts, et il se rétablit depuis la page Archives.
+                {% else %}
+                    Cet article n'apparaît sur aucun ticket : il sera <strong class="font-semibold">supprimé définitivement</strong>, avec ses libellés appris, ses prix relevés (rayon, web), ses offres, sa photo et ce que Claude a noté sur lui. Une ligne de liste de courses qui le désigne retombera sur son type de produit, ou deviendra une ligne de texte.
+                {% endif %}
+                {% if type_state and type_state.count == 1 %} Le type « {{ type_state.name }} » n'aura plus d'article : il sera archivé avec lui.{% endif %}
+            </p>
+            <form method="post" action="{{ path('app_courses_product_delete', {publicId: article.publicId}) }}" class="mt-4" data-controller="confirm" data-confirm-title-value="{{ lines > 0 ? 'Archiver cet article ?' : 'Supprimer définitivement cet article ?' }}" data-confirm-text-value="{{ lines > 0 ? accord('Il apparaît sur %d ligne(s) de ticket :', lines) ~ ' il est archivé, ses tickets et ses prix restent. Vous pourrez le rétablir depuis les Archives.' : 'Il n\'apparaît sur aucun ticket : il est effacé avec ses libellés, ses prix relevés, ses offres et sa photo. Cette suppression ne se défait pas.' }}" data-confirm-confirm-text-value="{{ lines > 0 ? 'Archiver' : 'Supprimer' }}" data-action="confirm#submit">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_product_delete_' ~ article.publicId) }}">
+                {% if back|default(null) %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+                <button class="btn btn-danger"><i class="fa-solid fa-trash-can" aria-hidden="true"></i> Supprimer cet article</button>
+            </form>
+        </div>
+    {% endif %}
 
     {% if product is defined and product %}
         <div class="card p-6 text-sm">
             <h2 class="text-base font-semibold">Recherche par Claude</h2>
             <p class="mt-1 text-slate-500">
                 {% if product.researchedAt %}
-                    Recherché le {{ product.researchedAt|date('d/m/Y') }} : {{ {open_food_facts: 'identifié par une fiche Open Food Facts', web: 'identifié par une page du web', knowledge: 'identifié d\'après son libellé'}[product.researchSource] ?? 'source inconnue' }}, {{ {high: 'article reconnu avec certitude', medium: 'nature du produit sûre, marque ou taille incertaine', low: 'libellé trop obscur : rien n\'a été changé'}[product.researchConfidence] ?? '' }}.
+                    Recherché le {{ product.researchedAt|date('d/m/Y') }} : {{ {open_food_facts: 'identifié par une fiche Open Food Facts', web: 'identifié par une page du web', knowledge: 'identifié d\'après son libellé'}[product.researchSource] ?? 'source inconnue' }}, {{ {high: 'article reconnu avec certitude', medium: 'nature de l\'article sûre, marque ou taille incertaine', low: 'libellé trop obscur : rien n\'a été changé'}[product.researchConfidence] ?? '' }}.
                     {% if product.researchUrl %}<a href="{{ product.researchUrl }}" target="_blank" rel="noopener noreferrer" class="text-brand-700 hover:underline">Page consultée</a>.{% endif %}
                 {% else %}
-                    Ce produit n'a jamais été recherché.
+                    Cet article n'a jamais été recherché.
                 {% endif %}
-                {{ product.categoryByUser ? 'Sa catégorie est la vôtre : la recherche ne la remplace pas.' : 'Sa catégorie a été proposée par la machine : la recherche peut la remplacer.' }}
+                {{ product.categoryByUser ? 'Sa famille est la vôtre : la recherche ne la remplace pas.' : 'Sa famille a été proposée par la machine : la recherche peut la remplacer.' }}
             </p>
-            {% if product.pictureRef or product.imageUrl %}<img src="{{ product.pictureRef ? path('app_courses_picture', {publicId: product.pictureRef}) : product.imageUrl }}" alt="" referrerpolicy="no-referrer" class="mt-3 h-24 w-24 rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
+            {% set productPicture = course_picture(product.pictureRef) ?? product.imageUrl %}{% if productPicture %}<img src="{{ productPicture }}" alt="" referrerpolicy="no-referrer" class="mt-3 h-24 w-24 rounded-md border border-slate-200 bg-slate-50 object-contain">{% endif %}
             {% if researchConfigured is defined and researchConfigured %}
                 <form method="post" action="{{ path('app_courses_product_research', {publicId: product.publicId}) }}" class="mt-4" data-controller="busy" data-action="submit->busy#show">
                     <input type="hidden" name="_token" value="{{ csrf_token('courses_product_research_' ~ product.publicId) }}">
+                    {% if back|default(null) %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
                     <button class="btn btn-secondary"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> {{ product.researchedAt ? 'Rechercher à nouveau' : 'Rechercher avec Claude' }}</button>
                     <span class="ml-2 hidden text-slate-500" data-busy-target="message">Recherche en cours, jusqu'à une minute…</span>
                 </form>
@@ -45,20 +148,25 @@
     {% endif %}
 
     {% if product is defined and product and others is defined and others|length %}
-        <div class="card p-6 text-sm">
-            <h2 class="text-base font-semibold">Fusionner avec un autre produit</h2>
-            <p class="mt-1 text-slate-500">Quand le même article existe deux fois (un libellé par enseigne), fusionnez-les pour comparer ses prix entre magasins. Les achats, les libellés de ticket et les offres de ce produit passent au produit gardé ; celui-ci est archivé. Rien ne change dans la Banque.</p>
-            <form method="post" action="{{ path('app_courses_product_merge', {publicId: product.publicId}) }}" class="mt-4 flex flex-wrap items-end gap-3" data-controller="confirm" data-confirm-title-value="Fusionner ces deux produits ?" data-confirm-text-value="Ce produit sera archivé et ses achats repris par le produit choisi. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner" data-action="confirm#submit">
+        <div id="fusion" class="card p-6 text-sm">
+            <h2 class="text-base font-semibold">Fusionner avec un autre article</h2>
+            <p class="mt-1 text-slate-500">Quand le même article existe deux fois (un libellé par enseigne), fusionnez-les pour comparer ses prix entre magasins. Les achats, les libellés de ticket et les offres de cet article passent à l'article gardé ; celui-ci est archivé. Rien ne change dans la Banque.</p>
+            <form method="post" action="{{ path('app_courses_product_merge', {publicId: product.publicId}) }}" id="merge-form" class="mt-4 flex flex-wrap items-end gap-3" data-controller="confirm" data-confirm-title-value="Fusionner ces deux articles ?" data-confirm-text-value="Cet article sera archivé et ses achats repris par l'article choisi. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner" data-action="confirm#submit">
                 <input type="hidden" name="_token" value="{{ csrf_token('courses_product_merge_' ~ product.publicId) }}">
-                <label class="field-label">Produit à garder
-                    <select name="target" required class="field mt-1 block w-72">
-                        <option value="">Choisir</option>
-                        {% for other in others %}
-                            <option value="{{ other.publicId }}">{{ productManager.name(other) }}{% if other.category %} — {{ other.category.name }}{% endif %}</option>
-                        {% endfor %}
-                    </select>
-                </label>
-                <button class="btn btn-secondary"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> Fusionner dans le produit choisi</button>
+                {% if back|default(null) %}<input type="hidden" name="back" value="{{ back }}">{% endif %}
+                <div>
+                    <label class="field-label" for="merge-target">Article à garder</label>
+                    <span data-controller="search-select" data-search-select-placeholder-value="Chercher : nom, marque, code-barres" class="mt-1 block w-72 max-w-full sm:w-96">
+                        <select id="merge-target" name="target" required data-search-select-target="select" class="field block w-full">
+                            <option value="">Choisir</option>
+                            {% for other in others %}
+                                <option value="{{ other.publicId }}" {{ merge|default(null) and merge.target == other ? 'selected' }} data-search="{{ searchTexts[other.publicId]|default('') }}" data-note="{{ course_card_name(other) }}">{{ course_article(other) }}{% if other.category %} — {{ other.category.name }}{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </span>
+                </div>
+                {% if merge|default(null) and merge.contents.confirm %}<div class="w-full">{{ include('courses/_merge_contents.html.twig', {contents: merge.contents, form: 'merge-form', value: merge.target.publicId}, with_context = false) }}</div>{% elseif merge|default(null) and merge.contents.kept %}<p class="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-slate-900" data-suggestion-kept>{{ merge.contents.kept }}</p>{% endif %}
+                <button class="btn btn-secondary"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> Fusionner dans l'article choisi</button>
             </form>
         </div>
     {% endif %}
@@ -72,11 +180,11 @@
                 {% if product.barcode %}
                     <form method="post" action="{{ path('app_courses_product_enrich', {publicId: product.publicId}) }}">
                         <input type="hidden" name="_token" value="{{ csrf_token('courses_product_external_' ~ product.publicId) }}">
-                        <button class="btn btn-secondary"><i class="fa-solid fa-language" aria-hidden="true"></i> Lire le nom allemand et la contenance</button>
+                        <button class="btn btn-secondary max-sm:whitespace-normal"><i class="fa-solid fa-language" aria-hidden="true"></i> Lire le nom allemand et le contenu du paquet</button>
                     </form>
                 {% endif %}
             </div>
-            {% if not product.barcode %}<p class="mt-2 text-xs text-slate-500">Le nom allemand, la contenance et les prix publics se lisent à partir du code-barres : renseignez-le d'abord.</p>{% endif %}
+            {% if not product.barcode %}<p class="mt-2 text-xs text-slate-500">Le nom allemand, le contenu du paquet et les prix publics se lisent à partir du code-barres : renseignez-le d'abord.</p>{% endif %}
             {% if product.offCheckedAt %}<p class="mt-2 text-xs text-slate-500">Dernière lecture d'Open Food Facts : le {{ product.offCheckedAt|date('d/m/Y') }}.</p>{% endif %}
         </div>
     {% endif %}

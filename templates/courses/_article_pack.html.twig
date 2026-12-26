@@ -1,0 +1,6 @@
+{# Bouteille ou pack: le prix de la ligne correspond plutot a un autre contenu du meme produit. Jamais change d'office.
+   pack: {text, id, article} ou null (modele vide, rempli par course_article_picker_controller.js). #}
+<p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-900" data-article-pack role="status">
+    <span data-article-pack-text>{{ pack ? pack.text : '' }}</span>
+    {% if can_change|default(true) %}<button type="button" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" data-action="course-article-picker#take" data-article-pack-button data-id="{{ pack ? pack.id : '' }}">{{ pack ? 'Choisir « ' ~ pack.article ~ ' »' : '' }}</button>{% endif %}
+</p>

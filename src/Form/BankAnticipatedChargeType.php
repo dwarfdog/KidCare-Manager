@@ -29,7 +29,7 @@ final class BankAnticipatedChargeType extends AbstractType
 
         $builder
             ->add('label', TextType::class, ['label' => 'Libellé', 'constraints' => [new NotBlank()], 'help' => 'Par exemple « Coiffeur ». Il sert aussi à reconnaître la dépense quand vous la saisissez.'])
-            ->add('amount', NumberType::class, ['label' => 'Montant prévu', 'scale' => 2, 'html5' => true, 'constraints' => [new GreaterThan(0)]])
+            ->add('amount', NumberType::class, ['label' => 'Montant prévu', 'scale' => 2, 'constraints' => [new NotBlank(['message' => 'Indiquez le montant.']), new GreaterThan(0)]])
             ->add('account', ChoiceType::class, ['label' => 'Compte courant', 'choices' => $options['account_choices'], 'help' => 'Compte de la réservation. La dépense réelle peut être payée depuis n\'importe quel compte courant.'])
             ->add('category', ChoiceType::class, ['label' => 'Catégorie', 'choices' => $options['category_choices'], 'placeholder' => '— Choisir —', 'constraints' => [new NotNull(message: 'Choisissez une catégorie.')]])
             ->add('frequency', ChoiceType::class, [

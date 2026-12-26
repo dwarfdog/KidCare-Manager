@@ -51,13 +51,14 @@ class BankSyncConnection
     private ?\DateTimeInterface $validUntil = null;
 
     /** @var list<array{uid: string, name: string, iban_tail: string}> comptes exposes par la banque */
-    #[ORM\Column(type: Types::JSON)]
+    #[ORM\Column(name: 'encrypted_remote_accounts', type: 'encrypted_json', nullable: true)]
     private array $remoteAccounts = [];
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $lastSyncAt = null;
 
-    #[ORM\Column(length: 255, nullable: true)]
+    /** Message de la derniere erreur, celui du prestataire compris. */
+    #[ORM\Column(name: 'encrypted_last_error', type: 'encrypted_text', nullable: true)]
     private ?string $lastError = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
@@ -158,7 +159,7 @@ class BankSyncConnection
     public function recordSync(?string $error = null): static
     {
         $this->lastSyncAt = new \DateTime();
-        $this->lastError = $error !== null ? mb_substr($error, 0, 255) : null;
+        $this->lastError = $error;
 
         return $this;
     }

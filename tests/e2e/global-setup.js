@@ -4,9 +4,11 @@ const path = require('node:path');
 
 module.exports = async () => {
     const projectDirectory = path.join(__dirname, '..', '..');
-    // The E2E kernel always boots on a freshly compiled container that matches the
-    // current code: the test cache is removed first.
-    fs.rmSync(path.join(projectDirectory, 'var', 'cache', 'test'), { recursive: true, force: true });
+    // Le noyau des tests de bout en bout demarre toujours sur un conteneur compile a partir du code courant: le cache
+    // de test est supprime d'abord.
+    const cacheDirectory = process.env.APP_CACHE_DIR ? path.resolve(projectDirectory, process.env.APP_CACHE_DIR) : path.join(projectDirectory, 'var', 'cache');
+    fs.rmSync(path.join(cacheDirectory, 'test'), { recursive: true, force: true });
+    const port = process.env.E2E_PORT || '8091';
     const result = spawnSync('php', [path.join(__dirname, '..', 'Fixtures', 'prepare_e2e.php')], {
         cwd: projectDirectory,
         env: process.env,
@@ -16,7 +18,7 @@ module.exports = async () => {
         throw new Error(`Preparation E2E impossible:\n${result.stdout}\n${result.stderr}`);
     }
 
-    const server = spawn('php', ['-S', '127.0.0.1:8091', '-t', 'public', 'tests/e2e/router.php'], {
+    const server = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', 'public', 'tests/e2e/router.php'], {
         cwd: projectDirectory,
         env: process.env,
         stdio: 'ignore',
@@ -29,7 +31,9 @@ module.exports = async () => {
         }
 
         try {
-            const response = await fetch('http://127.0.0.1:8091/login');
+            const response = await fetch(`http://127.0.0.1:${port}/login`);
+            // Reponse lue en entier: une reponse laissee en suspens arrete le programme quand le serveur ferme la connexion.
+            await response.arrayBuffer();
             if (response.ok) {
                 return async () => {
                     if (server.exitCode !== null) {

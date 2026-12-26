@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\CourseShoppingList;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /** @extends ServiceEntityRepository<CourseShoppingList> */
@@ -24,6 +25,19 @@ class CourseShoppingListRepository extends ServiceEntityRepository
             ->setParameter('publicId', $publicId)
             ->getQuery()
             ->getOneOrNullResult();
+    }
+
+    /** Relit une liste deja chargee, et ses lignes. Ce qui n'en est pas enregistre est perdu. */
+    public function reread(CourseShoppingList $list): void
+    {
+        $this->createQueryBuilder('l')
+            ->addSelect('i')
+            ->leftJoin('l.items', 'i')
+            ->andWhere('l = :list')
+            ->setParameter('list', $list)
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
     }
 
     /** @return CourseShoppingList[] */

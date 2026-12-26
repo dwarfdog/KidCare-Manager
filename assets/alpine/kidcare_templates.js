@@ -1,5 +1,6 @@
 import Alpine from 'alpinejs';
 import { parseTime } from '../controllers/time_input_controller.js';
+import { decimalText, roundTo, withSymbol } from '../lib/money-text';
 
 /*
  * Composants Alpine de la page "Modeles" de la partie Nounou.
@@ -37,7 +38,7 @@ export const slotHours = (start, end) => {
     return minutes === null ? null : Math.round((minutes / 60) * 100) / 100;
 };
 
-const decimal = (value) => value.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const decimal = (value) => decimalText(value);
 
 /** "1 h 20 (1,33 h)": la duree lisible, puis les heures comptees. */
 export const durationLabel = (start, end) => {
@@ -228,7 +229,7 @@ Alpine.data('templateWeek', (config) => ({
         });
         const rate = this.rates[String(this.nanny)];
 
-        return { hours, meals, slots, cost: rate ? Math.round((hours * rate.hourly + meals * rate.meal) * 100) / 100 : null };
+        return { hours, meals, slots, cost: rate ? roundTo(hours * rate.hourly + meals * rate.meal) : null };
     },
 
     summary() {
@@ -241,7 +242,7 @@ Alpine.data('templateWeek', (config) => ({
             text += ' · ' + totals.meals + ' repas';
         }
         if (totals.cost !== null) {
-            text += ' · ' + decimal(totals.cost) + ' ' + this.currency + ' par semaine, au tarif en vigueur aujourd\'hui';
+            text += ' · ' + withSymbol(decimal(totals.cost), this.currency) + ' par semaine, au tarif en vigueur aujourd\'hui';
         } else if (this.nanny !== '') {
             text += ' · aucun tarif en vigueur pour cette nounou';
         }

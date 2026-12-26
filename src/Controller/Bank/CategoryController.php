@@ -11,7 +11,9 @@ use App\Repository\CourseCategoryRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankCategoryRuleMatcher;
 use App\Service\BankChoiceProvider;
+use App\Service\BankReferenceCategories;
 use App\Service\BankRequestResolver;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -31,6 +33,7 @@ final class CategoryController extends AbstractController
         private readonly BankCategoryRepository $categoryRepository,
         private readonly EntityManagerInterface $entityManager,
         private readonly CourseCategoryRepository $courseCategories,
+        private readonly BankReferenceCategories $referenceCategories,
     ) {
     }
 
@@ -55,8 +58,29 @@ final class CategoryController extends AbstractController
             'analyticsCategoryIds' => array_map(static fn (BankCategory $item): string => $item->getPublicId(), $this->categoryRepository->findActiveWithRealDataForUser($user)),
             // Les familles des Courses que porte chaque categorie: nommees avant un archivage.
             'courseFamilies' => $this->courseCategories->namesByBankCategory($user),
+            'questions' => array_values(array_filter(array_map(fn (string $role): ?array => $this->referenceCategories->question($user, $role), BankReferenceCategories::ROLES))),
             'form' => $form,
         ]);
+    }
+
+    /** Definit la categorie prise d'office pour les virements internes ou les versements de garde. */
+    #[Route('/categories/reference/{role}', name: 'category_reference', requirements: ['role' => BankReferenceCategories::TRANSFER . '|' . BankReferenceCategories::NANNY], methods: ['POST'])]
+    public function categoryReference(string $role, Request $request): Response
+    {
+        $this->requireCsrf($request, 'bank_category_reference_' . $role);
+        $user = $this->currentUser();
+        $category = $this->referenceCategories->choice($user, $role, $request->request->getString('category'));
+        if ($category === null) {
+            $this->addFlash('error', 'Choisissez une catégorie de la liste. Rien n\'a été changé.');
+        } elseif ($this->referenceCategories->question($user, $role) === null) {
+            $this->addFlash('info', 'Cette catégorie est déjà choisie. Rien n\'a été changé.');
+        } else {
+            $this->referenceCategories->choose($user, $role, $category);
+            $this->entityManager->flush();
+            $this->addFlash('success', sprintf('La catégorie « %s » est maintenant prise %s.', $category->getName(), $role === BankReferenceCategories::TRANSFER ? 'pour les virements internes' : 'pour les versements de garde'));
+        }
+
+        return $this->redirectToRoute('app_bank_categories');
     }
 
     #[Route('/categories/{publicId}/edit', name: 'category_edit', methods: ['GET', 'POST'])]
@@ -85,7 +109,7 @@ final class CategoryController extends AbstractController
         $category->archive();
         $this->entityManager->flush();
         $this->addFlash('warning', 'Catégorie archivée. Les opérations qui la portent la conservent.' . ($families === [] ? '' : sprintf(
-            ' Attention : %s des Courses %s rattachée%s : un ticket qui en contient ne pourra plus être confirmé tant que ce rattachement n\'est pas changé (Courses, « Familles et sous-catégories »).',
+            ' Attention : %s des Courses %s rattachée%s : chaque ticket qui en contient demandera quelle catégorie prendre, tant que ce rattachement n\'est pas changé (Courses, « Familles et sous-catégories »).',
             count($families) > 1 ? 'les familles' : 'la famille',
             implode(', ', array_map(static fn (string $name): string => '« ' . $name . ' »', $families)) . (count($families) > 1 ? ' y sont' : ' y est'),
             count($families) > 1 ? 's' : '',
@@ -115,10 +139,14 @@ final class CategoryController extends AbstractController
                 }
                 $matcher->assertValidPattern($matchType, $pattern);
 
-                $minimum = BankRequestResolver::parseAmount($request->request->get('minimum_amount'));
-                $maximum = BankRequestResolver::parseAmount($request->request->get('maximum_amount'));
+                $minimum = BankRequestResolver::typedAmount($request->request->get('minimum_amount'), 'Montant minimum');
+                $maximum = BankRequestResolver::typedAmount($request->request->get('maximum_amount'), 'Montant maximum');
                 if ($minimum !== null && $maximum !== null && $minimum > $maximum) {
                     throw new \InvalidArgumentException('Le montant minimum dépasse le montant maximum.');
+                }
+                $priority = RequestText::whole($request->request->get('priority', '100'));
+                if ($priority === null || $priority > 1000) {
+                    throw new \InvalidArgumentException('La priorité est un nombre entier de 0 à 1000.');
                 }
 
                 $rule = (new BankCategoryRule())
@@ -129,7 +157,7 @@ final class CategoryController extends AbstractController
                     ->setPattern($pattern)
                     ->setMinimumAmount($minimum)
                     ->setMaximumAmount($maximum)
-                    ->setPriority(max(0, min(1000, $request->request->getInt('priority', 100))));
+                    ->setPriority($priority);
                 $this->entityManager->persist($rule);
                 $this->entityManager->flush();
                 $this->addFlash('success', 'Règle enregistrée.');
@@ -148,6 +176,8 @@ final class CategoryController extends AbstractController
             'categoryGroups' => $this->choices->groupedCategories($user),
             'accountManager' => $accountManager,
             'matchTypes' => BankCategoryRule::MATCH_LABELS,
+            // Apres un refus, la saisie reste dans la page (un enregistrement renvoie a une page neuve).
+            'typed' => array_filter($request->request->all(), 'is_scalar'),
         ]);
     }
 

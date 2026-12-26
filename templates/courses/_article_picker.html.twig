@@ -1,0 +1,70 @@
+{# Le choix d'un article pour une ligne de ticket: une seule fenetre pour toutes les lignes de la page (relecture
+   d'un ticket, ticket confirme). D'abord les meilleurs candidats pour la ligne, avec la raison; puis la recherche
+   dans tout le catalogue (type de produit, marque, enseigne, libelles des tickets); enfin la creation d'un article.
+   Pilotee par course_article_picker_controller.js; les articles sont charges une fois, a la demande. #}
+{# Modele de la mention « ce prix correspond plutôt à… », posee sous une ligne quand son prix ou son article change. #}
+<template data-course-article-picker-target="packTemplate">{{ include('courses/_article_pack.html.twig', {pack: null}, with_context = false) }}</template>
+<div data-course-article-picker-target="dialog" data-action="click->course-article-picker#backdrop keydown@window->course-article-picker#key" class="fixed inset-0 z-[60] hidden items-stretch justify-center bg-slate-900/40 sm:items-start sm:justify-end sm:p-4" role="dialog" aria-modal="true" aria-labelledby="article-picker-title">
+    <div class="flex max-h-full w-full flex-col bg-white shadow-pop sm:max-h-[calc(100vh-2rem)] sm:max-w-2xl sm:rounded-lg">
+        <div class="flex items-start gap-3 border-b border-slate-200 p-3">
+            <div class="min-w-0 flex-1">
+                <h2 id="article-picker-title" class="text-base font-semibold text-slate-900">Quel article pour cette ligne ?</h2>
+                <p class="text-sm text-slate-600" data-course-article-picker-target="line"></p>
+            </div>
+            <button type="button" class="btn-icon h-11 w-11 shrink-0" aria-label="Fermer le choix de l'article" data-action="course-article-picker#close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+
+        {# Recherche et resultats. Le champ n'est jamais redessine: le curseur y reste pendant la frappe. #}
+        <div class="flex min-h-0 flex-1 flex-col" data-course-article-picker-target="searchPane">
+            <div class="border-b border-slate-200 p-3">
+                <label class="field-label" for="article-picker-search">Chercher dans le catalogue</label>
+                <input id="article-picker-search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" role="combobox" aria-expanded="true" aria-controls="article-picker-list" aria-autocomplete="list"
+                       class="field mt-1" placeholder="Type de produit, marque, enseigne ou libellé du ticket"
+                       data-course-article-picker-target="search" data-action="input->course-article-picker#search">
+                <p class="mt-1 text-xs text-slate-600" data-course-article-picker-target="status" aria-live="polite"></p>
+            </div>
+            <div class="min-h-0 flex-1 overflow-y-auto p-3">
+                <div id="article-picker-list" role="listbox" aria-label="Articles proposés" class="space-y-3" data-course-article-picker-target="list"></div>
+                <div class="mt-4 border-t border-slate-200 pt-3">
+                    <p class="text-sm text-slate-600">L'article n'est pas encore au catalogue ?</p>
+                    <button type="button" class="btn btn-secondary mt-1 min-h-[2.75rem]" data-action="course-article-picker#showCreate"><i class="fa-solid fa-plus" aria-hidden="true"></i> Créer un nouvel article pour cette ligne</button>
+                </div>
+            </div>
+        </div>
+
+        {# Creation d'un article: sous un type existant (meme recherche) ou sous un nouveau type. Tout est
+           facultatif. #}
+        <div class="hidden min-h-0 flex-1 overflow-y-auto p-3" data-course-article-picker-target="create">
+            <h3 class="text-sm font-semibold text-slate-900">Nouvel article</h3>
+            <p class="mt-1 text-sm text-slate-600">Sur les tickets, il portera le libellé de cette ligne. Les champs ci-dessous sont facultatifs : vous pourrez les compléter plus tard sur la fiche de l'article. Rien n'est créé avant l'enregistrement.</p>
+            <p class="mt-2 hidden rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-sm text-amber-900" role="status" data-course-article-picker-target="sameName"></p>
+
+            <div class="mt-3">
+                <label class="field-label" for="article-picker-type">Type de produit <span class="font-normal text-slate-500">(« Eau gazeuse », « Coquillettes »…)</span></label>
+                <input id="article-picker-type" type="text" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="article-picker-types" aria-autocomplete="list" class="field mt-1" placeholder="Cherchez un type existant, ou tapez le nom d'un nouveau type"
+                       data-course-article-picker-target="typeSearch" data-action="input->course-article-picker#typeTyped">
+                <p class="mt-1 text-xs text-slate-600" data-course-article-picker-target="typeStatus" aria-live="polite"></p>
+                <div id="article-picker-types" role="listbox" aria-label="Types de produit existants" class="mt-1 space-y-1" data-course-article-picker-target="typeList"></div>
+            </div>
+            <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label class="field-label">Marque
+                    <input type="text" autocomplete="off" maxlength="120" class="field mt-1" placeholder="ex. Saint-Yorre" data-course-article-picker-target="brand">
+                </label>
+                <label class="field-label">Précision <span class="font-normal text-slate-500">(ce qui le distingue)</span>
+                    <input type="text" autocomplete="off" maxlength="120" class="field mt-1" placeholder="ex. pack, bouteille, râpé" data-course-article-picker-target="precision">
+                </label>
+            </div>
+            <div class="mt-3" data-course-article-picker-target="content">
+                <p class="field-label">Contenu du paquet</p>
+                {{ include('courses/_content_fields.html.twig', {names: {count: 'picker_count', each: 'picker_each', unit: 'picker_unit'}, values: {}, compact: false, subject: 'ce nouvel article'}) }}
+            </div>
+            {# Ce que les sources proposent pour ce nouvel article: ecrit a cote, repris d'un clic, jamais mis dans
+               un champ d'avance. #}
+            <ul class="mt-3 space-y-1.5 text-xs text-slate-700" data-course-article-picker-target="hints"></ul>
+            <div class="mt-4 flex flex-wrap gap-2 border-t border-slate-200 pt-3">
+                <button type="button" class="btn btn-primary min-h-[2.75rem]" data-action="course-article-picker#createArticle" data-course-article-picker-target="createButton">Créer cet article pour la ligne</button>
+                <button type="button" class="btn btn-secondary min-h-[2.75rem]" data-action="course-article-picker#showSearch">Revenir à la recherche</button>
+            </div>
+        </div>
+    </div>
+</div>

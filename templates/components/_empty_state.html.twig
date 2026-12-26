@@ -1,5 +1,5 @@
 {# Etat vide commun: icone, titre, texte, action eventuelle.
-   {{ include('components/_empty_state.html.twig', {icon: 'calendar-xmark', title: 'Aucune indisponibilité', text: 'Ajoutez une absence, un congé ou une fermeture.', action: {url: '#form', label: 'Ajouter une indisponibilité', icon: 'plus'}}) }}
+   {{ include('components/_empty_state.html.twig', {icon: 'calendar-xmark', title: 'Aucune indisponibilite', text: 'Ajoutez une absence, un conge ou une fermeture.', action: {url: '#form', label: 'Ajouter une indisponibilite', icon: 'plus'}}) }}
    compact: true pour l'interieur d'une carte. #}
 <div class="empty-state flex flex-col items-center justify-center text-center {{ compact|default(false) ? 'px-4 py-8' : 'rounded-lg border border-dashed border-slate-300 bg-white px-6 py-12' }}">
     <span class="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500" aria-hidden="true"><i class="fa-solid fa-{{ icon|default('inbox') }}"></i></span>

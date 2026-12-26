@@ -54,7 +54,8 @@ final class NannyRateMemoryTest extends KernelTestCase
     public function testTheRatesAreReadOncePerNanny(): void
     {
         self::assertSame(3.0, $this->rateOn('2026-01-10'));
-        // Retire dans la base sans passer par Doctrine: la memoire repond encore, preuve qu'aucune requete n'est refaite.
+        // Retire dans la base sans passer par Doctrine: la memoire repond encore, preuve qu'aucune requete n'est
+        // refaite.
         $this->entityManager->getConnection()->executeStatement('DELETE FROM nanny_rate');
         self::assertSame(3.0, $this->rateOn('2026-02-10'));
         self::assertSame(2.5, $this->rateOn('2024-03-10'));

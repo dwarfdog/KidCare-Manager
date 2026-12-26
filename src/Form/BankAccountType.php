@@ -41,9 +41,9 @@ final class BankAccountType extends AbstractType
             ])
             ->add('initialBalance', NumberType::class, [
                 'label' => 'Solde initial',
+                'signed' => true,
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'help' => 'Solde du compte à la date ci-contre, avant les opérations saisies dans l\'application.',
             ])
             ->add('initialBalanceDate', DateType::class, [
@@ -59,7 +59,6 @@ final class BankAccountType extends AbstractType
                 'label' => 'Capital de départ',
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'constraints' => [new GreaterThanOrEqual(0)],
                 'help' => 'Montant emprunté, ou capital restant quand vous avez commencé à suivre ce prêt. Pour un prêt qui commence plus tard ou avec un différé, c\'est le capital restant dû au départ ; sinon, il sert seulement à la barre de progression.',
             ])
@@ -67,7 +66,6 @@ final class BankAccountType extends AbstractType
                 'label' => 'Capital restant dû',
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'constraints' => [new GreaterThanOrEqual(0)],
                 'help' => 'Montant lu sur votre relevé ou votre tableau d\'amortissement.',
             ])
@@ -81,7 +79,6 @@ final class BankAccountType extends AbstractType
                 'label' => 'Mensualité',
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'constraints' => [new GreaterThanOrEqual(0)],
                 'help' => 'Montant prélevé chaque mois, assurance comprise.',
             ])
@@ -110,7 +107,7 @@ final class BankAccountType extends AbstractType
                 'label' => 'Taux annuel (%)',
                 'required' => false,
                 'scale' => 3,
-                'html5' => true,
+                'percentage' => true,
                 'constraints' => [new Range(min: 0, max: 30)],
                 'help' => 'Facultatif. Avec un taux, chaque échéance paie d\'abord les intérêts du mois et seul le reste diminue le capital. Sans taux, la mensualité entière est déduite.',
             ])
@@ -124,7 +121,6 @@ final class BankAccountType extends AbstractType
                 'label' => 'Dont assurance',
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'constraints' => [new GreaterThanOrEqual(0)],
                 'help' => 'Facultatif. Part de la mensualité qui paie l\'assurance : elle ne rembourse pas le capital.',
             ])
@@ -177,7 +173,6 @@ final class BankAccountType extends AbstractType
                 'label' => 'Prélevé chaque mois pendant le différé',
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'constraints' => [new GreaterThanOrEqual(0)],
                 'help' => 'Intérêts et/ou assurance, comme sur votre offre de prêt. Compte dans vos mensualités pendant le différé.',
             ])
@@ -196,9 +191,9 @@ final class BankAccountType extends AbstractType
             ])
             ->add('lowBalanceThreshold', NumberType::class, [
                 'label' => 'Seuil de solde bas',
+                'signed' => true,
                 'required' => false,
                 'scale' => 2,
-                'html5' => true,
                 'help' => 'Facultatif. Le tableau de bord prévient quand le solde prévu passe sous ce montant dans les 30 jours.',
             ]);
     }

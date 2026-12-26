@@ -29,6 +29,6 @@ final class BankAuditLogger
             'entity_type' => $entityType,
             'entity_public_id' => $entityPublicId,
             'actor' => $user?->getUserIdentifier(),
-        ] + $context);
+        ] + JournalContext::withoutNames($context));
     }
 }

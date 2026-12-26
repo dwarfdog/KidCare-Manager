@@ -2,9 +2,9 @@
 import { Controller } from '@hotwired/stimulus';
 
 /*
- * Accueil personnalisable: monter, descendre, replier ou masquer un bloc, et le glisser-deposer, seulement en
- * mode « Personnaliser ». L'ordre et l'etat sont rendus par le serveur (pas de saut a l'affichage); ici on
- * deplace les blocs dans la page puis on enregistre. Un echec d'enregistrement est dit, pas tu.
+ * Accueil personnalisable: monter, descendre, replier ou masquer un bloc, et le glisser-deposer, seulement en mode
+ * « Personnaliser ». L'ordre et l'etat sont rendus par le serveur (pas de saut a l'affichage); ici les blocs sont
+ * deplaces dans la page puis l'ordre est enregistre. Un echec d'enregistrement est affiche.
  */
 export default class extends Controller {
     static targets = ['status', 'toggle', 'toggleLabel', 'hiddenPanel', 'list'];

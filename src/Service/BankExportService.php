@@ -17,9 +17,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use Twig\Environment;
 
 /**
- * Export des operations d'une periode (CSV, Excel, PDF), pense pour servir de justificatif:
- * chaque ligne porte sa nature, la personne concernee, le solde du compte apres l'operation et le
- * nombre de pieces jointes; le PDF rappelle les comptes, la periode et les totaux, et numerote ses pages.
+ * Export des operations d'une periode (CSV, Excel, PDF), utilisable comme justificatif:
+ * chaque ligne porte sa nature, la personne concernee, le solde du compte apres l'operation et le nombre de pieces
+ * jointes; le PDF rappelle les comptes, la periode et les totaux, et numerote ses pages.
  */
 final class BankExportService
 {
@@ -43,9 +43,9 @@ final class BankExportService
                 return;
             }
             fwrite($handle, "\xEF\xBB\xBF");
-            fputcsv($handle, self::HEADERS, ';');
+            TabularExport::csv($handle, self::HEADERS);
             foreach ($rows as $row) {
-                fputcsv($handle, $this->cells($row, ','), ';');
+                TabularExport::csv($handle, $this->cells($row, ','));
             }
             fclose($handle);
         });
@@ -67,7 +67,8 @@ final class BankExportService
             // Montants et soldes en nombres, pour que le tableur puisse les additionner.
             $cells[6] = $row['amount'];
             $cells[7] = $row['balance'];
-            $sheet->fromArray($cells, null, 'A' . $line, true);
+            $cells[11] = $row['attachments'] > 0 ? $row['attachments'] : null;
+            TabularExport::xlsx($sheet, $line, $cells);
             ++$line;
         }
         $sheet->getStyle('A1:L1')->getFont()->setBold(true);

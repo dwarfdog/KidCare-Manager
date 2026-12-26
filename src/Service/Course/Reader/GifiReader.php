@@ -5,8 +5,9 @@ namespace App\Service\Course\Reader;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Ticket Gifi: "LIBELLE 6.99E", puis "code interne / code-barres". L'eco-participation ("DEEE")
- * est ajoutee au prix du produit qui la precede: c'est le prix affiche en rayon.
+ * Ticket Gifi: "LIBELLE 6.99E", puis "code interne / code-barres".
+ *
+ * L'eco-participation ("DEEE") est ajoutee au prix du produit qui la precede: c'est le prix affiche en rayon.
  */
 final class GifiReader extends AbstractReceiptReader
 {
@@ -22,11 +23,11 @@ final class GifiReader extends AbstractReceiptReader
 
     public function read(array $lines): CourseParsedReceipt
     {
-        $end = $this->indexOf($lines, '/^=?\s?TOTAL/i') ?? count($lines);
+        $end = $this->indexOf($lines, '/^=?\s?' . self::TOTAL_WORD . '/i') ?? count($lines);
         $items = [];
         for ($index = 0; $index < $end; ++$index) {
             $line = $lines[$index];
-            if (preg_match('/^(?<label>.+?)\s+(?<sign>-)?(?<total>' . self::M . ')\s?[E€]$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<sign>-)?(?<total>' . self::M . ')\s?[E€]' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $label = $this->label($m['label']);
                 $amount = $this->money($m['total']);
                 $last = array_key_last($items);
@@ -50,7 +51,7 @@ final class GifiReader extends AbstractReceiptReader
             }
         }
 
-        $total = isset($lines[$end]) && preg_match('/(' . self::M . ')\s?[E€]?$/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($lines[$end]) && preg_match('/(' . self::THOUSANDS . '|' . self::M . ')\s?[E€]?$/u', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
         $payments = [];
         for ($index = $end + 1, $stop = min(count($lines), $end + 5); $index < $stop; ++$index) {
             if (preg_match('/^(?<label>CB|Carte|Esp[eè]ces|Ch[eè]que|Bon|Avoir)[^\d]*\s+(?<amount>' . self::M . ')\s?[E€]?$/iu', $lines[$index], $m) === 1) {

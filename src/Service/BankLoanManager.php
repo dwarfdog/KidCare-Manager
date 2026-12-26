@@ -114,7 +114,7 @@ final class BankLoanManager
         $installments = $this->transactionRepository->findEverythingForLoan($loan);
         $ids = array_values(array_filter(array_map(static fn ($installment): ?int => $installment->getId(), $installments)));
         if ($ids !== []) {
-            // Les cles etrangeres ne sont pas appliquees par SQLite ici: tout est retire explicitement.
+            // Les cles etrangeres ne sont pas appliquees par SQLite: tout est retire explicitement.
             $connection = $this->entityManager->getConnection();
             $placeholders = implode(',', array_fill(0, count($ids), '?'));
             $connection->executeStatement('DELETE FROM bank_transaction_split WHERE transaction_id IN (' . $placeholders . ')', $ids);
@@ -188,14 +188,10 @@ final class BankLoanManager
             if (!is_array($row) || !$loan->isLoan()) {
                 continue;
             }
-            $number = static function (mixed $value): ?float {
-                $value = str_replace([' ', ','], ['', '.'], trim((string) $value));
-
-                return $value !== '' && is_numeric($value) ? (float) $value : null;
-            };
-            $rate = $number($row['rate'] ?? '');
-            $insurance = $number($row['insurance'] ?? '');
-            $endDate = \DateTimeImmutable::createFromFormat('!Y-m-d', (string) ($row['end_date'] ?? '')) ?: null;
+            // Lu comme un champ vide, un texte illisible effacerait la valeur enregistree: il est refuse.
+            $rate = FrenchNumber::typed($row['rate'] ?? '', true);
+            $insurance = FrenchNumber::typed($row['insurance'] ?? '');
+            $endDate = \DateTimeImmutable::createFromFormat('!Y-m-d', RequestText::of($row['end_date'] ?? null)) ?: null;
             if ($rate !== null && ($rate < 0 || $rate > 30)) {
                 throw new \InvalidArgumentException('Un taux annuel se situe entre 0 et 30 %.');
             }

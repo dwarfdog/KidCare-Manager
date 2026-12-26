@@ -13,7 +13,9 @@ final class BankAttachmentManager
     private const MAX_SIZE = 20 * 1024 * 1024;
     private const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
-    /** Prefixe du contenu chiffre par DocumentEncryptionService. Un PDF ou une image en clair ne commence jamais ainsi. */
+    /**
+     * Prefixe du contenu chiffre par DocumentEncryptionService. Un PDF ou une image en clair ne commence jamais ainsi.
+     */
     private const ENCRYPTED_PREFIX = 'v1:';
 
     public function __construct(

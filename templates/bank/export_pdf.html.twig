@@ -21,8 +21,8 @@
 </head>
 <body>
     <h1>Opérations du {{ from|date('d/m/Y') }} au {{ to|date('d/m/Y') }}</h1>
-    <p class="meta">Compte(s) : {{ accounts ? accounts|join(', ') : 'aucun' }}</p>
-    <p class="meta">{{ rows|length }} opération(s), réalisées et prévues. Document établi le {{ generatedAt|date('d/m/Y à H:i') }}.</p>
+    <p class="meta">{{ accounts|length > 1 ? 'Comptes' : 'Compte' }} : {{ accounts ? accounts|join(', ') : 'aucun' }}</p>
+    <p class="meta">{{ accord('%d opération(s), {réalisée ou prévue|réalisées et prévues}.', rows|length) }} Document établi le {{ generatedAt|date('d/m/Y à H:i') }}.</p>
     <table>
         <thead>
             <tr><th>Date</th><th>Compte</th><th>Libellé</th><th>Catégorie</th><th>Nature</th><th>Pour qui</th><th>Statut</th><th>Vérification</th><th>PJ</th><th class="amount">Montant</th><th class="amount">Solde après (réalisées)</th></tr>
@@ -39,8 +39,8 @@
                     <td>{{ row.status }}</td>
                     <td>{{ row.verification }}</td>
                     <td>{{ row.attachments > 0 ? row.attachments : '' }}</td>
-                    <td class="amount {{ row.amount < 0 ? 'neg' : '' }}">{{ row.amount|number_format(2, ',', ' ') }} €</td>
-                    <td class="amount muted">{{ row.balance is not null ? row.balance|number_format(2, ',', ' ') ~ ' €' : '—' }}</td>
+                    <td class="amount {{ row.amount < 0 ? 'neg' : '' }}">{{ row.amount|money }}</td>
+                    <td class="amount muted">{{ row.balance is not null ? row.balance|money : '—' }}</td>
                 </tr>
             {% else %}
                 <tr><td colspan="11">Aucune opération sur cette période.</td></tr>
@@ -48,9 +48,9 @@
         </tbody>
     </table>
     <table class="totals">
-        <tr><td>Entrées (hors virements internes)</td><td class="amount">+{{ income|number_format(2, ',', ' ') }} €</td></tr>
-        <tr><td>Sorties (hors virements internes)</td><td class="amount">−{{ expense|number_format(2, ',', ' ') }} €</td></tr>
-        <tr><td>Entrées moins sorties</td><td class="amount">{{ (income - expense)|number_format(2, ',', ' ') }} €</td></tr>
+        <tr><td>Entrées (hors virements internes)</td><td class="amount">+{{ income|money }}</td></tr>
+        <tr><td>Sorties (hors virements internes)</td><td class="amount">-{{ expense|money }}</td></tr>
+        <tr><td>Entrées moins sorties</td><td class="amount">{{ (income - expense)|money }}</td></tr>
     </table>
 </body>
 </html>

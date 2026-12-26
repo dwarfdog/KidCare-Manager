@@ -9,10 +9,10 @@ use App\Repository\CareTemplateRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Semaines fixes: une suite ordonnee de semaines (chacune etant un ou plusieurs templates) qui se repete.
- * Les gardes sont creees quelques semaines a l'avance. Une semaine n'est generee qu'une fois: une garde
- * retiree a la main ne revient pas. Sont laisses de cote les creneaux deja passes, ceux qui chevauchent
- * une garde existante ou une indisponibilite et, si l'option est cochee, les jours feries et les vacances.
+ * Semaines fixes: une suite ordonnee de semaines (chacune etant un ou plusieurs templates) qui se repete. Les gardes
+ * sont creees quelques semaines a l'avance. Une semaine n'est generee qu'une fois: une garde retiree manuellement ne
+ * revient pas. Sont laisses de cote les creneaux deja passes, ceux qui chevauchent une garde existante ou une
+ * indisponibilite et, si l'option est cochee, les jours feries et les vacances.
  */
 final class CareCycleGenerator
 {

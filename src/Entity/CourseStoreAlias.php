@@ -3,12 +3,13 @@
 namespace App\Entity;
 
 use App\Repository\CourseStoreAliasRepository;
+use App\Service\Course\CourseTextKey;
 use App\Service\UlidGenerator;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: CourseStoreAliasRepository::class)]
-#[ORM\Index(columns: ['user_id', 'normalized_label'], name: 'IDX_COURSE_STORE_ALIAS_USER_LABEL')]
+#[ORM\Index(columns: ['user_id', 'label_key'], name: 'IDX_COURSE_STORE_ALIAS_USER_LABEL')]
 class CourseStoreAlias
 {
     #[ORM\Id]
@@ -27,11 +28,15 @@ class CourseStoreAlias
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?CourseStore $store = null;
 
-    #[ORM\Column(length: 255)]
+    #[ORM\Column(name: 'encrypted_label', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $normalizedLabel = '';
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
     private \DateTimeInterface $createdAt;
+
+    /** Empreinte du libelle (App\Service\Course\CourseTextKey), pour le retrouver sans dechiffrer. */
+    #[ORM\Column(name: 'label_key', length: 64, nullable: true)]
+    private ?string $textKey = null;
 
     public function __construct()
     {
@@ -104,5 +109,14 @@ class CourseStoreAlias
     public function getCreatedAt(): \DateTimeInterface
     {
         return $this->createdAt;
+    }
+
+    /** Remet l'empreinte en accord avec le texte (App\EventListener\CourseTextKeyListener); vrai si elle change. */
+    public function refreshTextKey(CourseTextKey $keys): bool
+    {
+        $before = $this->textKey;
+        $this->textKey = $keys->of($this->user?->getId() ?? throw new \LogicException('Le compte doit etre enregistre avant ses fiches: leur empreinte depend de lui.'), CourseTextKey::STORE_ALIAS, $this->normalizedLabel);
+
+        return $this->textKey !== $before;
     }
 }

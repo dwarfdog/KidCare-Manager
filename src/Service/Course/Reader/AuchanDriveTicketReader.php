@@ -7,7 +7,9 @@ use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Ticket papier Auchan Drive. Deux presentations existent:
+ * Ticket papier Auchan Drive.
+ *
+ * Deux presentations existent:
  *  - recente: "LIBELLE  quantite  prix unitaire  montant", remises nommees apres "Sous-Total", puis
  *    "TOTAL n PRODUITS" et "Paiement <moyen> <montant>";
  *  - ancienne: "LIBELLE  montant", quantite sur la ligne qui suit ("2 a 32,99"), puis "TOTAL".
@@ -16,7 +18,7 @@ use App\Model\CourseParsedReceipt;
  */
 final class AuchanDriveTicketReader extends AbstractReceiptReader implements CourseMultiReceiptReaderInterface
 {
-    private const TICKET_HEAD = '/^Caisse\s*:.*Ticket/i';
+    private const TICKET_HEAD = '/^Caisse\s*:.*Ticke[tr]/i';
 
     public function name(): string
     {
@@ -64,33 +66,45 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
     private function readBlock(array $scope, int $head, string $store): CourseParsedReceipt
     {
         $start = $head + 1;
-        $end = $this->indexOf($scope, '/^.{0,2}OTAL\b.*PRODUIT/i', $start) ?? count($scope);
+        $end = $this->indexOf($scope, '/^.{0,2}OTA[L1IT]\b.*PRODUIT/i', $start) ?? count($scope);
         $items = [];
         $afterSubtotal = false;
         for ($index = $start; $index < $end; ++$index) {
             $line = $scope[$index];
-            if (preg_match('/^Sous-?\s?Total\b/i', $line) === 1) {
+            if (preg_match('/^Sous-?\s?' . self::TOTAL_WORD . '\b/i', $line) === 1) {
                 $afterSubtotal = true;
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+[-=–—~]\s?(?<amount>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+[-=–—~]\s?(?<amount>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $this->namedDiscount($items, $this->label($m['label']), $this->money($m['amount']));
                 continue;
             }
             if ($afterSubtotal) {
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+(?<qty>\d{1,3})\s+(?<unit>\S+)\s+(?<total>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<qty>\d{1,3})\s+(?<unit>\S+)\s+(?<total>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $quantity = (float) $m['qty'];
                 $total = $this->money($m['total']);
                 if ($total >= 0.005 && $quantity > 0) {
-                    $unit = preg_match('/^' . self::M . '$/', $m['unit']) === 1 ? $this->money($m['unit']) : round($total / $quantity, 4);
-                    $items[] = $this->product($this->label($m['label']), $quantity, CourseProduct::UNIT_PIECE, $unit, $total);
+                    // Un prix a l'unite illisible est calcule: la ligne est alors a verifier.
+                    $readable = preg_match('/^' . self::M . '$/', $m['unit']) === 1;
+                    $unit = $readable ? $this->money($m['unit']) : round($total / $quantity, 4);
+                    $items[] = $this->product($this->label($m['label']), $quantity, CourseProduct::UNIT_PIECE, $unit, $total, $readable ? null : CourseReceiptLine::CONFIDENCE_MEDIUM);
+                }
+                continue;
+            }
+            // Quantite illisible (« ê », « Î »): le prix a l'unite et le montant la donnent quand ils tombent juste.
+            if (preg_match('/^(?<label>.+?)\s+[^\s\d]{1,2}\s+(?<unit>' . self::M . ')\s+(?<total>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
+                $unit = $this->money($m['unit']);
+                $total = $this->money($m['total']);
+                $quantity = $unit >= 0.005 ? round($total / $unit) : 0.0;
+                if ($quantity >= 1 && abs(round($quantity * $unit, 2) - $total) < 0.005) {
+                    $items[] = $this->product($this->label($m['label']), $quantity, CourseProduct::UNIT_PIECE, $unit, $total, CourseReceiptLine::CONFIDENCE_MEDIUM);
                 }
             }
         }
 
-        $total = isset($scope[$end]) && preg_match('/(' . self::M . ')\s*€?$/u', $scope[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($scope[$end]) && preg_match('/(' . self::THOUSANDS . '|' . self::M . ')\s*€?$/u', $scope[$end], $m) === 1 ? $this->money($m[1]) : null;
 
         return new CourseParsedReceipt($store, $this->date(array_slice($scope, max(0, $head - 3))), $total, $items, $this->payments($scope, $end + 1), 'Auchan Drive', 'FR', $this->name());
     }
@@ -101,7 +115,7 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
     private function readOldLayout(array $lines): CourseParsedReceipt
     {
         $start = ($this->indexOf($lines, '/^Euro$/i') ?? $this->indexOf($lines, '/auchan\s?[.,]\s?f/i') ?? 2) + 1;
-        $end = $this->indexOf($lines, '/^TOTAL\b/i', $start) ?? count($lines);
+        $end = $this->indexOf($lines, '/^' . self::TOTAL_WORD . '\b/i', $start) ?? count($lines);
 
         $items = [];
         for ($index = $start; $index < $end; ++$index) {
@@ -114,11 +128,11 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
                 }
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+(?<total>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<total>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $total = $this->money($m['total']);
                 $label = $this->label($m['label']);
                 if ($total >= 0.005 && preg_match('/\p{L}{2}/u', $label) === 1) {
@@ -127,7 +141,7 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
             }
         }
 
-        $total = isset($lines[$end]) && preg_match('/(' . self::M . ')/', $lines[$end], $m) === 1 ? $this->money($m[1]) : null;
+        $total = isset($lines[$end]) ? $this->amountIn($lines[$end]) : null;
         $date = null;
         $orderLine = $this->indexOf($lines, '/Co[mn]+a[nñ]de\s*:/iu');
         if ($orderLine !== null) {
@@ -159,7 +173,7 @@ final class AuchanDriveTicketReader extends AbstractReceiptReader implements Cou
     private function storeName(array $lines): string
     {
         foreach (array_slice($lines, 0, 3) as $line) {
-            $place = trim(preg_replace('/auchan\s?d+\s?r\s?ive/iu', '', $line) ?? '');
+            $place = trim(preg_replace('/auch\p{L}{1,4}?\s?d+\s?r\s?ive/iu', '', $line) ?? '');
             if (preg_match('/^\p{L}[\p{L} -]{3,30}$/u', $place) === 1) {
                 // Seules des lettres isolees (« S A I N T », lecture optique d'un titre espace) sont recollees:
                 // « Saint Exemple » garde ses deux mots.

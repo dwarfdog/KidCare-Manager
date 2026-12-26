@@ -43,13 +43,26 @@ class CourseOffer
     #[ORM\Column(length: 12)]
     private string $unit = CourseProduct::UNIT_PIECE;
 
+    /**
+     * Contenu du paquet en promotion quand il differe de celui de l'article (« Pour ce prix seulement »); null: celui
+     * de l'article.
+     */
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
+    private ?string $contentQuantity = null;
+
+    #[ORM\Column(length: 12, nullable: true)]
+    private ?string $contentUnit = null;
+
+    #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
+    private ?string $unitCount = null;
+
     #[ORM\Column(type: Types::DATE_MUTABLE)]
     private \DateTimeInterface $startsOn;
 
     #[ORM\Column(type: Types::DATE_MUTABLE)]
     private \DateTimeInterface $endsOn;
 
-    #[ORM\Column(length: 255, nullable: true)]
+    #[ORM\Column(name: 'encrypted_note', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $note = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
@@ -134,6 +147,37 @@ class CourseOffer
     public function setEndsOn(\DateTimeInterface $endsOn): static
     {
         $this->endsOn = $endsOn;
+
+        return $this;
+    }
+
+    /** @return array{quantity: float, unit: string}|null contenu propre a cette offre, ou null: celui de l'article */
+    public function getContent(): ?array
+    {
+        return $this->contentQuantity !== null && $this->contentUnit !== null && (float) $this->contentQuantity > 0
+            ? ['quantity' => (float) $this->contentQuantity, 'unit' => $this->contentUnit]
+            : null;
+    }
+
+    public function getUnitCount(): ?float
+    {
+        return $this->unitCount !== null ? (float) $this->unitCount : null;
+    }
+
+    /** Nombre d'unites propre a cette offre, sans contenu connu; avec un contenu, il se donne par setContent(). */
+    public function setUnitCount(?float $count): static
+    {
+        $this->unitCount = $count !== null && $count > 0 ? number_format($count, 3, '.', '') : null;
+
+        return $this;
+    }
+
+    public function setContent(?float $quantity, ?string $unit, ?float $count): static
+    {
+        $known = $quantity !== null && $quantity > 0 && $unit !== null && $unit !== '';
+        $this->contentQuantity = $known ? number_format($quantity, 3, '.', '') : null;
+        $this->contentUnit = $known ? $unit : null;
+        $this->unitCount = $known && $count !== null && $count > 0 ? number_format($count, 3, '.', '') : null;
 
         return $this;
     }

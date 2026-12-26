@@ -88,8 +88,8 @@ final class BankAnticipatedChargeTest extends WebTestCase
         self::assertSame('2027-01-23', $periods->forKey($this->user, '2027-02')['start']->format('Y-m-d'));
         self::assertSame('2027-02', $periods->forDate($this->user, new \DateTime('2027-01-24'))['key']);
 
-        // Sans repere de salaire: le revenu recurrent mensuel le plus eleve borne les periodes (ici le salaire, plus gros
-        // que l'allocation du 5), et l'accueil suit le meme revenu.
+        // Sans repere de salaire: le revenu recurrent mensuel le plus eleve borne les periodes (ici le salaire, plus
+        // gros que l'allocation du 5), et l'accueil suit le meme revenu.
         $allowance = (new BankRecurringRule())->setUser($this->user)->setAccount($this->current)->setEncryptedLabel($this->encrypt('Allocation'))
             ->setSignedAmount(300)->setFrequency(BankRecurringRule::FREQUENCY_MONTHLY)->setStartDate(new \DateTime('2025-01-05'))->setActive(true);
         $this->entityManager->persist($allowance);
@@ -257,6 +257,31 @@ final class BankAnticipatedChargeTest extends WebTestCase
         self::assertSame(0.0, $totals['expense']);
     }
 
+    /**
+     * Une liste de comptes non vide limite les totaux et le detail a ces comptes; une liste vide donne zero, null les
+     * prend tous.
+     */
+    public function testCurrentSpendingIsLimitedToTheGivenAccounts(): void
+    {
+        $day = new \DateTimeImmutable('2026-03-10');
+        $this->tx($day, -40.0);
+        $this->tx($day, -7.0, account: $this->joint);
+        $this->tx($day, -5.0, account: $this->joint)->setSource(BankTransaction::SOURCE_KIDCARE);
+        $this->tx($day, -100.0, account: $this->savings);
+        $this->entityManager->flush();
+        $reporting = static::getContainer()->get(BankReportingRepository::class);
+        [$from, $to] = [new \DateTimeImmutable('2026-03-01'), new \DateTimeImmutable('2026-03-31')];
+        [$current, $joint, $hair] = [(int) $this->current->getId(), (int) $this->joint->getId(), (int) $this->hair->getId()];
+
+        $expected = [[[$current], 40.0, 0.0], [[$joint], 12.0, 5.0], [[$current, $joint], 52.0, 5.0], [null, 152.0, 5.0]];
+        foreach ($expected as [$accounts, $expense, $nanny]) {
+            self::assertSame($expense, $reporting->irregularTotals($this->user, $from, $to, $accounts)['expense']);
+            self::assertSame(['categories' => ['2026-03' => [$hair => $expense]], 'nanny' => $nanny], $reporting->irregularDetail($this->user, $from, $to, $accounts));
+        }
+        self::assertSame(0.0, $reporting->irregularTotals($this->user, $from, $to, [])['expense']);
+        self::assertSame(['categories' => [], 'nanny' => 0.0], $reporting->irregularDetail($this->user, $from, $to, []));
+    }
+
     public function testSuggestionsAndBankLinesProposeTheChargeButNeverAttachAlone(): void
     {
         self::assertTrue(BankAnticipatedChargeReader::labelsClose('Coiffeur', 'CB COIFFURE MARIE 12/11'));
@@ -324,6 +349,136 @@ final class BankAnticipatedChargeTest extends WebTestCase
         self::assertTrue($both[1]['anticipated']['checked'] ?? null);
     }
 
+    /**
+     * L'annulation d'un import conserve une operation non modifiee liee a une piece jointe ou a une charge anticipee.
+     */
+    public function testUndoingAnImportKeepsAnAttachmentAndAnAnticipatedCharge(): void
+    {
+        $charge = $this->charge(30.0);
+        $lines = [
+            new BankIncomingLine($this->today, -30.0, 'CB COIFFURE MARIE'),
+            new BankIncomingLine($this->today, -41.0, 'FACTURE JOINTE'),
+            new BankIncomingLine($this->today, -42.0, 'FACTURE RETIREE'),
+            new BankIncomingLine($this->today, -43.0, 'SANS RIEN'),
+        ];
+        $applied = static::getContainer()->get(BankIncomingService::class)->apply($this->user, $this->current, $lines, [0 => ['anticipated' => true]], 'releve.csv');
+        $this->entityManager->flush();
+        self::assertSame([4, 1], [$applied['created'], $applied['anticipated']]);
+        $operations = [];
+        foreach ($this->entityManager->getRepository(BankTransaction::class)->findBy(['importBatch' => $applied['batch']]) as $operation) {
+            $operations[(int) $operation->getAbsoluteAmount()] = $operation;
+        }
+        $attachments = static::getContainer()->get(\App\Service\BankAttachmentManager::class);
+        foreach ([41, 42] as $amount) {
+            $path = (string) tempnam(sys_get_temp_dir(), 'pj');
+            file_put_contents($path, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+            $attachment = $attachments->attach($this->user, $operations[$amount], new \Symfony\Component\HttpFoundation\File\UploadedFile($path, 'facture.pdf', 'application/pdf', null, true));
+            @unlink($path);
+            $this->entityManager->flush();
+            if ($amount === 42) {
+                $attachments->archive($this->user, $attachment);
+            }
+        }
+        $this->entityManager->flush();
+        $undo = static::getContainer()->get(\App\Service\BankImportUndoService::class);
+        foreach ($operations as $operation) {
+            self::assertSame($operation->getImportedStateHash(), $undo->fingerprint($operation), 'Restée telle qu\'importée.');
+        }
+
+        $this->client->loginUser($this->user);
+        $page = $this->client->request('GET', '/bank/import');
+        $form = $page->filter('form[action$="/bank/imports/' . $applied['batch']->getPublicId() . '/undo"]');
+        $this->client->submit($form->form());
+        $flashes = json_decode((string) $this->client->followRedirect()->filter('#flash-messages')->attr('data-flashes'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('2 opérations créées par cet import archivées ; 2 opérations conservées', implode(' ', array_merge(...array_values($flashes))));
+        self::assertStringContainsString('pièce jointe', (string) $form->attr('data-confirm-text-value'));
+        $archived = [];
+        foreach ($operations as $amount => $operation) {
+            $stored = $this->entityManager->getRepository(BankTransaction::class)->findOneBy(['publicId' => $operation->getPublicId()]);
+            $archived[$amount] = [$stored?->isArchived(), $stored?->getAnticipatedCharge()?->getId() === $charge->getId()];
+        }
+        ksort($archived);
+        self::assertSame([30 => [false, true], 41 => [false, false], 42 => [true, false], 43 => [true, false]], $archived);
+    }
+
+    /** L'annulation d'un import conserve une operation convertie en virement interne ou attribuee a une personne. */
+    public function testUndoingAnImportKeepsATransferAndAnAssignedPerson(): void
+    {
+        $owner = (new \App\Entity\BankHouseholdMember())->setUser($this->user)->setName('Titulaire');
+        $other = (new \App\Entity\BankHouseholdMember())->setUser($this->user)->setName('Autre');
+        $this->entityManager->persist($owner);
+        $this->entityManager->persist($other);
+        // La personne par defaut du compte est posee par l'import: elle ne compte pas comme une attribution.
+        $this->current->setDefaultMember($owner);
+        $this->entityManager->flush();
+        $lines = array_map(fn (float $amount): BankIncomingLine => new BankIncomingLine($this->today, -$amount, 'LIGNE ' . (int) $amount), [51.0, 52.0, 53.0, 54.0]);
+        $applied = static::getContainer()->get(BankIncomingService::class)->apply($this->user, $this->current, $lines, [], 'releve.csv');
+        $this->entityManager->flush();
+        $operations = [];
+        foreach ($this->entityManager->getRepository(BankTransaction::class)->findBy(['importBatch' => $applied['batch']]) as $operation) {
+            self::assertSame($owner, $operation->getMember());
+            $operations[(int) $operation->getAbsoluteAmount()] = $operation;
+        }
+        $mirror = static::getContainer()->get(\App\Service\BankTransferManager::class)->convertToTransfer($this->user, $operations[51], $this->savings);
+        $manager = static::getContainer()->get(\App\Service\BankTransactionManager::class);
+        $manager->assignMany($this->user, [$operations[52]], $other);
+        $manager->assignMany($this->user, [$operations[53]], null);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($this->user);
+        $form = $this->client->request('GET', '/bank/import')->filter('form[action$="/bank/imports/' . $applied['batch']->getPublicId() . '/undo"]');
+        self::assertStringContainsString('attribuées à une personne ou converties en virement interne', (string) $form->attr('data-confirm-text-value'));
+        $this->client->submit($form->form());
+        $flashes = json_decode((string) $this->client->followRedirect()->filter('#flash-messages')->attr('data-flashes'), true, 512, JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('1 opération créée par cet import archivée ; 3 opérations conservées, car modifiées, ventilées, attribuées à une personne ou converties en virement interne depuis', implode(' ', array_merge(...array_values($flashes))));
+        $archived = [];
+        foreach ([...$operations, 'mirror' => $mirror] as $operation) {
+            $archived[] = $this->entityManager->getRepository(BankTransaction::class)->findOneBy(['publicId' => $operation->getPublicId()])?->isArchived();
+        }
+        self::assertSame([false, false, false, true, false], $archived);
+    }
+
+    /**
+     * L'annulation d'un import archive une operation verifiee par l'import seul et conserve celle reverifiee a la main,
+     * seule ou en lot.
+     */
+    public function testUndoingAnImportKeepsAnOperationVerifiedByHand(): void
+    {
+        $lines = array_map(fn (float $amount): BankIncomingLine => new BankIncomingLine($this->today, -$amount, 'LIGNE ' . (int) $amount), [61.0, 62.0, 63.0, 64.0]);
+        $applied = static::getContainer()->get(BankIncomingService::class)->apply($this->user, $this->current, $lines, [], 'releve.csv');
+        $this->entityManager->flush();
+        $operations = [];
+        foreach ($this->entityManager->getRepository(BankTransaction::class)->findBy(['importBatch' => $applied['batch']]) as $operation) {
+            self::assertTrue($operation->isVerified());
+            $operations[(int) $operation->getAbsoluteAmount()] = $operation;
+        }
+        // Les dates sont enregistrees a la seconde: la verification manuelle porte une seconde posterieure a celle du
+        // lot.
+        sleep(1);
+        $manager = static::getContainer()->get(\App\Service\BankTransactionManager::class);
+        foreach ([61, 62, 63] as $amount) {
+            $manager->setVerification($this->user, $operations[$amount], false);
+        }
+        $manager->setVerification($this->user, $operations[61], true);
+        $manager->verifyMany($this->user, [$operations[62]]);
+        $this->entityManager->flush();
+
+        $this->client->loginUser($this->user);
+        $form = $this->client->request('GET', '/bank/import')->filter('form[action$="/bank/imports/' . $applied['batch']->getPublicId() . '/undo"]');
+        self::assertStringContainsString('celles dont vous avez vous-même retiré puis remis la vérification', (string) $form->attr('data-confirm-text-value'));
+        $this->client->submit($form->form());
+        $flashes = json_decode((string) $this->client->followRedirect()->filter('#flash-messages')->attr('data-flashes'), true, 512, JSON_THROW_ON_ERROR);
+        $message = implode(' ', array_merge(...array_values($flashes)));
+        self::assertStringContainsString('2 opérations créées par cet import archivées ; 2 opérations conservées', $message);
+        self::assertStringContainsString('vérifiées à la main après l\'import', $message);
+        $archived = [];
+        foreach ($operations as $amount => $operation) {
+            $archived[$amount] = $this->entityManager->getRepository(BankTransaction::class)->findOneBy(['publicId' => $operation->getPublicId()])?->isArchived();
+        }
+        ksort($archived);
+        self::assertSame([61 => false, 62 => false, 63 => true, 64 => true], $archived);
+    }
+
     public function testThePagesAndTheOperationForm(): void
     {
         $this->client->loginUser($this->user);
@@ -359,6 +514,7 @@ final class BankAnticipatedChargeTest extends WebTestCase
         ]);
         $this->client->submit($form);
         self::assertResponseRedirects();
+        self::assertSame(['Opération créée et rattachée à la charge anticipée « Coiffeur ».'], $this->successMessages($this->client->followRedirect()));
         $this->entityManager->clear();
         $linked = static::getContainer()->get(BankTransactionRepository::class)->findAnticipatedLinked($this->user);
         $expenses = array_values(array_filter($linked, static fn (BankTransaction $t): bool => !$t->isAnticipatedReservation()));
@@ -374,11 +530,27 @@ final class BankAnticipatedChargeTest extends WebTestCase
         $this->client->request('GET', '/bank/transactions/' . $expenses[0]->getPublicId() . '/edit');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('form[action$="/anticipated-detach"]');
+
+        $crawler = $this->client->request('GET', '/bank/transactions/new');
+        $this->client->submit($crawler->filter('form[name="bank_transaction"]')->form([
+            'bank_transaction[type]' => BankTransaction::TYPE_EXPENSE,
+            'bank_transaction[label]' => 'Boulangerie',
+            'bank_transaction[amount]' => '4',
+            'bank_transaction[date]' => $this->today->format('Y-m-d'),
+            'bank_transaction[account]' => $this->choice($crawler, 'bank_transaction[account]', 'Joint'),
+        ]));
+        self::assertSame(['Opération créée.'], $this->successMessages($this->client->followRedirect()));
+    }
+
+    /** @return list<string> messages de confirmation transmis a la page */
+    private function successMessages(\Symfony\Component\DomCrawler\Crawler $crawler): array
+    {
+        return json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true)['success'] ?? [];
     }
 
     public function testAPayPeriodEndingNextMonthCountsInThatMonth(): void
     {
-        // Le 28/11, avec un salaire le 25: la période en cours va du 25/11 au 24/12, elle compte en décembre.
+        // Le 28/11, avec un salaire le 25: la periode en cours va du 25/11 au 24/12, elle compte en decembre.
         $today = new \DateTimeImmutable('2026-11-28');
         $this->charge(30.0, new \DateTimeImmutable('2026-11-01'));
 

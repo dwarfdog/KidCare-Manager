@@ -2,6 +2,7 @@
 
 namespace App\Controller\Bank;
 
+use App\Controller\RefusedFormTrait;
 use App\Entity\User;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -12,6 +13,8 @@ use Symfony\Component\HttpFoundation\ResponseHeaderBag;
  */
 trait BankControllerTrait
 {
+    use RefusedFormTrait;
+
     private function currentUser(): User
     {
         $user = $this->getUser();

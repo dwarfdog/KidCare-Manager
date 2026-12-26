@@ -10,7 +10,9 @@ use App\Entity\User;
 use App\Repository\BankAnticipatedChargeRepository;
 use App\Repository\BankAnticipatedSkipRepository;
 use App\Repository\BankTransactionRepository;
+use App\Service\Course\CourseQueue;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Ecritures des charges anticipees: creation, modification, arret, « N'aura pas lieu », rattachement d'une depense,
@@ -30,6 +32,8 @@ final class BankAnticipatedChargeManager
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly CourseQueue $queue,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -48,8 +52,8 @@ final class BankAnticipatedChargeManager
     }
 
     /**
-     * Modifie une charge. Ses reservations jamais retouchees sont remplacees; celles retouchees a la main sont gardees;
-     * les depenses rattachees ne changent pas.
+     * Modifie une charge. Ses reservations non modifiees manuellement sont remplacees; les autres sont gardees; les
+     * depenses rattachees ne changent pas.
      *
      * @param array<string, mixed> $data
      *
@@ -161,12 +165,12 @@ final class BankAnticipatedChargeManager
         $other = $this->reader->attachedExpense($this->reader->linkedByCharge($user, $period['key'], $period['key']), $charge, $period['key'], $transaction);
         if ($other !== null) {
             throw new \InvalidArgumentException(sprintf(
-                '« %s » a déjà une dépense rattachée pour la période %s : « %s » du %s (%s €). Une seule dépense par période.',
+                '« %s » a déjà une dépense rattachée pour la période %s : « %s » du %s (%s). Une seule dépense par période.',
                 $label,
                 self::periodText($period),
                 $this->encryption->decrypt($other->getEncryptedLabel()),
                 $other->getDate()->format('d/m/Y'),
-                number_format(abs($other->getAmount()), 2, ',', ' '),
+                FrenchNumber::money(abs($other->getAmount())),
             ));
         }
 
@@ -205,13 +209,30 @@ final class BankAnticipatedChargeManager
     }
 
     /**
-     * Met les reservations a jour: supprime celles dont la periode est terminee (sans trace; archivees si quelque chose y
-     * est joint, voir discardReservation) ou devenue sans objet,
-     * cree celles qui manquent pour la periode en cours et les trois suivantes.
+     * Met les reservations a jour: supprime celles dont la periode est terminee (sans trace; archivees si quelque chose
+     * y est joint, voir discardReservation) ou devenue sans objet, cree celles qui manquent pour la periode en cours et
+     * les trois suivantes. Sous le verrou des ecritures de tickets du compte: une reservation qu'un ticket est en train
+     * de rattacher n'est pas retiree au meme moment. Verrou reste pris: rien n'est fait, l'appel suivant le fera.
      *
      * @return array{created: int, removed: int}
      */
     public function synchronize(User $user, ?\DateTimeImmutable $today = null): array
+    {
+        $lock = $this->queue->receiptsWriteLock($user);
+        if (!CourseQueue::waitFor($lock, 10.0)) {
+            $this->logger->notice('Bank: reservations remises au prochain appel, un ticket ou une operation est en cours d\'enregistrement.');
+
+            return ['created' => 0, 'removed' => 0];
+        }
+        try {
+            return $this->updateReservations($user, $today);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    /** @return array{created: int, removed: int} */
+    private function updateReservations(User $user, ?\DateTimeImmutable $today): array
     {
         $today ??= new \DateTimeImmutable('today');
         $counts = ['created' => 0, 'removed' => 0];
@@ -299,9 +320,9 @@ final class BankAnticipatedChargeManager
     }
 
     /**
-     * Retire une reservation devenue sans objet. Celle qui porte un justificatif, une ventilation ou un paiement de ticket
-     * est archivee plutot que supprimee (comme une operation prevue): elle sort des listes et des
-     * calculs, et ce qui y est joint reste consultable dans les Archives.
+     * Retire une reservation devenue sans objet. Celle qui porte un justificatif, une ventilation ou un paiement de
+     * ticket est archivee plutot que supprimee (comme une operation prevue): elle sort des listes et des calculs, et ce
+     * qui y est joint reste consultable dans les Archives.
      */
     private function discardReservation(BankTransaction $reservation): void
     {

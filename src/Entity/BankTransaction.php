@@ -127,7 +127,7 @@ class BankTransaction
     #[ORM\Column(type: Types::DATE_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $occurrenceDate = null;
 
-    /** Renseignee quand une operation generee automatiquement a ete retouchee a la main. */
+    /** Renseignee quand une operation generee automatiquement a ete modifiee manuellement. */
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $manuallyEditedAt = null;
 
@@ -154,6 +154,21 @@ class BankTransaction
 
     #[ORM\Column(length: 7, nullable: true)]
     private ?string $anticipatedPeriod = null;
+
+    /**
+     * Empreinte de la categorie et de la ventilation qu'un ticket de courses a ecrites sur l'operation; null si aucun
+     * ticket ne les a ecrites. Quand elles n'y correspondent plus, elles ont ete retouchees dans la Banque
+     * (App\Service\Course\CourseBankBridge::isRetouched()).
+     */
+    #[ORM\Column(length: 81, nullable: true)]
+    private ?string $receiptSplit = null;
+
+    /**
+     * Libelle, chiffre, que le ticket a ecrit sur l'operation qu'il a creee; null si aucun ticket ne l'a ecrit, ou s'il
+     * n'est pas connu. Different du libelle de l'operation, il dit que celui-ci a ete saisi dans la Banque.
+     */
+    #[ORM\Column(length: 1024, nullable: true)]
+    private ?string $encryptedReceiptLabel = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $archivedAt = null;
@@ -476,6 +491,30 @@ class BankTransaction
     public function markManuallyEdited(): static
     {
         $this->manuallyEditedAt = new \DateTime();
+
+        return $this;
+    }
+
+    public function getReceiptSplit(): ?string
+    {
+        return $this->receiptSplit;
+    }
+
+    public function setReceiptSplit(?string $receiptSplit): static
+    {
+        $this->receiptSplit = $receiptSplit;
+
+        return $this;
+    }
+
+    public function getEncryptedReceiptLabel(): ?string
+    {
+        return $this->encryptedReceiptLabel;
+    }
+
+    public function setEncryptedReceiptLabel(?string $encryptedReceiptLabel): static
+    {
+        $this->encryptedReceiptLabel = $encryptedReceiptLabel;
 
         return $this;
     }

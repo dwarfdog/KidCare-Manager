@@ -1,0 +1,189 @@
+{# Envoi demande avant l'arrivee du script qui s'en occupe (demande de confirmation, envoi sur place, file hors ligne):
+   il est retenu, puis rejoue une fois ce script pret. Sans script au bout de dix secondes, rien n'est envoye et la page le
+   dit. Ce code est ecrit dans la page parce qu'il doit preceder les scripts charges a part. Sans JavaScript, chaque
+   formulaire s'envoie de lui-meme. Un formulaire de recherche (GET) n'est pas retenu, sauf s'il ne s'envoie jamais: sans
+   « method », son script fait la recherche dans la page. Une ligne redessinee pendant l'attente: l'envoi passe a son
+   formulaire jumeau (meme adresse, memes valeurs); sans jumeau, rien ne part et la page le dit.
+   Un lien de deconnexion est retenu de meme, jusqu'a ce que assets/controllers/pwa_controller.js puisse vider
+   l'appareil; sans lui au bout de dix secondes, la deconnexion a lieu quand meme.
+   Un formulaire POST deja parti ne repart pas tant que la page n'a pas change (double clic, Entree puis clic), scripts
+   arrives ou non. Un envoi arrete par un script (confirmation, envoi sur place, file hors ligne) n'est pas parti. Un
+   formulaire dont la reponse est un fichier laisse la page en place: il porte « data-submit-again ». Un envoi arrete par
+   l'utilisateur (Echap, bouton du navigateur) rend le formulaire; sans signe d'arret, il est rendu apres sept minutes:
+   le serveur coupe une demande a 400 secondes au plus (fastcgi_read_timeout, deploy/pi/preparer-pi.sh). Chaque fois,
+   l'evenement « submit:released » part sur la fenetre. #}
+<script>
+(function () {
+    var held = null;
+    // Dernier envoi de chaque formulaire.
+    var sent = new WeakMap();
+    var LONGEST_ANSWER = 420000;
+    var longest = 0;
+    // Rend les formulaires, et le dit aux scripts qui ont desactive des boutons a l'envoi (busy_controller.js).
+    function release() {
+        window.clearTimeout(longest);
+        sent = new WeakMap();
+        window.dispatchEvent(new CustomEvent('submit:released'));
+    }
+    function wait() {
+        window.clearTimeout(longest);
+        longest = window.setTimeout(release, LONGEST_ANSWER);
+    }
+    // Avant tous les autres: sur la fenetre, en descendant.
+    window.addEventListener('submit', function (event) {
+        var form = event.target;
+        var button = event.submitter;
+        var method = (button && button.getAttribute('formmethod')) || form.getAttribute('method') || '';
+        var place = (button && button.getAttribute('formtarget')) || form.getAttribute('target') || '_self';
+        if (place === '_self' && method.toLowerCase() === 'get') wait();
+        if (method.toLowerCase() !== 'post' || place !== '_self' || form.hasAttribute('data-submit-again')) return;
+        var last = sent.get(form);
+        if (last && !last.defaultPrevented && window.performance.now() - last.timeStamp < LONGEST_ANSWER) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return;
+        }
+        sent.set(form, event);
+        wait();
+    }, true);
+    // Page retrouvee telle quelle par « Précédent ».
+    window.addEventListener('pageshow', function (event) { if (event.persisted) release(); });
+    // Question « Quitter la page ? »: refusee, rien n'est parti.
+    window.addEventListener('beforeunload', function (event) {
+        window.setTimeout(function () { if (event.defaultPrevented || event.returnValue) release(); }, 0);
+    });
+    // Echap arrete l'envoi en cours, sauf si la page s'en est servie (menu, fenetre).
+    window.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') window.setTimeout(function () { if (!event.defaultPrevented) release(); }, 0);
+    }, true);
+    // Bouton « Arrêter » du navigateur, la ou l'API Navigation existe. Une adresse remplacee par la page produit le meme
+    // signal, suivi aussitot d'un « navigate »: l'envoi continue.
+    if (window.navigation && window.navigation.addEventListener) {
+        var moves = 0;
+        window.navigation.addEventListener('navigate', function () { moves += 1; });
+        window.navigation.addEventListener('navigateerror', function () {
+            var seen = moves;
+            window.setTimeout(function () { if (moves === seen) release(); }, 0);
+        });
+    }
+    // Controleurs Stimulus appeles par un element pour cet evenement: [element du controleur, nom].
+    function named(element, type, byDefault) {
+        return (element.getAttribute('data-action') || '').split(/\s+/).map(function (action) {
+            var parts = /^(?:([^\s>]+)->)?([\w-]+)#/.exec(action);
+            if (!parts || (parts[1] ? parts[1].split(/[.@:]/)[0] !== type : !byDefault)) return null;
+            var owner = element.closest('[data-controller~="' + parts[2] + '"]');
+            return owner && [owner, parts[2]];
+        }).filter(Boolean);
+    }
+    function alpine(element) {
+        return Array.prototype.some.call(element.attributes, function (attribute) { return /^(@|x-on:)submit/.test(attribute.name); });
+    }
+    function ready(form, button) {
+        if (alpine(form)) {
+            var scope = form.closest('[x-data]');
+            if (scope && !scope._x_dataStack) return false;
+        } else if (((button && button.getAttribute('formmethod')) || form.getAttribute('method') || '').toLowerCase() !== 'post' && (form.hasAttribute('method') || !named(form, 'submit', true).length)) return true;
+        var wanted = named(form, 'submit', true);
+        for (var parent = form.parentElement; parent; parent = parent.parentElement) wanted = wanted.concat(named(parent, 'submit', false));
+        if (button) wanted = wanted.concat(named(button, 'click', true));
+        var queue = form.closest('[data-offline="queue"]');
+        if (queue) (queue.getAttribute('data-controller') || '').split(/\s+/).filter(Boolean).forEach(function (name) { wanted.push([queue, name]); });
+        // Suppression du compte: l'appareil est vide par le controleur de l'application installee.
+        var device = form.hasAttribute('data-pwa-purge') && document.querySelector('[data-controller~="pwa"]');
+        if (device) wanted.push([device, 'pwa']);
+        return wanted.every(function (one) {
+            var controller = window.Stimulus && window.Stimulus.getControllerForElementAndIdentifier(one[0], one[1]);
+            // Un controleur charge a la demande a d'abord un remplacant, qui porte cette marque.
+            return controller && !controller.__stimulusLazyController;
+        });
+    }
+    // Valeurs d'un formulaire, sans son jeton ni son adresse de retour, qui changent d'un dessin a l'autre.
+    function values(form) {
+        return Array.prototype.filter.call(form.elements, function (field) {
+            return field.name && !/^(_token|back)$/.test(field.name) && !/^(submit|image|button|reset|fieldset)$/.test(field.type);
+        }).map(function (field) {
+            var chosen = field.type === 'select-multiple' ? Array.prototype.map.call(field.selectedOptions, function (option) { return option.value; }) : field.value;
+            return JSON.stringify([field.name, chosen, Boolean(field.checked)]);
+        }).join();
+    }
+    function same(one, other) {
+        return one.name === other.name && one.value === other.value && one.textContent.trim() === other.textContent.trim();
+    }
+    // [formulaire, bouton] qui remplace dans la page celui qui l'a quittee, ou null.
+    function twin(form, button) {
+        for (var i = 0; i < document.forms.length; i += 1) {
+            var other = document.forms[i];
+            if (other.getAttribute('action') !== form.getAttribute('action') || other.getAttribute('method') !== form.getAttribute('method') || values(other) !== values(form)) continue;
+            var press = button && Array.prototype.filter.call(other.elements, function (field) { return /^(submit|image)$/.test(field.type) && same(field, button); })[0];
+            if (!button || press) return [other, press];
+        }
+        return null;
+    }
+    function hold(event, form, button) {
+        if (ready(form, button)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (held) return;
+        var shown = button || form;
+        held = shown;
+        shown.setAttribute('aria-busy', 'true');
+        var until = Date.now() + 10000;
+        var missing = 0;
+        var timer = window.setInterval(function () {
+            var late = Date.now() > until;
+            var lost = !form.isConnected || Boolean(button && !button.isConnected);
+            if (lost) {
+                var found = twin(form, button);
+                if (found) {
+                    form = found[0];
+                    button = found[1];
+                    lost = false;
+                }
+            }
+            missing = lost ? missing || Date.now() : 0;
+            var gone = lost && Date.now() - missing > 1000;
+            var done = !lost && ready(form, button);
+            if (!done && !late && !gone) return;
+            window.clearInterval(timer);
+            held = null;
+            shown.removeAttribute('aria-busy');
+            if (lost) window.alert('La page a changé pendant son chargement : rien n\'a été envoyé ni enregistré. Réessayez.');
+            else if (!done) window.alert('La page n\'a pas fini de se charger : rien n\'a été envoyé ni enregistré. Vérifiez la connexion, puis réessayez.');
+            else if (button) button.click();
+            else form.requestSubmit();
+        }, 50);
+    }
+    // Controleur qui vide l'appareil a la deconnexion. Son element est a la fin de la page: absent d'une page lue en
+    // entier, il n'y a rien a attendre.
+    function canEmpty() {
+        var device = document.querySelector('[data-controller~="pwa"]');
+        if (!device) return document.readyState !== 'loading';
+        return Boolean(window.Stimulus && window.Stimulus.getControllerForElementAndIdentifier(device, 'pwa'));
+    }
+    function holdLogout(event, link) {
+        if (canEmpty()) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (held) return;
+        held = link;
+        link.setAttribute('aria-busy', 'true');
+        var until = Date.now() + 10000;
+        var timer = window.setInterval(function () {
+            var done = canEmpty();
+            if (!done && Date.now() <= until) return;
+            window.clearInterval(timer);
+            held = null;
+            link.removeAttribute('aria-busy');
+            if (done && link.isConnected) link.click();
+            else window.location.href = link.href;
+        }, 50);
+    }
+    document.addEventListener('click', function (event) {
+        var link = event.target.closest && event.target.closest('a[href]');
+        if (link && link.origin === window.location.origin && /\/logout\/?$/.test(link.pathname)) holdLogout(event, link);
+        var button = event.target.closest && event.target.closest('button, input');
+        if (button && /^(submit|image)$/.test(button.type) && button.form && !button.disabled) hold(event, button.form, button);
+    }, true);
+    document.addEventListener('submit', function (event) { hold(event, event.target, event.submitter); }, true);
+})();
+</script>

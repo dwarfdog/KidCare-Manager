@@ -1,0 +1,83 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Prix à vérifier{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{% embed 'components/_page_header.html.twig' with {title: 'Prix à vérifier'} %}
+    {% block subtitle %}
+        <p class="mt-1 max-w-4xl text-sm text-slate-600">Le prix de ces articles, ramené au kilo, au litre ou à l'unité, est très loin de celui des autres articles du même type (ou de la même sous-catégorie, pour un article seul dans son type), ou bien plus bas dans un autre magasin. {{ include('components/_help.html.twig', {text: 'Le prix de ces articles, ramené au kilo, au litre ou à l\'unité, est très loin de celui des autres articles du même type : plus de 3 fois plus cher ou moins cher (plus de 5 fois quand il n\'y a qu\'un autre article). Un article seul dans son type est comparé aux articles de sa sous-catégorie qui ont la même unité de comparaison : il est ici quand son prix dépasse ' ~ alone.factor|decimal(0) ~ ' fois leur prix médian, et s\'ils sont au moins ' ~ alone.min ~ '. Ou bien, pour un article d\'habitude, l\'écart entre deux de vos magasins dépasse ' ~ doubtful_percent ~ ' % : il n\'est pas annoncé comme « moins cher ailleurs » tant qu\'il n\'est pas vérifié. C\'est souvent le contenu enregistré qui est faux. Rien n\'est corrigé tout seul : indiquez le bon contenu, ou confirmez que le prix est juste : l\'écart entre magasins est alors annoncé comme « moins cher ailleurs ». Un prix confirmé revient ici si le contenu de l\'article change, s\'il change de type, ou si un nouvel achat hors promotion est plus de 3 fois plus cher ou moins cher que le prix confirmé.', help_class: 'relative after:absolute after:-inset-2.5 after:content-[\'\']'}) }}</p>
+    {% endblock %}
+{% endembed %}
+<div data-controller="row-search" data-row-search-place-value="prix-a-verifier" data-row-search-one-value="article" data-row-search-many-value="articles" data-action="course:changed@window->row-search#changed">
+    {{ include('courses/_complete_tabs.html.twig', {active: 'prix', missing: missing, checks: rows|length, deposits: deposits}, with_context = false) }}
+    <div class="card">
+        {% if rows|length %}
+            <form role="search" data-action="submit->row-search#now" class="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-4">
+                <label class="field-label w-full sm:w-96">Chercher un article à vérifier
+                    <input type="search" data-row-search-target="input" data-action="input->row-search#typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Type, marque, libellé du ticket, code-barres" class="field mt-1 w-full">
+                </label>
+                <p class="hidden text-sm text-slate-600" role="status" data-row-search-target="count"></p>
+            </form>
+            {# « Ce prix est juste » a son propre formulaire: la touche Entree dans une case enregistre les contenus,
+               jamais un prix. #}
+            <form id="price-right" method="post"><input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}"></form>
+            <form method="post" action="{{ path('app_courses_complete_prices') }}" data-action="input->row-search#edited change->row-search#edited submit->row-search#submitted"><input type="hidden" name="_form_start" value="1">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                <p class="hidden border-b border-slate-200 px-5 py-3 text-sm font-medium text-slate-700" role="status" data-row-search-target="note"></p>
+                <ul data-row-search-target="body" class="divide-y divide-slate-100 text-sm">
+                    {% for row in rows %}
+                        {% set entry = row.entry %}
+                        {% set article = row.article %}
+                        {% set price = row.price %}
+                        <li class="grid gap-x-6 gap-y-3 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_24rem_12rem] lg:items-start" data-row-search-target="row" data-row-key="{{ article.id }}" data-row-card="{{ entry.key }}" data-search-name="{{ entry.name }} {{ article.label }}" data-search="{{ searchTexts[article.id]|default('') }}">
+                            <div class="min-w-0">
+                                <a href="{{ path('app_courses_product_edit', {publicId: article.id, back: path('app_courses_complete_prices')}) }}" class="tap-box font-medium text-brand-700 hover:underline">{{ article.label }}</a>
+                                <p class="text-slate-600">{% if entry.named %}Type <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="text-brand-700 hover:underline">{{ entry.name }}</a>{% else %}Sans type de produit{% endif %} · {{ article.name }}</p>
+                                {% if row.reason %}<p class="mt-1 font-medium text-amber-800">{{ row.reason }}</p>{% endif %}
+                                {% if row.elsewhere %}
+                                    <p class="mt-1 font-medium text-amber-800">{{ row.elsewhere.percent|decimal(0) }} % moins cher chez {{ row.elsewhere.prices[1].store }} que chez {{ row.elsewhere.prices[0].store }} : trop pour être annoncé sans vérifier.</p>
+                                    <ul class="mt-1 space-y-0.5 text-slate-600" data-price-gap>
+                                        {% for seen in row.elsewhere.prices %}
+                                            <li><span class="font-medium text-slate-900">{{ seen.store }} : {{ seen.reference|course_unit_price(seen.unit) }}</span> ({{ seen.sold|course_unit_price(seen.soldUnit) }}, {{ seen.content }}, {{ seen.seen }}){% if receipts[seen.lineId|default(0)] is defined %} <a href="{{ path('app_courses_receipt_show', {publicId: receipts[seen.lineId]}) }}" class="text-brand-700 hover:underline">voir le ticket</a>{% endif %}</li>
+                                        {% endfor %}
+                                    </ul>
+                                {% endif %}
+                                {% if row.reason %}<p class="mt-1 text-slate-600">{{ price.source == 'ticket' ? 'Dernier achat' : 'Dernier prix connu' }} : {{ price.unitPrice|course_unit_price(price.unit) }}, {{ stores[price.storeId].name }}, le {{ price.date|date('d/m/Y') }}{% if price.promo is not null or price.discounted|default(false) %} (en promotion){% endif %}.</p>{% endif %}
+                            </div>
+                            <div class="min-w-0">
+                                {% if row.fix == 'article' %}
+                                    {{ include('courses/_content_fields.html.twig', {
+                                        names: {count: 'rows[' ~ article.id ~ '][unitCount]', each: 'rows[' ~ article.id ~ '][unitQuantity]', unit: 'rows[' ~ article.id ~ '][contentUnit]'},
+                                        values: typed[article.id]|default({}),
+                                        known: course_content_fields(article.product),
+                                        proposal: course_content_proposal(article.product),
+                                        unit_name: entry.compareLabel,
+                                        prefer: entry.unit == 'l' ? 'ml' : 'g',
+                                        compact: true,
+                                        subject: article.name,
+                                    }) }}
+                                    <p class="mt-1 text-xs text-slate-600">Enregistré aujourd'hui : {{ article.contentText ?: 'aucun contenu' }}. Une case laissée vide garde sa valeur.</p>
+                                {% elseif row.fix == 'ticket' and receipts[price.lineId|default(0)] is defined %}
+                                    <p class="text-slate-600">Ce prix se calcule avec le contenu du ticket, pas avec celui de l'article : <a href="{{ path('app_courses_receipt_show', {publicId: receipts[price.lineId]}) }}" class="font-medium text-brand-700 hover:underline">ouvrir le ticket pour corriger la ligne</a>.</p>
+                                {% else %}
+                                    <p class="text-slate-600">Le contenu de l'article ne change pas ce prix : vérifiez <a href="{{ path('app_courses_product_edit', {publicId: article.id, back: path('app_courses_complete_prices')}) }}" class="font-medium text-brand-700 hover:underline">l'article et son type</a>{% if receipts[price.lineId|default(0)] is defined %}, ou <a href="{{ path('app_courses_receipt_show', {publicId: receipts[price.lineId]}) }}" class="font-medium text-brand-700 hover:underline">le ticket</a>{% endif %}.</p>
+                                {% endif %}
+                            </div>
+                            <button type="submit" form="price-right" formaction="{{ path('app_courses_complete_prices_right', {publicId: article.id}) }}" data-action="row-search#dismiss" class="btn btn-secondary btn-sm lg:justify-self-end" aria-label="Ce prix est juste : {{ article.label }}"><i class="fa-solid fa-check" aria-hidden="true"></i> Ce prix est juste</button>
+                        </li>
+                    {% endfor %}
+                </ul>
+                <p class="hidden px-5 py-8 text-center text-sm text-slate-600" data-row-search-target="empty">Aucun article à vérifier ne correspond à cette recherche.</p>
+                <div class="sticky bottom-16 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-slate-200 bg-white px-5 py-3 shadow-[0_-6px_14px_-8px_rgba(15,23,42,.25)] lg:bottom-0">
+                    <p class="hidden min-w-0 flex-1 text-sm text-slate-600 sm:block">Les lignes laissées vides ne sont pas touchées. « Ce prix est juste » retire la ligne ; elle ne revient que dans les cas indiqués en haut de la page.</p>
+                    <button type="submit" class="btn btn-primary btn-lg max-sm:w-full">Enregistrer les contenus corrigés</button>
+                </div>
+            <input type="hidden" name="_form_end" value="1"></form>
+        {% else %}
+            <input type="hidden" data-row-search-target="input">
+            <p class="px-5 py-10 text-center text-sm text-slate-600"><i class="fa-solid fa-circle-check text-brand-700" aria-hidden="true"></i> Aucun prix à vérifier : dans chaque type (ou sous-catégorie, pour un article seul dans son type), les articles ont des prix du même ordre, et aucun écart entre magasins n'est trop grand pour être vrai.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

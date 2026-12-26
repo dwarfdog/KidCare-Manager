@@ -8,11 +8,12 @@ use App\Repository\CourseChainRepository;
 use App\Repository\CourseStoreRepository;
 use App\Service\BankEncryptionService;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Les enseignes de l'utilisateur, deduites de ses magasins: une fiche par enseigne, qui porte son logo.
  */
-final class CourseChainRegistry
+final class CourseChainRegistry implements ResetInterface
 {
     /** @var array<int, array<string, CourseChain>> */
     private array $maps = [];
@@ -26,6 +27,15 @@ final class CourseChainRegistry
     }
 
     /**
+     * L'ouvrier de la file garde les services d'un travail a l'autre, mais pas les entites: rien de lu avant ne sert
+     * apres.
+     */
+    public function reset(): void
+    {
+        $this->maps = [];
+    }
+
+    /**
      * Cree la fiche des enseignes qui n'en ont pas encore.
      *
      * @return array<string, CourseChain> enseignes par cle
@@ -36,11 +46,11 @@ final class CourseChainRegistry
         $created = false;
         foreach ($this->stores->findActiveForUser($user) as $store) {
             $name = CourseChains::of($store, $this->encryption->decrypt($store->getEncryptedName()));
-            $key = CourseChains::fold($name);
+            $key = CourseChain::keyOf($name);
             if ($key === '' || isset($map[$key])) {
                 continue;
             }
-            $map[$key] = (new CourseChain())->setUser($user)->setName($name)->setChainKey($key);
+            $map[$key] = (new CourseChain())->setUser($user)->setName($name);
             $this->entityManager->persist($map[$key]);
             $created = true;
         }

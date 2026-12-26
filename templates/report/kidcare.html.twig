@@ -52,15 +52,15 @@
             <span class="text-sm font-medium text-slate-700">Périodes rapides</span>
             {% for label, range in shortcuts %}
                 {% set active = range.from == from|date('Y-m-d') and range.to == to|date('Y-m-d') %}
-                <a href="{{ path('app_kidcare_report', query|merge(range)) }}" class="inline-flex min-h-[36px] items-center rounded-full border px-3 text-sm font-medium {{ active ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}" {% if active %}aria-current="true"{% endif %}>{{ label }}</a>
+                <a href="{{ path('app_kidcare_report', query|merge(range)) }}" class="tap-box inline-flex min-h-[36px] items-center rounded-full border px-3 text-sm font-medium {{ active ? 'border-brand-600 bg-brand-50 text-brand-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50' }}" {% if active %}aria-current="true"{% endif %}>{{ label }}</a>
             {% endfor %}
         </div>
     </form>
 
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div class="card p-4"><p class="text-sm text-slate-600">Heures sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.hours|number_format(2, ',', ' ') }} h</p></div>
+        <div class="card p-4"><p class="text-sm text-slate-600">Heures sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.hours|decimal }} h</p></div>
         <div class="card p-4"><p class="text-sm text-slate-600">Repas sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.meals }}</p></div>
-        <div class="card p-4"><p class="text-sm text-slate-600">Montant des gardes sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.amount|number_format(2, ',', ' ') }} {{ currency }}</p></div>
+        <div class="card p-4"><p class="text-sm text-slate-600">Montant des gardes sur la période</p><p class="mt-1 text-xl font-semibold tabular-nums">{{ report.summary.amount|money(2, currency) }}</p></div>
     </div>
 
     {% if report.byMonth|length > 0 %}
@@ -77,7 +77,7 @@
         </div>
     {% endif %}
 
-    {# Bilan annuel: independant des dates choisies ci-dessus #}
+    {# Bilan annuel: independant des dates choisies ci-dessus. #}
     <section class="card overflow-hidden">
         <div class="border-b border-slate-200 px-5 py-4">
             <h2 class="text-lg font-semibold text-slate-900">Bilan par année</h2>
@@ -85,7 +85,7 @@
         </div>
         {% for entry in annual %}
             <div class="overflow-x-auto {{ loop.first ? '' : 'border-t border-slate-200' }}">
-                <table class="w-full min-w-[40rem] table-fixed text-sm">
+                <table class="w-full min-w-[50rem] table-fixed text-sm">
                     <caption class="px-5 pt-3 text-left text-sm font-semibold text-slate-900">{{ entry.nanny }}</caption>
                     <colgroup><col class="w-[17%]"><col class="w-[13%]"><col class="w-[19%]"><col class="w-[10%]"><col class="w-[18%]"><col class="w-[23%]"></colgroup>
                     <thead class="text-left text-xs font-semibold uppercase text-slate-600"><tr><th class="px-5 py-2">Année</th><th class="px-3 py-2 text-right">Heures</th><th class="px-3 py-2 text-right">Évolution des heures</th><th class="px-3 py-2 text-right">Repas</th><th class="px-3 py-2 text-right">Montant des gardes</th><th class="px-5 py-2 text-right">Évolution du montant</th></tr></thead>
@@ -93,11 +93,11 @@
                         {% for year in entry.years %}
                             <tr>
                                 <td class="px-5 py-2 font-medium">{{ year.year }}{% if year.partial %} <span class="text-xs font-normal text-slate-600">jusqu'au {{ 'now'|date('d/m') }}</span>{% endif %}</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700">{% if year.hoursChange is not null %}{{ year.hoursChange > 0 ? '+' : '' }}{{ year.hoursChange|number_format(1, ',', ' ') }} % <span class="text-xs text-slate-600">({{ year.previous.hours|number_format(2, ',', ' ') }} h)</span>{% else %}—{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|decimal }} h</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-700">{% if year.hoursChange is not null %}{{ year.hoursChange > 0 ? '+' : '' }}{{ year.hoursChange|decimal(1) }} % <span class="text-xs text-slate-600">({{ year.previous.hours|decimal }} h)</span>{% else %}—{% endif %}</td>
                                 <td class="px-3 py-2 text-right tabular-nums">{{ year.meals }}</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ year.amount|number_format(2, ',', ' ') }} {{ currency }}</td>
-                                <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-700">{% if year.amountChange is not null %}{{ year.amountChange > 0 ? '+' : '' }}{{ year.amountChange|number_format(1, ',', ' ') }} % <span class="text-xs text-slate-600">({{ year.previous.amount|number_format(2, ',', ' ') }} {{ currency }})</span>{% else %}—{% endif %}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ year.amount|money(2, currency) }}</td>
+                                <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-700">{% if year.amountChange is not null %}{{ year.amountChange > 0 ? '+' : '' }}{{ year.amountChange|decimal(1) }} % <span class="text-xs text-slate-600">({{ year.previous.amount|money(2, currency) }})</span>{% else %}—{% endif %}</td>
                             </tr>
                         {% endfor %}
                     </tbody>
@@ -129,10 +129,12 @@
             <details class="group border-b border-slate-100 last:border-b-0" {{ loop.first ? 'open' : '' }}>
                 <summary class="flex min-h-[48px] cursor-pointer flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-3 hover:bg-slate-50">
                     <span class="font-semibold text-slate-900"><i class="fa-solid fa-chevron-right mr-2 text-xs text-slate-500 transition-transform group-open:rotate-90" aria-hidden="true"></i><span class="capitalize-first inline-block">{{ month|month_label }}</span>{% if month == current_month %} <span class="badge bg-cyan-50 text-cyan-800 ring-cyan-600/20">en cours</span>{% endif %}</span>
-                    <span class="text-sm text-slate-700"><span class="tabular-nums">{{ rows|length }} garde{{ rows|length > 1 ? 's' : '' }}</span> · <span class="tabular-nums">{{ total ? total.hours|number_format(2, ',', ' ') : '' }} h</span> · {{ total ? total.meals : 0 }} repas · <span class="font-semibold tabular-nums text-slate-900">{{ total ? total.amount|number_format(2, ',', ' ') : '' }} {{ currency }}</span></span>
+                    <span class="text-sm text-slate-700"><span class="tabular-nums">{{ rows|length }} garde{{ rows|length > 1 ? 's' : '' }}</span> · <span class="tabular-nums">{{ total ? total.hours|decimal : '' }} h</span> · {{ total ? total.meals : 0 }} repas · <span class="font-semibold tabular-nums text-slate-900">{{ total ? total.amount|decimal : '' }}&#8239;{{ currency }}</span></span>
                 </summary>
                 <div class="overflow-x-auto border-t border-slate-100">
-                    <table data-controller="table-sort" class="w-full table-fixed text-sm">
+                    {# Telephone: les colonnes suivent leur contenu et le tableau defile; plus large: memes largeurs
+                       d'un mois a l'autre. #}
+                    <table data-controller="table-sort" class="w-full text-sm md:table-fixed {{ show_nanny or show_child ? 'md:min-w-[58rem]' : 'md:min-w-[44rem]' }}">
                         <caption class="sr-only">Gardes de {{ month|month_label }}</caption>
                         <colgroup>
                             <col class="w-[14%]">
@@ -148,10 +150,10 @@
                                     {% if show_nanny %}<td class="truncate px-3 py-2">{{ row.nanny }}</td>{% endif %}
                                     {% if show_child %}<td class="truncate px-3 py-2">{{ row.child ?: '—' }}</td>{% endif %}
                                     <td class="whitespace-nowrap px-3 py-2 tabular-nums">{{ row.care.startTime|date('H:i') }} - {{ row.care.endTime|date('H:i') }}</td>
-                                    <td class="px-3 py-2 text-right tabular-nums">{{ row.care.hoursCount|number_format(2, ',', ' ') }}</td>
+                                    <td class="px-3 py-2 text-right tabular-nums">{{ row.care.hoursCount|decimal }}</td>
                                     <td class="hidden px-3 py-2 text-right tabular-nums sm:table-cell">{{ row.care.mealsCount }}</td>
                                     <td class="px-3 py-2">{{ row.status }}</td>
-                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ row.amount|care_amount }} {{ currency }}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ row.amount|care_amount }}&#8239;{{ currency }}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>

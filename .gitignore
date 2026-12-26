@@ -23,10 +23,14 @@
 /bdd/*.backup-*
 # Fichiers des tickets de caisse (chiffrés), gardés hors de la base
 /bdd/tickets/
+# Photos d'étiquettes gardées jusqu'à la décision de l'utilisateur (chiffrées)
+/bdd/etiquettes/
 
 ###> symfony/webpack-encore-bundle ###
 /node_modules/
 /public/build/
+# Cache d'une suite de tests lancée avec un chemin relatif : jamais dans le dossier web
+/public/var/
 npm-debug.log
 yarn-error.log
 /test-results/

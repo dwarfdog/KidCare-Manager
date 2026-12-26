@@ -2,9 +2,11 @@
 
 namespace App\Repository;
 
+use App\Entity\CourseCategory;
 use App\Entity\CourseReceipt;
 use App\Entity\User;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /** @extends ServiceEntityRepository<CourseReceipt> */
@@ -95,6 +97,58 @@ class CourseReceiptRepository extends ServiceEntityRepository
             ->getResult();
     }
 
+    /** @return CourseReceipt[] tickets confirmes, non archives, dont une ligne au moins est de cette famille */
+    public function findConfirmedForFamily(User $user, CourseCategory $family): array
+    {
+        return $this->createQueryBuilder('r')
+            ->andWhere('r.user = :user')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->andWhere('r.id IN (SELECT IDENTITY(l.receipt) FROM App\Entity\CourseReceiptLine l WHERE l.category = :family)')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->setParameter('family', $family)
+            ->orderBy('r.purchaseDate', 'DESC')
+            ->addOrderBy('r.id', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Relit dans la base des tickets, leurs lignes, leurs paiements, les operations de la Banque de ces paiements avec
+     * leur ventilation, et les autres tickets que ces operations paient. A appeler sous le verrou des ecritures de
+     * tickets du compte: ce qui a ete charge avant l'attente du verrou peut avoir change.
+     *
+     * Une modification de ces objets pas encore enregistree est perdue.
+     *
+     * @param list<int> $ids
+     */
+    public function reloadWithOperations(array $ids): void
+    {
+        if ($ids === []) {
+            return;
+        }
+        $manager = $this->getEntityManager();
+        $shared = $manager->createQuery('SELECT DISTINCT IDENTITY(p.receipt) AS id FROM App\Entity\CourseReceiptPayment p WHERE p.bankTransaction IN (SELECT IDENTITY(q.bankTransaction) FROM App\Entity\CourseReceiptPayment q WHERE q.receipt IN (:ids))')
+            ->setParameter('ids', $ids)->getSingleColumnResult();
+        $ids = array_values(array_unique([...$ids, ...array_map(intval(...), $shared)]));
+        $this->createQueryBuilder('r')
+            ->addSelect('l', 'p', 't')
+            ->leftJoin('r.lines', 'l')
+            ->leftJoin('r.payments', 'p')
+            ->leftJoin('p.bankTransaction', 't')
+            ->andWhere('r.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->addOrderBy('l.id', 'ASC')
+            ->getQuery()
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+        $manager->createQuery('SELECT s FROM App\Entity\BankTransactionSplit s WHERE s.transaction IN (SELECT IDENTITY(p.bankTransaction) FROM App\Entity\CourseReceiptPayment p WHERE p.receipt IN (:ids))')
+            ->setParameter('ids', $ids)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
+    }
+
     /** Nombre de tickets confirmes et non archives. */
     public function countConfirmedForUser(User $user): int
     {
@@ -119,12 +173,56 @@ class CourseReceiptRepository extends ServiceEntityRepository
             ->andWhere('r.purchaseDate BETWEEN :from AND :to')
             ->setParameter('user', $user)
             ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
-            // La colonne est une date sans heure: on compare des dates, sinon le premier jour serait exclu.
+            // La colonne est une date sans heure: la comparaison porte sur des dates, sinon le premier jour serait
+            // exclu.
             ->setParameter('from', $from->format('Y-m-d'))
             ->setParameter('to', $to->format('Y-m-d'))
             ->orderBy('r.purchaseDate', 'DESC')
             ->getQuery()
             ->getResult();
+    }
+
+    /**
+     * « Budget courses »: ce que les lignes de chaque ticket confirme de la periode paient par famille. Les memes
+     * tickets que findConfirmedForUserPeriod(); « family » null: lignes sans famille, ou ticket sans ligne.
+     *
+     * @return list<array{receipt: int, total: float, family: ?string, paid: float}>
+     */
+    public function familyTotalsForUserPeriod(User $user, \DateTimeInterface $from, \DateTimeInterface $to): array
+    {
+        $rows = $this->createQueryBuilder('r')
+            ->select('r.id AS receipt', 'r.totalAmount AS total', 'c.publicId AS family', 'SUM(l.lineTotal - l.discountAmount) AS paid')
+            ->leftJoin('r.lines', 'l')
+            ->leftJoin('l.category', 'c')
+            ->andWhere('r.user = :user')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->andWhere('r.purchaseDate BETWEEN :from AND :to')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->setParameter('from', $from->format('Y-m-d'))
+            ->setParameter('to', $to->format('Y-m-d'))
+            ->groupBy('r.id', 'r.totalAmount', 'c.publicId')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map(static fn (array $row): array => ['receipt' => (int) $row['receipt'], 'total' => (float) $row['total'], 'family' => $row['family'], 'paid' => (float) $row['paid']], $rows);
+    }
+
+    /** Date d'achat du plus ancien ticket confirme. */
+    public function firstConfirmedDate(User $user): ?\DateTimeImmutable
+    {
+        $first = $this->createQueryBuilder('r')
+            ->select('MIN(r.purchaseDate)')
+            ->andWhere('r.user = :user')
+            ->andWhere('r.status = :status')
+            ->andWhere('r.archivedAt IS NULL')
+            ->setParameter('user', $user)
+            ->setParameter('status', CourseReceipt::STATUS_CONFIRMED)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return $first !== null ? new \DateTimeImmutable(substr((string) $first, 0, 10)) : null;
     }
 
     /**

@@ -22,6 +22,9 @@
                                 {% if rule.minimumAmount is not null or rule.maximumAmount is not null %} · montant {% if rule.minimumAmount is not null %}à partir de {{ ui.eur(rule.minimumAmount) }}{% endif %}{% if rule.maximumAmount is not null %} jusqu'à {{ ui.eur(rule.maximumAmount) }}{% endif %}{% endif %}
                                 · priorité {{ rule.priority }}{% if rule.archivedAt %} · archivée{% endif %}
                             </p>
+                            {% if not rule.archivedAt and rule.category.isArchived %}
+                                <p class="mt-1 text-sm text-amber-700" data-rule-without-effect>Règle sans effet : sa catégorie « {{ rule.category.name }} » est archivée. Les opérations dont le libellé correspond restent sans catégorie, ou suivent une autre règle. Pour les classer, archivez cette règle et créez-en une avec une catégorie en service.</p>
+                            {% endif %}
                         </div>
                         {% if not rule.archivedAt %}
                             <form method="post" action="{{ path('app_bank_category_rule_archive', {publicId: rule.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Archiver cette règle ?" data-confirm-text-value="Elle ne s'appliquera plus. Les opérations déjà catégorisées ne changent pas." data-confirm-confirm-text-value="Archiver">
@@ -42,20 +45,20 @@
         <form method="post" class="space-y-3">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_rule_create') }}">
             <label class="block text-sm font-medium text-slate-700">Le libellé
-                <select name="match_type" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2">{% for value, label in matchTypes %}<option value="{{ value }}">{{ label|lower }}</option>{% endfor %}</select>
+                <select name="match_type" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2">{% for value, label in matchTypes %}<option value="{{ value }}" {{ typed.match_type|default('') == value ? 'selected' }}>{{ label|lower }}</option>{% endfor %}</select>
             </label>
-            <label class="block text-sm font-medium text-slate-700">Texte recherché<input name="pattern" required maxlength="200" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><span class="mt-1 block text-xs font-normal text-slate-500">Sans distinction entre majuscules et minuscules. Pour une expression régulière, écris-la avec ses délimiteurs, par exemple <code>/netflix|spotify/i</code>.</span></label>
+            <label class="block text-sm font-medium text-slate-700">Texte recherché<input name="pattern" value="{{ typed.pattern|default('') }}" required maxlength="200" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><span class="mt-1 block text-xs font-normal text-slate-500">Sans distinction entre majuscules et minuscules. Pour une expression régulière, écrivez-la avec ses délimiteurs, par exemple <code>/netflix|spotify/i</code>.</span></label>
             <label class="block text-sm font-medium text-slate-700">Catégorie attribuée
-                <select name="category" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choisir</option>{{ ui.category_options(categoryGroups) }}</select>
+                <select name="category" required class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Choisir</option>{{ ui.category_options(categoryGroups, typed.category|default(null)) }}</select>
             </label>
             <label class="block text-sm font-medium text-slate-700">Compte
-                <select name="account" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Tous les comptes</option>{% for name, account in accounts %}<option value="{{ account.publicId }}">{{ name }}</option>{% endfor %}</select>
+                <select name="account" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><option value="">Tous les comptes</option>{% for name, account in accounts %}<option value="{{ account.publicId }}" {{ typed.account|default('') == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}</select>
             </label>
             <div class="grid grid-cols-2 gap-3">
-                <label class="block text-sm font-medium text-slate-700">Montant minimum<input type="number" step="0.01" min="0" name="minimum_amount" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
-                <label class="block text-sm font-medium text-slate-700">Montant maximum<input type="number" step="0.01" min="0" name="maximum_amount" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="block text-sm font-medium text-slate-700">Montant minimum<input type="text" inputmode="decimal" name="minimum_amount" value="{{ typed.minimum_amount|default('') }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="block text-sm font-medium text-slate-700">Montant maximum<input type="text" inputmode="decimal" name="maximum_amount" value="{{ typed.maximum_amount|default('') }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"></label>
             </div>
-            <label class="block text-sm font-medium text-slate-700">Priorité<input type="number" min="0" max="1000" name="priority" value="100" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><span class="mt-1 block text-xs font-normal text-slate-500">À égalité, la priorité la plus élevée gagne.</span></label>
+            <label class="block text-sm font-medium text-slate-700">Priorité<input type="number" min="0" max="1000" name="priority" value="{{ typed.priority|default(100) }}" class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"><span class="mt-1 block text-xs font-normal text-slate-500">À égalité, la priorité la plus élevée gagne.</span></label>
             <button class="btn btn-primary">Enregistrer</button>
         </form>
     </section>

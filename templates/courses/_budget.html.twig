@@ -1,0 +1,64 @@
+{# « Budget courses » sur l'ecran Depenses: l'objectif de la periode affichee, ce qui est compte, l'estimation de fin
+   de periode, les familles.
+   budget: App\Service\Course\CourseBudgetStatus::status() (montants en centimes), ou null sans objectif.
+   budgetKnown: un objectif existe ou a existe. #}
+{% macro euros(cents) %}{{ (cents / 100)|money }}{% endmacro %}
+{% macro whole(cents) %}{{ (cents / 100)|money(0) }}{% endmacro %}
+{% macro bar(spent, target, state, label) %}
+    {% set percent = max(0, min(100, (spent * 100 / target)|round)) %}
+    <div class="h-2 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent }}" aria-label="{{ label }}"><div class="h-full rounded-full {{ state == 'over' ? 'bg-rose-600' : (state == 'risk' ? 'bg-amber-500' : 'bg-brand-600') }}" style="width: {{ percent }}%"></div></div>
+{% endmacro %}
+{% import _self as b %}
+{% set tone = {over: 'text-rose-700', risk: 'text-amber-800'} %}
+<section id="budget-courses" class="mb-5 scroll-mt-28 rounded-lg border border-slate-200 bg-white p-5" aria-labelledby="budget-courses-title">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 id="budget-courses-title" class="text-base font-semibold">Budget courses</h2>
+        {% if budget or budgetKnown %}<a href="{{ path('app_courses_settings') }}#budget-courses" class="inline-flex min-h-[2.75rem] items-center text-sm font-medium text-brand-700 hover:underline">Modifier l'objectif</a>{% endif %}
+    </div>
+    {% if budget %}
+        {% set from = budget.period.start|date('d/m/Y') %}
+        {% set to = budget.period.end|date('d/m/Y') %}
+        <p class="text-xs text-slate-500">Période du {{ from }} au {{ to }}{% if budget.current %} · chiffres au {{ budget.asOf|date('d/m/Y') }}{% endif %}</p>
+        <div class="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p class="text-2xl font-semibold tabular-nums" data-budget-left>{% if budget.remaining >= 0 %}{{ budget.current ? 'Reste' : 'Non dépensé :' }} {{ b.euros(budget.remaining) }}{% else %}Objectif dépassé de {{ b.euros(-budget.remaining) }}{% endif %}</p>
+            <p class="text-sm tabular-nums text-slate-600"><span class="whitespace-nowrap">{{ b.euros(budget.spent) }}</span> dépensés sur un objectif de <span class="whitespace-nowrap">{{ b.euros(budget.target) }}</span></p>
+        </div>
+        <div class="mt-2">{{ b.bar(budget.spent, budget.target, budget.state, 'Part de l\'objectif déjà dépensée') }}</div>
+        {% if budget.state == 'risk' %}<p class="mt-2 text-sm font-medium text-amber-800">{{ budget.message }}</p>{% endif %}
+        <div class="mt-3 space-y-1.5 text-sm text-slate-600">
+            {% if budget.estimate and budget.estimate.days == 0 %}
+                <p data-budget-estimate>Dernier jour de la période : pas d'estimation, le chiffre ci-dessus est celui de toute la période.</p>
+            {% elseif budget.estimate %}
+                <p data-budget-estimate>Estimation de fin de période : environ {{ b.whole(budget.estimate.total) }} = {{ b.whole(budget.estimate.spent) }} dépensés + {{ b.whole(budget.estimate.usual) }} d'habitude sur {{ budget.estimate.days > 1 ? 'les ' ~ budget.estimate.days ~ ' jours restants' : 'le jour restant' }} (dépense moyenne par jour des 3 dernières périodes).</p>
+            {% elseif budget.current %}
+                <p data-budget-estimate>Pas d'estimation de fin de période : il faut 3 périodes de paie complètes de tickets confirmés avant celle-ci, vous en avez {{ budget.pastPeriods }}.</p>
+            {% endif %}
+            {% if budget.outside != 0 %}<p data-budget-outside>Hors budget : {{ b.euros(budget.outside) }}, dans les familles que vous ne comptez pas. La « Dépense de la période » ci-dessous les comprend.</p>{% endif %}
+            {% if budget.pending.count > 0 %}<p data-budget-pending>{{ budget.pending.count }} ticket{{ budget.pending.count > 1 ? 's' : '' }} à relire {{ budget.pending.count > 1 ? 'ne sont pas comptés' : 'n\'est pas compté' }} ({% if budget.pending.cents > 0 %}total lu : {{ b.euros(budget.pending.cents) }}{% if budget.pending.unread > 0 %}, dont {{ budget.pending.unread }} sans total lu{% endif %}{% else %}total pas encore lu{% endif %}). <a href="{{ path('app_courses_receipts') }}" class="font-medium text-brand-700 underline">Relire</a></p>{% endif %}
+            {% if budget.familyTargets > budget.target %}<p data-budget-sum>La somme de vos objectifs par famille ({{ b.euros(budget.familyTargets) }}) est plus grande que l'objectif global ({{ b.euros(budget.target) }}).</p>{% endif %}
+            {% if bankBudgets|default([]) %}<p data-budget-bank>La Banque a aussi {{ bankBudgets|length > 1 ? 'des budgets' : 'un budget' }} {{ bankBudgets|map(name => '« ' ~ name ~ ' »')|join(', ') }}, avec un autre chiffre : il suit ses propres dates (semaine, mois ou année du calendrier, pas la période de paie), ne compte que les opérations de la Banque (pas les paiements « hors Banque » : espèces, titres-restaurant, bons d'achat) et toutes les familles rattachées à la catégorie.</p>{% endif %}
+        </div>
+        {% if budget.families or budget.outsideFamilies %}
+            <h3 class="mt-5 text-sm font-semibold">Dépenses par famille</h3>
+            <ul class="mt-1 grid gap-x-8 lg:grid-cols-2" data-budget-families>
+                {% for row in budget.families|merge(budget.outsideFamilies) %}
+                    <li class="border-t border-slate-100 py-2.5 text-sm">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <span class="min-w-0 break-words font-medium text-slate-900">{{ row.name }}{% if not row.counted %} <span class="font-normal text-slate-500">· hors budget</span>{% endif %}</span>
+                            <span class="tabular-nums text-slate-700">{{ b.euros(row.spent) }}{% if row.target is not null %} sur {{ b.euros(row.target) }}{% endif %}</span>
+                        </div>
+                        {% if row.target is not null %}
+                            <div class="mt-1.5">{{ b.bar(row.spent, row.target, row.state, 'Part de l\'objectif « ' ~ row.name ~ ' » déjà dépensée') }}</div>
+                            <p class="mt-1 text-xs {{ tone[row.state]|default('text-slate-500') }}">{{ row.message ?? ((budget.current ? 'Reste ' : 'Non dépensé : ') ~ b.euros(row.remaining)) }}</p>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+    {% elseif not dashboard.periodCurrent %}
+        <p class="mt-1 text-sm text-slate-600">Aucun objectif n'était fixé pour cette période.</p>
+    {% else %}
+        <p class="mt-1 text-sm text-slate-600">Fixez un objectif de dépenses par période de paie : cet écran dira ce qu'il en reste, et « Mes courses » aussi.</p>
+        <a href="{{ path('app_courses_settings') }}#budget-courses" class="btn btn-secondary mt-3 min-h-[2.75rem]">Fixer un objectif</a>
+    {% endif %}
+</section>

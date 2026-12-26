@@ -2,18 +2,32 @@
 
 namespace App\Service\Course\Reader;
 
+use App\Service\Course\CourseDates;
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedLine;
 use App\Model\CourseParsedPayment;
+use App\Service\Course\CourseDepositRule;
 
-/**
- * Outils communs aux lecteurs de tickets: montants, dates, moyens de paiement, remises.
- */
+/** Outils communs aux lecteurs de tickets: montants, dates, moyens de paiement, remises. */
 abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
 {
     /** Un montant, avec les defauts courants de la lecture optique ("39, 00", "9. 99"). */
     protected const M = '\d{1,4}\s?[.,]\s?\d{2}(?!\d)';
+
+    /** Un montant d'au moins mille, avec son separateur de milliers (« 1 299,00 », « 1.299,00 »). */
+    protected const THOUSANDS = '(?<![\d.,])[1-9]\d{0,2}(?:(?:(?: |\x{A0}|\x{202F})\d{3})+[.,]\d{2}|(?:\.\d{3})+,\d{2})(?!\d)';
+
+    /**
+     * Code de TVA imprime apres le montant d'une ligne, ou rien: une ou deux capitales (« A », « AT »), une lettre et un
+     * chiffre (« T1 »), une valeur entre parentheses (« (A) », « (1) »), un taux (« 20% », « 5,5 % »).
+     *
+     * Une unite de mesure n'est pas un code: « COCA 1,50 L » et « AMPOULE 4,50 W » portent une contenance ou une puissance.
+     */
+    protected const VAT_CODE = '(?-i:\s*(?:\(\s?(?:[A-Za-z]{1,2}|[A-Za-z]?\d{1,2}|\d{1,2}(?:[.,]\d{1,2})?\s?%)\s?\)|\d{1,2}(?:[.,]\d{1,2})?\s?%|\*?(?!(?:[LGHMVWX]\d?|KG|GR|CL|ML|DL|LT|CM|MM|KM|KW)(?![\p{L}\d]))(?:[A-ZÀ]{1,2}|[A-Z]\d|[a-dà])\*?|\*))?';
+
+    /** Le mot « Total », avec une lettre mal lue (« Totai », « Totat », « T0TAL »); sans egard a la casse. */
+    protected const TOTAL_WORD = 'T[O0]TA[L1IT]';
 
     private const MONTHS = [
         'janvier' => 1, 'fevrier' => 2, 'mars' => 3, 'avril' => 4, 'mai' => 5, 'juin' => 6, 'juillet' => 7,
@@ -34,7 +48,18 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
 
     protected function money(string $value): float
     {
+        $value = str_replace(["\u{A0}", "\u{202F}"], '', $value);
+        if (preg_match('/\.\d{3}(?:\.\d{3})*,/', $value) === 1) {
+            $value = str_replace('.', '', $value);
+        }
+
         return (float) str_replace(',', '.', preg_replace('/\s+/', '', $value) ?? $value);
+    }
+
+    /** Premier montant d'une ligne de total, milliers compris; null quand la ligne n'en porte pas. */
+    protected function amountIn(string $line): ?float
+    {
+        return preg_match('/(' . self::THOUSANDS . '|' . self::M . ')/u', $line, $m) === 1 ? $this->money($m[1]) : null;
     }
 
     protected function fold(string $value): string
@@ -71,13 +96,27 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         ?string $barcode = null,
         string $kind = CourseReceiptLine::KIND_PRODUCT,
     ): CourseParsedLine {
+        if ($unit === CourseProduct::UNIT_PIECE && $unitPrice !== null) {
+            $quantity = $this->pieces($quantity, $unitPrice, $lineTotal);
+        }
         if ($confidence === null) {
-            $confidence = $unitPrice !== null && abs(round($quantity * $unitPrice, 2) - $lineTotal) < 0.02
+            $confidence = $unitPrice !== null && CourseParsedLine::multiplies($quantity, $unit, $unitPrice, $lineTotal)
                 ? CourseReceiptLine::CONFIDENCE_HIGH
                 : CourseReceiptLine::CONFIDENCE_MEDIUM;
         }
 
         return new CourseParsedLine($label, $quantity, $unit, $unitPrice, round($lineTotal, 2), $confidence, round($discount, 2), $kind, $barcode);
+    }
+
+    /**
+     * Nombre de pieces d'une ligne: un « 1 » lu avec un chiffre de plus (« 71 ») vaut 1 quand le prix a l'unite est aussi
+     * le montant de la ligne. Toute autre quantite est rendue telle que lue.
+     */
+    protected function pieces(float $quantity, float $unitPrice, float $lineTotal): float
+    {
+        $extraDigit = $quantity > 10 && $quantity < 100 && fmod($quantity, 10.0) === 1.0;
+
+        return $extraDigit && $lineTotal >= 0.005 && abs($unitPrice - $lineTotal) < 0.005 ? 1.0 : $quantity;
     }
 
     protected function piece(string $label, float $total, ?string $confidence = null, ?string $barcode = null): CourseParsedLine
@@ -97,6 +136,12 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         if ($amount < 0.005) {
             return;
         }
+        if (CourseDepositRule::reads($label)) {
+            // Une consigne rendue n'est pas une remise sur l'article precedent: une ligne de consigne a part, negative.
+            $lines[] = $this->deposit($label, 1.0, -$amount);
+
+            return;
+        }
         for ($index = count($lines) - 1; $index >= 0; --$index) {
             $line = $lines[$index];
             if ($line->kind !== CourseReceiptLine::KIND_PRODUCT) {
@@ -113,9 +158,10 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
     }
 
     /**
-     * Remise annoncee apres les articles avec le debut du nom du produit ("Jambon 2e-50 -1,28"): elle va
-     * sur le produit de ce nom, en preferant celui achete en plusieurs exemplaires. Sans produit de ce
-     * nom, elle devient une ligne d'ajustement.
+     * Remise annoncee apres les articles avec le debut du nom du produit ("Jambon 2e-50 -1,28"): elle va sur le produit
+     * de ce nom, en preferant celui achete en plusieurs exemplaires.
+     *
+     * Sans produit de ce nom, elle devient une ligne d'ajustement.
      *
      * @param CourseParsedLine[] $lines
      */
@@ -159,9 +205,22 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         return new CourseParsedLine($label, 1.0, CourseProduct::UNIT_PIECE, null, round($amount, 2), CourseReceiptLine::CONFIDENCE_MEDIUM, 0.0, CourseReceiptLine::KIND_ADJUSTMENT);
     }
 
-    protected function deposit(string $label, float $quantity, float $total): CourseParsedLine
+    /**
+     * Ligne de consigne, negative quand elle est rendue.
+     *
+     * @param float|null $unitPrice prix a l'unite imprime, garde tel quel: la ligne est a verifier quand il ne redonne pas
+     *     le montant; null quand le ticket n'en porte pas
+     */
+    protected function deposit(string $label, float $quantity, float $total, ?float $unitPrice = null, ?string $confidence = null): CourseParsedLine
     {
-        return new CourseParsedLine($label, $quantity, CourseProduct::UNIT_PIECE, $quantity > 0 ? round($total / $quantity, 4) : null, round($total, 2), CourseReceiptLine::CONFIDENCE_HIGH, 0.0, CourseReceiptLine::KIND_DEPOSIT);
+        if ($unitPrice !== null) {
+            $quantity = $this->pieces($quantity, abs($unitPrice), abs($total));
+            // Le prix a l'unite porte le signe du montant.
+            $unitPrice = $total < 0 ? -abs($unitPrice) : $unitPrice;
+            $confidence ??= CourseParsedLine::multiplies($quantity, CourseProduct::UNIT_PIECE, $unitPrice, $total) ? CourseReceiptLine::CONFIDENCE_HIGH : CourseReceiptLine::CONFIDENCE_MEDIUM;
+        }
+
+        return new CourseParsedLine($label, $quantity, CourseProduct::UNIT_PIECE, $unitPrice ?? ($quantity > 0 ? round($total / $quantity, 4) : null), round($total, 2), $confidence ?? CourseReceiptLine::CONFIDENCE_HIGH, 0.0, CourseReceiptLine::KIND_DEPOSIT);
     }
 
     protected function payment(string $label, float $amount): CourseParsedPayment
@@ -208,8 +267,10 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
     }
 
     /**
-     * Monnaie rendue annoncee entre deux lignes du pied de ticket. Tous les lecteurs la retirent du
-     * paiement en especes: sans cela le paiement lu serait la somme remise (20,00) et non la somme payee.
+     * Monnaie rendue annoncee entre deux lignes du pied de ticket.
+     *
+     * Tous les lecteurs la retirent du paiement en especes: sans cela le paiement lu serait la somme remise (20,00) et
+     * non la somme payee.
      *
      * @param string[] $lines
      */
@@ -227,8 +288,9 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
 
     /**
      * Premiere date du texte; une date suivie d'une heure passe devant (c'est l'horodatage de la vente).
-     * Les dates d'une periode de promotion ou de validite sont ignorees: sans date de vente lisible, la
-     * date reste vide et la relecture la demande.
+     *
+     * Les dates d'une periode de promotion ou de validite sont ignorees: sans date de vente lisible, la date reste vide
+     * et la relecture la demande.
      *
      * @param string[] $lines
      */
@@ -286,12 +348,8 @@ abstract class AbstractReceiptReader implements CourseReceiptReaderInterface
         if ($year < 100) {
             $year += 2000;
         }
-        if ($year < 2000 || !checkdate($month, $day, $year)) {
-            return null;
-        }
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', sprintf('%04d-%02d-%02d', $year, $month, $day));
 
-        return $date instanceof \DateTimeImmutable && $date <= new \DateTimeImmutable('+1 day') ? $date : null;
+        return CourseDates::purchase(CourseDates::of($year, $month, $day));
     }
 
     /**

@@ -13,6 +13,7 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
 (new Dotenv())->bootEnv(dirname(__DIR__, 2) . '/.env');
+require dirname(__DIR__) . '/real_base_guard.php';
 
 final class E2eFixtureLoader extends KernelTestCase
 {
@@ -52,7 +53,7 @@ final class E2eFixtureLoader extends KernelTestCase
         }
         $entityManager->flush();
 
-        file_put_contents(dirname(__DIR__, 2) . '/var/e2e-fixture.json', json_encode([
+        file_put_contents(getenv('E2E_FIXTURE') ?: dirname(__DIR__, 2) . '/var/e2e-fixture.json', json_encode([
             'account' => $account->getPublicId(),
             'category' => $category->getPublicId(),
         ], JSON_THROW_ON_ERROR));

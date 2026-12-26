@@ -74,11 +74,13 @@ final class ArchiveController extends AbstractController
     ): Response {
         $user = $this->getUser();
 
+        $archivedTransactions = $transactions->findArchivedForUser($user);
+
         // Rangees par espace. « limits »: listes limitees aux plus recentes (le nombre affiche le dit).
         return $this->render('archives/index.html.twig', ['spaces' => [
             'Banque' => [
             'Comptes bancaires' => $accounts->findArchivedForUser($user),
-            'Opérations bancaires' => $transactions->findArchivedForUser($user),
+            'Opérations bancaires' => $archivedTransactions,
             'Récurrences' => $recurring->findFilteredForUser($user, ['active' => false]),
             'Charges anticipées' => $anticipated->findStoppedForUser($user),
             'Catégories' => $categories->findArchivedForUser($user),
@@ -100,11 +102,12 @@ final class ArchiveController extends AbstractController
             'Courses' => [
             'Tickets de courses' => $courseReceipts->findArchivedForUser($user),
             'Magasins' => $courseStores->findArchivedForUser($user),
-            'Produits' => $courseProducts->findArchivedForUser($user),
+            'Articles' => $courseProducts->findArchivedForUser($user),
             'Listes de courses' => $courseShoppingLists->findArchivedForUser($user),
             ],
         ],
             'limits' => ['Opérations bancaires' => 200, 'Règles de catégorisation' => 200, 'Gardes' => 200, 'Indisponibilités' => 200, 'Documents privés' => 200],
+            'transactionFiles' => $attachments->namesByTransaction($user, $archivedTransactions),
             'accountManager' => $accountManager,
             'transactionManager' => $transactionManager,
             'attachmentManager' => $attachmentManager,

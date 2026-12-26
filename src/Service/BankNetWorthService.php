@@ -110,7 +110,7 @@ final class BankNetWorthService
             return ['labels' => [], 'values' => []];
         }
 
-        // Comptes: solde d'aujourd'hui, puis on remonte le temps en retirant les mouvements de chaque mois.
+        // Comptes: solde d'aujourd'hui, puis soldes anterieurs obtenus en retirant les mouvements de chaque mois.
         $sums = $this->reporting->realSumsByAccount($user);
         $monthlyNet = $this->reporting->monthlyNetByAccount($user, $firstMonth, $today);
         $accountsNow = 0.0;
@@ -168,7 +168,7 @@ final class BankNetWorthService
                 $assetsValue += $serie['sign'] * ($known ?? 0.0);
             }
             $values[$month] = round($accountsBalance + $assetsValue - $loansRemaining, 2);
-            // Passage au mois precedent: on annule les mouvements du mois courant.
+            // Passage au mois precedent: les mouvements du mois courant sont retires.
             $accountsBalance -= $netByMonth[$month];
             $loansRemaining += $paidByMonth[$month];
         }

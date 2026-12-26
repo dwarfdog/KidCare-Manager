@@ -46,14 +46,14 @@ final class CourseBankMatcher
      * prets). Les operations dans la fenetre de dates sont "proposees"; celle que le ticket porte deja
      * est "courante".
      *
-     * Une operation deja portee en partie par d'autres tickets compte pour ce qu'il lui reste: celle de
-     * 14,36 euros dont 13,28 sont deja pris peut porter un ticket de 1,08 ("shared" est alors vrai).
+     * Une operation deja portee en partie par d'autres tickets compte pour ce qu'il lui reste: celle de 30 euros dont
+     * 20 sont deja pris peut porter un ticket de 10 ("shared" est alors vrai).
      *
      * $keep designe l'operation que ce paiement porte deja: elle reste proposee, en tete, meme quand le
      * montant du paiement a change depuis ("difference" dit alors de combien). Sans cela, corriger le
      * total d'un ticket confirme ferait detacher ou supprimer son operation au profit d'une nouvelle.
-     * "editable" est vrai quand le ticket a cree cette operation et que rien ne la fige: elle prendra
-     * le nouveau montant a l'enregistrement.
+     * "editable" est vrai quand le ticket a cree cette operation, la porte seul, et que rien ne la fige: elle prendra
+     * le montant, la date et le compte du ticket a l'enregistrement.
      *
      * @return list<array{transaction: BankTransaction, proposed: bool, current: bool, gap: int, shared: bool, difference: float, editable: bool}>
      */
@@ -82,7 +82,7 @@ final class CourseBankMatcher
                 'gap' => $gap,
                 'shared' => $taken >= 0.005,
                 'difference' => 0.0,
-                'editable' => false,
+                'editable' => $this->follows($receipt, $transaction, $taken),
             ];
         }
         foreach ($keep !== null && $receipt !== null ? $receipt->getPayments() : [] as $payment) {
@@ -100,7 +100,7 @@ final class CourseBankMatcher
                 'gap' => $gap,
                 'shared' => $taken >= 0.005,
                 'difference' => round($transaction->getAbsoluteAmount() - $taken - $amount, 2),
-                'editable' => !$payment->isAttachedExisting() && !$this->isFrozen($transaction),
+                'editable' => $this->follows($receipt, $transaction, $taken),
             ];
             break;
         }
@@ -257,7 +257,7 @@ final class CourseBankMatcher
             foreach ($words as $word) {
                 $named = $named || str_contains($label, $word);
             }
-            // Sans le nom de l'enseigne dans le libelle, seul un ecart d'un euro au plus merite d'etre montre.
+            // Sans le nom de l'enseigne dans le libelle, seul un ecart d'un euro au plus est montre.
             if (!$named && abs($difference) > 1.0) {
                 continue;
             }
@@ -268,16 +268,37 @@ final class CourseBankMatcher
         return array_slice($found, 0, 3);
     }
 
-    /** Date de la plus ancienne operation reelle de l'utilisateur: avant elle, la Banque ne sait rien. */
+    /**
+     * Date de la plus ancienne operation reelle de l'utilisateur: avant elle, la Banque ne contient aucune operation
+     * reelle.
+     */
     public function firstOperationDate(User $user): ?\DateTimeImmutable
     {
         return $this->transactions->firstRealDate($user);
     }
 
-    /** Une depense non archivee, qui n'est pas un virement entre comptes. */
+    /**
+     * Une depense non archivee, qui n'est ni un virement entre comptes ni la reservation d'une charge anticipee (un
+     * montant prevu, jamais debite, qui disparait a la fin de sa periode).
+     */
     public function canCarry(BankTransaction $transaction): bool
     {
-        return !$transaction->isArchived() && !$transaction->isTransfer() && $transaction->getAmount() < 0;
+        return !$transaction->isArchived() && !$transaction->isTransfer() && !$transaction->isAnticipatedReservation() && $transaction->getAmount() < 0;
+    }
+
+    /** Operation creee par ce ticket, qu'il porte seul et que rien ne fige: elle suit ses corrections. */
+    private function follows(?CourseReceipt $receipt, BankTransaction $transaction, float $carriedByOthers): bool
+    {
+        if ($carriedByOthers >= 0.005 || $this->isFrozen($transaction) || $transaction->isArchived() || $transaction->isTransfer()) {
+            return false;
+        }
+        foreach ($receipt?->getPayments() ?? [] as $payment) {
+            if ($payment->getBankTransaction() === $transaction) {
+                return !$payment->isAttachedExisting();
+            }
+        }
+
+        return false;
     }
 
     /**

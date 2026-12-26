@@ -1,14 +1,25 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 import Cropper from 'cropperjs';
-import { holdFocus } from '../lib/dialog';
-import { SENT_MAX_SIDE, WORK_MAX_SIDE, canvasToJpeg, decodeImage, drawScaled, isImageFile, jpegName, putFile, sizeLabel } from '../lib/image';
+import { holdFocus, isTop } from '../lib/dialog';
+import { isOffline } from '../lib/courses_queue';
+import { decimalText } from '../lib/money-text';
+import { WORK_SHORT_SIDE, canvasToJpeg, decodeImage, drawScaled, isImageFile, isTooTallToReduce, jpegName, putFile, receiptSize, sizeLabel } from '../lib/image';
+
+// Plus grand cote lu par la lecture optique, comme CourseReceiptFilePreparer::READ_MAX_SIDE. Part de l'ecran que l'image
+// occupe a l'ouverture: les poignees du cadre, posees sur ses bords, restent a portee du doigt.
+const READ_MAX_SIDE = 32767;
+const SHOWN_SHARE = 0.96;
+const sizeText = (width, height) => width + ' × ' + height + ' pixels';
 
 // Envoi d'un ticket en photo (templates/courses/upload.html.twig):
-//  - « Photographier » ouvre l'appareil photo du telephone; le champ fichier du formulaire choisit une photo ou un fichier;
+//  - « Photographier » ouvre l'appareil photo du telephone; le champ fichier du formulaire choisit une photo ou un
+//    fichier;
 //  - la photo s'ouvre dans un ecran de recadrage (tourner, redresser, cadrer) puis part en JPEG reduit;
 //  - une photo que le navigateur ne sait pas lire (HEIC hors Safari) part telle quelle: l'envoi n'echoue jamais;
-//  - un fichier partage vers l'application (service worker, public/sw.js) arrive ici aussi.
+//  - un fichier partage vers l'application (service worker, public/sw.js) arrive ici aussi;
+//  - sans reseau au moment d'envoyer, le fichier est garde sur l'appareil (assets/lib/offline.js) et part seul au
+//    retour du reseau, puis en est retire (ecran « Hors ligne »: combien attendent, en retirer un).
 // Le formulaire reste celui de Symfony: ce controleur ne fait que remplacer le fichier du champ.
 export default class extends Controller {
     static targets = ['input', 'camera', 'dialog', 'stage', 'angle', 'angleLabel', 'status', 'validate', 'busy'];
@@ -18,16 +29,45 @@ export default class extends Controller {
         this.cropper = null;
         this.original = null;
         this.fineAngle = 0;
-        // Le champ change aussi quand on y remet le JPEG: seuls les choix de l'utilisateur ouvrent le recadrage.
+        // Le champ emet aussi « change » quand le JPEG y est replace: seul un fichier choisi a la main ouvre le
+        // recadrage.
         this.ignoreChange = false;
-        if (this.sharedValue) this.takeShared();
+        this.onSubmit = (event) => this.keepOffline(event);
+        this.element.addEventListener('submit', this.onSubmit);
+        if (this.sharedValue) this.takeShared(new URL(window.location.href).searchParams.get('partage') === 'perdu');
     }
 
     disconnect() {
+        this.element.removeEventListener('submit', this.onSubmit);
         this.close();
     }
 
-    // --- Entrees ---
+    // Sans reseau au moment d'envoyer: le ticket attend sur l'appareil au lieu d'etre perdu.
+    async keepOffline(event) {
+        const file = this.hasInputTarget ? this.inputTarget.files?.[0] : null;
+        if (!isOffline() || !file || event.defaultPrevented) return;
+        event.preventDefault();
+        let offline = null;
+        try {
+            offline = await import('../lib/offline');
+            // Le compte et le profil d'import choisis partent avec lui (leurs identifiants seuls restent sur
+            // l'appareil).
+            const chosen = (field) => this.element.querySelector('select[name$="[' + field + ']"]')?.value || '';
+            const choices = { bankAccount: chosen('account'), profile: chosen('importProfile'), asSent: this.element.querySelector('input[name$="[asSent]"]')?.value === '1' };
+            await offline.addPhoto(file, choices);
+            this.inputTarget.value = '';
+            const kept = [choices.bankAccount ? 'le compte choisi' : '', choices.profile ? 'le profil d\'import choisi' : ''].filter(Boolean).join(' et ');
+            this.status('Sans réseau : le ticket est gardé sur cet appareil' + (kept ? ', avec ' + kept : '') + '. Il partira seul au retour du réseau, puis sera retiré de l\'appareil.');
+        } catch (error) {
+            const what = 'Sans réseau, et ce ticket n\'a pas pu être gardé sur cet appareil';
+            const otherwise = ' : réessayez quand le réseau sera revenu.';
+            this.status(error && error.code === 'trop-lourd'
+                ? 'Ce fichier dépasse 20 Mo : le serveur le refuserait, il n\'a pas été gardé sur cet appareil.'
+                : (offline ? await offline.notKept(what, error, otherwise) : what + otherwise), true);
+        }
+    }
+
+    // Entrees.
 
     openCamera() {
         this.cameraTarget.click();
@@ -43,6 +83,8 @@ export default class extends Controller {
 
     async handle(file) {
         this.original = file;
+        this.originalSize = null;
+        this.markAsSent(false);
         if (!isImageFile(file)) {
             // PDF, texte, tableur: rien a preparer, le fichier part tel quel.
             this.keepAsIs(file, '');
@@ -57,9 +99,40 @@ export default class extends Controller {
             return;
         }
         this.status('');
-        this.work = drawScaled(decoded, WORK_MAX_SIDE);
+        this.originalSize = { width: decoded.width, height: decoded.height };
+        const tall = isTooTallToReduce(decoded.width, decoded.height);
+        const work = receiptSize(decoded.width, decoded.height, WORK_SHORT_SIDE);
+        if (this.isTooLong(tall ? this.originalSize : work)) {
+            decoded.source.close?.();
+            this.refuseTooLong();
+            return;
+        }
+        if (tall) {
+            decoded.source.close?.();
+            this.keepAsIs(file, 'Image très haute (' + decoded.width + ' × ' + decoded.height + ' pixels) : réduite, elle se lirait moins bien. Elle sera envoyée telle quelle, sans réduction ni recadrage.');
+            return;
+        }
+        this.work = drawScaled(decoded, work);
         decoded.source.close?.();
         this.openCrop();
+    }
+
+    isTooLong(size) {
+        return size !== null && Math.max(size.width, size.height) > READ_MAX_SIDE;
+    }
+
+    // Le serveur refuserait ce fichier: il n'est pas envoye, et le motif reste ecrit sur la page.
+    refuseTooLong() {
+        const { width, height } = this.originalSize;
+        this.cancel();
+        this.markAsSent(false);
+        this.status('Cette image fait ' + sizeText(width, height) + ' : la lecture optique s\'arrête à ' + decimalText(READ_MAX_SIDE, 0) + ' pixels de côté. Envoyez plutôt le ticket en PDF.', true);
+    }
+
+    // Champ cache du formulaire: « 1 » quand le serveur doit garder l'image telle quelle.
+    markAsSent(value) {
+        const field = this.element.querySelector('input[name$="[asSent]"]');
+        if (field) field.value = value ? '1' : '';
     }
 
     // Le fichier du champ est celui choisi, sans retouche.
@@ -72,8 +145,13 @@ export default class extends Controller {
         this.status(message || ('Fichier prêt : ' + file.name + ' (' + sizeLabel(file.size) + ').'), Boolean(message));
     }
 
-    // Fichier partage vers l'application: le service worker l'a garde en cache, on le retrouve ici.
-    async takeShared() {
+    // Fichier partage vers l'application: le service worker l'a garde en cache, il est repris ici. lost: il n'a pas pu
+    // l'etre.
+    async takeShared(lost) {
+        if (lost) {
+            this.status('Le fichier partagé n\'a pas pu être repris : il n\'y a peut-être plus assez de place sur cet appareil. Choisissez-le ici.', true);
+            return;
+        }
         try {
             const cache = await caches.open('courses-partage');
             const response = await cache.match('/partage/fichier');
@@ -87,7 +165,7 @@ export default class extends Controller {
         }
     }
 
-    // --- Recadrage ---
+    // Recadrage.
 
     openCrop() {
         this.dialogTarget.classList.remove('hidden');
@@ -106,13 +184,14 @@ export default class extends Controller {
                 + '<cropper-image rotatable translatable initial-center-size="contain"></cropper-image>'
                 + '<cropper-shade hidden></cropper-shade>'
                 + '<cropper-handle action="select" plain></cropper-handle>'
-                + '<cropper-selection initial-coverage="0.96" movable resizable>'
+                + '<cropper-selection precise movable resizable>'
                 + '<cropper-grid role="grid" covered></cropper-grid>'
                 + '<cropper-handle action="move" theme-color="rgba(255,255,255,0.2)"></cropper-handle>'
                 + ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].map((side) => '<cropper-handle action="' + side + '-resize"></cropper-handle>').join('')
                 + '</cropper-selection></cropper-canvas>',
         });
-        if (!this.release) this.release = holdFocus(this.dialogTarget, this.validateTarget);
+        this.recenter();
+        if (!this.release) this.release = holdFocus(this.dialogTarget, this.validateTarget, () => this.cancel());
     }
 
     quarter(event) {
@@ -121,7 +200,7 @@ export default class extends Controller {
         this.recenter();
     }
 
-    // Curseur d'inclinaison fine: on tourne de l'ecart avec la valeur d'avant.
+    // Curseur d'inclinaison fine: la rotation appliquee est l'ecart avec la valeur precedente.
     tilt() {
         const wanted = Number(this.angleTarget.value);
         const delta = wanted - this.fineAngle;
@@ -130,8 +209,49 @@ export default class extends Controller {
         if (delta !== 0) this.cropper?.getCropperImage()?.$rotate(delta + 'deg');
     }
 
-    recenter() {
-        this.cropper?.getCropperImage()?.$center('contain');
+    // Image entiere a l'ecran, cadre pose sur ses bords. Le cadre se mesure sur l'image une fois chargee et centree.
+    async recenter() {
+        const cropper = this.cropper;
+        const image = cropper?.getCropperImage();
+        if (!image) return;
+        await image.$ready();
+        if (this.cropper !== cropper) return;
+        image.$center('contain');
+        image.$transform(SHOWN_SHARE, 0, 0, SHOWN_SHARE, 0, 0);
+        this.setFrame(this.imageBox());
+    }
+
+    // Rectangle de l'image dans le repere du cadre. Sa taille vient de la matrice: celle que donne le navigateur est
+    // arrondie, ce qui ferait perdre une rangee de points a une grande image montree en petit.
+    imageBox() {
+        const image = this.cropper.getCropperImage();
+        const shown = image.getBoundingClientRect();
+        const canvas = this.cropper.getCropperCanvas().getBoundingClientRect();
+        const [a, b, c, d] = image.$getTransform();
+        const width = Math.abs(a) * this.work.width + Math.abs(c) * this.work.height;
+        const height = Math.abs(b) * this.work.width + Math.abs(d) * this.work.height;
+        return { x: (shown.left + shown.right - width) / 2 - canvas.left, y: (shown.top + shown.bottom - height) / 2 - canvas.top, width, height };
+    }
+
+    setFrame({ x, y, width, height }) {
+        this.cropper.getCropperSelection().$change(x, y, width, height);
+    }
+
+    // Un cadre qui depasse l'image est ramene a ses bords; sans rien de commun avec elle, il la reprend entiere.
+    clipFrame() {
+        const box = this.imageBox();
+        const frame = this.cropper.getCropperSelection();
+        const x = Math.max(box.x, frame.x);
+        const y = Math.max(box.y, frame.y);
+        const width = Math.min(box.x + box.width, frame.x + frame.width) - x;
+        const height = Math.min(box.y + box.height, frame.y + frame.height) - y;
+        const kept = width > 0 && height > 0 ? { x, y, width, height } : box;
+        // En points entiers de l'image: une fraction de point ferait retrecir l'autre cote d'une rangee au dessin.
+        const [a, b] = this.cropper.getCropperImage().$getTransform();
+        const shown = Math.hypot(a, b) || 1;
+        const points = { width: Math.max(1, Math.floor(kept.width / shown + 0.01)), height: Math.max(1, Math.floor(kept.height / shown + 0.01)) };
+        this.setFrame({ x: kept.x, y: kept.y, width: points.width * shown, height: points.height * shown });
+        return points;
     }
 
     // « Valider »: la partie cadree, a l'endroit, part en JPEG reduit.
@@ -142,20 +262,18 @@ export default class extends Controller {
         this.validateTarget.disabled = true;
         this.busyTarget.classList.remove('hidden');
         try {
-            // La selection est mesuree a l'ecran: la matrice de l'image donne son facteur d'affichage
-            // (rotation comprise), pour ressortir la partie cadree a la finesse de l'image de travail.
-            const [a, b] = image.$getTransform();
-            const shown = Math.hypot(a, b) || 1;
-            const width = Math.max(1, Math.round(selection.width / shown));
-            const height = Math.max(1, Math.round(selection.height / shown));
-            const canvas = await selection.$toCanvas({ width, height });
-            const { blob, width: w, height: h } = await canvasToJpeg(canvas, SENT_MAX_SIDE);
+            await image.$ready();
+            const { width, height } = this.clipFrame();
+            // Partie cadree, ressortie a la finesse de l'image de travail. La marge evite que l'arrondi de la librairie,
+            // toujours vers le bas, retire une rangee de points.
+            const canvas = await selection.$toCanvas({ width: width + 0.01, height: height + 0.01 });
+            const { blob, width: w, height: h } = await canvasToJpeg(canvas);
             const file = new File([blob], jpegName(), { type: 'image/jpeg', lastModified: Date.now() });
             this.ignoreChange = true;
             putFile(this.inputTarget, file);
             this.ignoreChange = false;
             const before = this.original ? ' (photo d\'origine : ' + sizeLabel(this.original.size) + ')' : '';
-            this.status('Photo prête : ' + w + ' × ' + h + ' pixels, ' + sizeLabel(blob.size) + before + '.');
+            this.status('Photo prête : ' + sizeText(w, h) + ', ' + sizeLabel(blob.size) + before + '.');
             this.close();
         } catch (error) {
             this.status('La photo n\'a pas pu être préparée : elle sera envoyée telle quelle.', true);
@@ -169,12 +287,17 @@ export default class extends Controller {
 
     // « Sans retouche »: le fichier d'origine.
     asIs() {
+        if (this.originalSize && this.isTooLong(this.originalSize)) {
+            this.refuseTooLong();
+            return;
+        }
         if (this.original) this.keepAsIs(this.original, '');
+        this.markAsSent(true);
         this.close();
     }
 
     cancel() {
-        // Annuler vide le champ: pas de fichier choisi, pas d'envoi par megarde.
+        // Annuler vide le champ: aucun fichier choisi, donc aucun envoi involontaire.
         if (this.hasInputTarget) this.inputTarget.value = '';
         if (this.hasCameraTarget) this.cameraTarget.value = '';
         this.original = null;
@@ -197,7 +320,7 @@ export default class extends Controller {
     }
 
     escape(event) {
-        if (event.key === 'Escape' && this.cropper) this.cancel();
+        if (event.key === 'Escape' && this.cropper && isTop(this.dialogTarget)) this.cancel();
     }
 
     status(text, warning = false) {

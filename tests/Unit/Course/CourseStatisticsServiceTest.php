@@ -4,24 +4,16 @@ namespace App\Tests\Unit\Course;
 
 use App\Entity\BankRecurringRule;
 use App\Entity\User;
-use App\Repository\BankAccountRepository;
 use App\Repository\BankRecurringRuleRepository;
-use App\Repository\BankTransactionRepository;
 use App\Repository\CourseReceiptRepository;
-use App\Service\BankAccountManager;
-use App\Service\BankAuditLogger;
 use App\Service\BankEncryptionService;
-use App\Service\BankRecurringSchedule;
-use App\Service\BankStatisticsService;
+use App\Service\BankPayPeriods;
 use App\Service\Course\CourseStatisticsService;
-use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
 
 /**
- * La periode de la depense Courses suit la periode de vie de la Banque (dernier salaire -> veille du
- * prochain) plutot que le mois civil, avec repli sur le mois civil si aucun repere de salaire n'est
- * configure (voir App\Service\BankStatisticsService::previousSalaryDate()/nextSalaryDate()).
+ * La periode de la depense Courses est la periode de paie de la Banque (App\Service\BankPayPeriods, du salaire a la
+ * veille du suivant) plutot que le mois civil, avec repli sur le mois civil sans salaire ni revenu mensuel.
  *
  * dashboard() fige "aujourd'hui" en interne (new \DateTimeImmutable('today')), donc ces tests ancrent la
  * regle de recurrence sur la date du jour reelle (today = jour d'occurrence du salaire) plutot que sur
@@ -40,18 +32,17 @@ final class CourseStatisticsServiceTest extends TestCase
     {
         $user = new User();
         $today = new \DateTimeImmutable('today');
-        // La regle de salaire "tombe" aujourd'hui : par definition, aujourd'hui ouvre la periode courante.
+        // La regle de salaire "tombe" aujourd'hui: par definition, aujourd'hui ouvre la periode courante.
         $rule = (new BankRecurringRule())
             ->setStartDate($today)
             ->setFrequency(BankRecurringRule::FREQUENCY_MONTHLY)
             ->setSalaryReference(true);
+        (new \ReflectionProperty($rule, 'id'))->setValue($rule, 1);
 
-        // La fin de periode attendue vient du meme calendrier que le service (veille du prochain salaire):
-        // « +1 mois » de PHP deborde sur le mois suivant les 29, 30 et 31, ce qui ferait echouer le test ces jours-la.
-        $nextSalary = $this->bankStatistics([$rule])->nextSalaryDate($user, $today);
-        self::assertNotNull($nextSalary);
-        self::assertGreaterThan($today, $nextSalary);
-        $expectedEnd = $nextSalary->modify('-1 day');
+        // Veille du prochain salaire: le meme jour du mois suivant, ou son dernier jour (« +1 mois » de PHP deborderait
+        // les 29, 30 et 31).
+        $month = $today->modify('first day of next month');
+        $expectedEnd = $month->setDate((int) $month->format('Y'), (int) $month->format('m'), min((int) $today->format('j'), (int) $month->format('t')))->modify('-1 day');
 
         $receiptRepository = $this->createMock(CourseReceiptRepository::class);
         $receiptRepository->expects(self::once())->method('findConfirmedForUserPeriod')->with(
@@ -62,7 +53,7 @@ final class CourseStatisticsServiceTest extends TestCase
         $receiptRepository->method('findPendingReviewForUser')->willReturn([]);
         $receiptRepository->method('findConfirmedForUser')->willReturn([]);
 
-        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([$rule]), $this->createMock(\App\Repository\CourseReceiptPaymentRepository::class));
+        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->periods([$rule]), $this->createMock(\App\Repository\CourseReceiptPaymentRepository::class), $this->createMock(\App\Repository\CourseReceiptLineRepository::class));
         $dashboard = $service->dashboard($user);
 
         self::assertSame(sprintf('Période du %s au %s', $today->format('d/m'), $expectedEnd->format('d/m')), $dashboard['periodLabel']);
@@ -87,45 +78,29 @@ final class CourseStatisticsServiceTest extends TestCase
         // « dont hors Banque »: la somme des paiements de ces tickets qu'aucune operation de la Banque ne porte.
         $payments = $this->createMock(\App\Repository\CourseReceiptPaymentRepository::class);
         $payments->expects(self::once())->method('sumOutsideBank')->with($user, [])->willReturn(12.5);
-        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->bankStatistics([]), $payments);
+        $service = new CourseStatisticsService($receiptRepository, $this->encryption, $this->periods([]), $payments, $this->deposits($user));
         $dashboard = $service->dashboard($user);
 
         self::assertSame('Ce mois-ci', $dashboard['periodLabel']);
         self::assertSame(12.5, $dashboard['periodOutsideBank']);
+        self::assertSame(1.75, $dashboard['periodDeposits']);
+    }
+
+    /** « dont consignes payées »: les lignes de consigne des memes tickets. */
+    private function deposits(User $user): \App\Repository\CourseReceiptLineRepository
+    {
+        $lines = $this->createMock(\App\Repository\CourseReceiptLineRepository::class);
+        $lines->expects(self::once())->method('sumPaidDeposits')->with($user, [])->willReturn(1.75);
+
+        return $lines;
     }
 
     /** @param BankRecurringRule[] $rules */
-    private function bankStatistics(array $rules): BankStatisticsService
+    private function periods(array $rules): BankPayPeriods
     {
-        $recurringRuleRepository = $this->createMock(BankRecurringRuleRepository::class);
-        $recurringRuleRepository->method('findActiveForUser')->willReturn($rules);
+        $repository = $this->createMock(BankRecurringRuleRepository::class);
+        $repository->method('findActiveForUser')->willReturn($rules);
 
-        $auditLogger = new BankAuditLogger($this->createMock(EntityManagerInterface::class), new NullLogger());
-        $accountManager = new BankAccountManager(
-            $this->encryption,
-            $this->createMock(BankTransactionRepository::class),
-            $this->createMock(EntityManagerInterface::class),
-            $auditLogger,
-            new \App\Service\BankLoanStatementBook($this->createMock(\App\Repository\BankLoanStatementRepository::class), $this->createMock(BankTransactionRepository::class), $this->createMock(EntityManagerInterface::class)),
-        );
-
-        return new BankStatisticsService(
-            $this->createMock(BankAccountRepository::class),
-            $accountManager,
-            $this->createMock(BankTransactionRepository::class),
-            $recurringRuleRepository,
-            new BankRecurringSchedule(),
-            new \App\Repository\BankReportingRepository($this->createMock(\Doctrine\DBAL\Connection::class)),
-            $this->createMock(\App\Repository\BankCategoryRepository::class),
-            new \App\Service\BankLoanCalculator($this->createMock(BankAccountRepository::class), $accountManager, $this->createMock(BankTransactionRepository::class), new \App\Service\BankNaturalSorter()),
-            new \App\Service\BankNaturalSorter(),
-            new \App\Service\BankAnticipatedChargeReader(
-                $this->createMock(\App\Repository\BankAnticipatedChargeRepository::class),
-                $this->createMock(\App\Repository\BankAnticipatedSkipRepository::class),
-                $this->createMock(BankTransactionRepository::class),
-                new \App\Service\BankPayPeriods($this->createMock(BankRecurringRuleRepository::class), $this->createMock(\Doctrine\DBAL\Connection::class)),
-                new BankEncryptionService(base64_encode(str_repeat('b', 32))),
-            ),
-        );
+        return new BankPayPeriods($repository, $this->createMock(\Doctrine\DBAL\Connection::class));
     }
 }

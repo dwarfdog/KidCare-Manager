@@ -14,9 +14,14 @@ use Symfony\Component\Security\Core\Exception\CustomUserMessageAuthenticationExc
  * essayer les codes a six chiffres un par un. Chaque code faux (ou code de secours faux) est compte pour
  * le compte; a la limite, plus aucun code n'est examine jusqu'a la fin du delai. Un code juste remet le
  * compteur a zero.
+ *
+ * L'ecran du code ne reste ouvert que 5 minutes (duree de SchebTwoFactorBundle): passe ce delai, le mot de passe est
+ * redemande, et la page de connexion dit pourquoi (SecurityController::login()).
  */
 final class SecondStepSubscriber implements EventSubscriberInterface
 {
+    public const EXPIRED = 'second_step.expired';
+
     public function __construct(private readonly SecondStep $secondStep)
     {
     }
@@ -27,6 +32,7 @@ final class SecondStepSubscriber implements EventSubscriberInterface
             TwoFactorAuthenticationEvents::ATTEMPT => 'onAttempt',
             TwoFactorAuthenticationEvents::FAILURE => 'onFailure',
             TwoFactorAuthenticationEvents::COMPLETE => 'onComplete',
+            TwoFactorAuthenticationEvents::EXPIRED => 'onExpired',
         ];
     }
 
@@ -35,6 +41,13 @@ final class SecondStepSubscriber implements EventSubscriberInterface
         $user = $event->getToken()->getUser();
         if ($user instanceof User && ($minutes = $this->secondStep->blockedMinutes($user)) > 0) {
             throw new CustomUserMessageAuthenticationException(SecondStep::blockedMessage($minutes));
+        }
+    }
+
+    public function onExpired(TwoFactorAuthenticationEvent $event): void
+    {
+        if ($event->getRequest()->hasSession()) {
+            $event->getRequest()->getSession()->set(self::EXPIRED, true);
         }
     }
 

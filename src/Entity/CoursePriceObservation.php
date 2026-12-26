@@ -7,21 +7,24 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Un prix observe: UNE ligne par prix, quelle que soit sa source. C'est le seul releve des prix du module
- * Courses: le catalogue, la liste de courses, les courbes et la fiche d'un produit le lisent tous par
+ * Un prix observe: une ligne par prix, quelle que soit sa source. C'est le seul releve des prix du module Courses: le
+ * catalogue, la liste de courses, les courbes et la fiche d'un produit le lisent tous par
  * App\Service\Course\CoursePriceBook, donc affichent le meme prix.
  *
  * Sources:
  *  - « ticket »: une ligne d'un ticket confirme. Ecrite et tenue a jour toute seule a chaque changement
  *    du ticket (App\EventListener\CoursePriceObservationListener), jamais a la main;
  *  - « offer »: une offre saisie (App\Entity\CourseOffer), tenue a jour de la meme facon;
+ *  - « shelf »: un prix vu en rayon et saisi par l'utilisateur (App\Service\Course\CourseShelfPrices), sans achat;
  *  - « public »: un prix releve par d'autres (Open Prices), garde en copie locale;
- *  - « web »: un prix du jour trouve sur le site d'une enseigne.
+ *  - « web »: un prix du jour trouve sur le site d'une enseigne et accepte par l'utilisateur; « web_wait », en
+ *    attente de sa reponse, « web_no », refuse, et « web_none », cherche sans etre trouve, ne comptent jamais
+ *    (App\Service\Course\CourseDayPriceResult).
  *
- * La ligne garde ce qui a ete observe (prix, unite, date, magasin, libelle, contenance quand la source la
- * donne). Le prix au kilo ou au litre n'est PAS garde: il se calcule a la lecture, avec la contenance de
- * l'observation ou, a defaut, celle de la fiche produit. Corriger la contenance d'une fiche corrige donc
- * aussitot tous ses prix, sans rien recalculer en base.
+ * La ligne garde ce qui a ete observe (prix, unite, date, magasin, libelle, contenance quand la source la donne). Le
+ * prix au kilo ou au litre n'est pas garde: il se calcule a la lecture, avec la contenance de l'observation ou, a
+ * defaut, celle de la fiche produit. Corriger la contenance d'une fiche corrige donc aussitot tous ses prix, sans rien
+ * recalculer en base.
  */
 #[ORM\Entity(repositoryClass: CoursePriceObservationRepository::class)]
 #[ORM\Index(columns: ['user_id', 'source'], name: 'IDX_COURSE_PRICE_OBS_USER_SOURCE')]
@@ -33,10 +36,14 @@ class CoursePriceObservation
     public const SOURCE_OFFER = 'offer';
     public const SOURCE_PUBLIC = 'public';
     public const SOURCE_WEB = 'web';
+    public const SOURCE_WEB_WAITING = 'web_wait';
+    public const SOURCE_WEB_REFUSED = 'web_no';
+    public const SOURCE_WEB_NONE = 'web_none';
     /** Prix vu en rayon, saisi par l'utilisateur: compte comme le prix d'un ticket, sans etre un achat. */
     public const SOURCE_SHELF = 'shelf';
 
     public const ORIGIN_OPEN_PRICES = 'open_prices';
+    public const ORIGIN_DAY_PRICES = 'day_prices';
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -127,19 +134,22 @@ class CoursePriceObservation
     #[ORM\Column(type: Types::DECIMAL, precision: 10, scale: 3, nullable: true)]
     private ?string $unitCount = null;
 
-    /** Libelle du ticket (chiffre, comme sur la ligne du ticket). */
+    /**
+     * Libelle du ticket, chiffre comme sur la ligne du ticket; pour un prix du web, la remarque de Claude sur ce prix
+     * (chiffree aussi).
+     */
     #[ORM\Column(length: 2048, nullable: true)]
     private ?string $encryptedLabel = null;
 
     /** Nom de l'article tel que la source publique le donne (page du web). */
-    #[ORM\Column(length: 255, nullable: true)]
+    #[ORM\Column(name: 'encrypted_source_label', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $sourceLabel = null;
 
     /** Lieu du releve public, quand ce n'est pas un de ses magasins. */
-    #[ORM\Column(length: 160, nullable: true)]
+    #[ORM\Column(name: 'encrypted_place_name', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $placeName = null;
 
-    #[ORM\Column(length: 500, nullable: true)]
+    #[ORM\Column(name: 'encrypted_source_url', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $sourceUrl = null;
 
     #[ORM\Column(length: 8, nullable: true)]
@@ -341,6 +351,22 @@ class CoursePriceObservation
         return $this;
     }
 
+    /**
+     * Remarque de Claude sur un prix du web (chiffree); un prix de ticket y garde son libelle, ecrit par
+     * CoursePriceObservationWriter.
+     */
+    public function getEncryptedNote(): ?string
+    {
+        return $this->origin === self::ORIGIN_DAY_PRICES ? $this->encryptedLabel : null;
+    }
+
+    public function setEncryptedNote(string $encryptedNote): static
+    {
+        $this->encryptedLabel = $encryptedNote;
+
+        return $this;
+    }
+
     public function getPlaceName(): ?string
     {
         return $this->placeName;
@@ -392,6 +418,14 @@ class CoursePriceObservation
     public function getRecordedAt(): \DateTimeInterface
     {
         return $this->recordedAt;
+    }
+
+    /** Un prix note sans reseau et recu plus tard: l'heure ou il a ete vu, pas celle de son arrivee. */
+    public function setRecordedAt(\DateTimeInterface $recordedAt): static
+    {
+        $this->recordedAt = \DateTime::createFromInterface($recordedAt);
+
+        return $this;
     }
 
     /** Le meme prix vient d'etre relu a la source. */

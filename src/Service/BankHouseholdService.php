@@ -9,7 +9,7 @@ use App\Repository\BankReportingRepository;
 use Doctrine\DBAL\Connection;
 
 /**
- * Usage a deux: qui depense pour qui, et qui contribue aux charges communes.
+ * Repartition des depenses par personne et contributions aux charges communes.
  *
  * Vocabulaire: une operation est attribuee a une personne ou, a defaut, au foyer ("charge commune").
  * Un compte appartient a une personne ou, a defaut, au foyer ("compte commun").

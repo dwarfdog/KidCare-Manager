@@ -1,0 +1,18 @@
+[
+    {"count":6,"label":"œuf","text":"les 6 œufs"},
+    {"count":12,"label":null,"text":"les 12 pièces"},
+    {"count":3,"label":"Pièces","text":"les 3 pièces"},
+    {"count":2.5,"label":"œuf","text":"pour 2,5 œufs"},
+    {"count":1.5,"label":"tablette","text":"pour 1,5 tablette"},
+    {"count":2.125,"label":"gâteau","text":"pour 2,125 gâteaux"},
+    {"count":1500,"label":"feuille","text":"les 1 500 feuilles"},
+    {"count":1500.5,"label":"feuille","text":"pour 1 500,5 feuilles"},
+    {"count":4,"label":"rouleau de papier","text":"les 4 rouleaux de papier"},
+    {"count":4,"label":"ROULEAU","text":"les 4 ROULEAUX"},
+    {"count":4,"label":"ROULEAU de papier","text":"les 4 ROULEAUX de papier"},
+    {"count":6,"label":"ŒUF","text":"les 6 ŒUFS"},
+    {"count":6,"label":"Œuf","text":"les 6 Œufs"},
+    {"count":2,"label":"os","text":"les 2 os"},
+    {"count":2,"label":"NOIX","text":"les 2 NOIX"},
+    {"count":10,"label":" lavage ","text":"les 10 lavages"}
+]

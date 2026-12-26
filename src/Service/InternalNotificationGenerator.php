@@ -59,7 +59,7 @@ final class InternalNotificationGenerator
             $created += $this->add($user, 'document_expiry:' . $document->getPublicId(), 'document', 'Document arrivant à échéance', sprintf('Un document de %s arrive à échéance le %s.', $document->getNanny()?->getFullName(), $document->getExpiresAt()?->format('d/m/Y')), $this->urls->generate('app_nanny_documents', ['publicId' => $document->getNanny()?->getPublicId()]));
         }
         foreach ($this->payments->findUnpaidBeforeMonth($user, (new \DateTimeImmutable())->format('Y-m')) as $payment) {
-            $created += $this->add($user, 'payment_overdue:' . $payment->getPublicId(), 'payment', 'Mois à solder', sprintf('Le mois de %s de %s n\'est pas soldé : il reste %s € à verser.', \App\Twig\KidCareExtension::monthLabel($payment->getMonth()), $payment->getNannyDisplayName(), number_format(max(0.0, $payment->getRemainingAmount()), 2, ',', ' ')), $this->urls->generate('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]));
+            $created += $this->add($user, 'payment_overdue:' . $payment->getPublicId(), 'payment', 'Mois à solder', sprintf('Le mois de %s de %s n\'est pas soldé : il reste %s à verser.', \App\Twig\KidCareExtension::monthLabel($payment->getMonth()), $payment->getNannyDisplayName(), FrenchNumber::money(max(0.0, $payment->getRemainingAmount()))), $this->urls->generate('app_monthly_payment_show', ['publicId' => $payment->getPublicId()]));
         }
         $to = new \DateTimeImmutable('+90 days');
         foreach ($this->nannies->findAssignedToUser($user) as $nanny) {

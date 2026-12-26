@@ -49,8 +49,8 @@ final class BankRecurringRuleManager
     }
 
     /**
-     * Modifie une recurrence. Les occurrences prevues jamais retouchees sont remplacees par celles de
-     * la nouvelle regle; celles retouchees a la main sont conservees; le passe n'est jamais modifie.
+     * Modifie une recurrence. Les occurrences prevues non modifiees manuellement sont remplacees par celles de la
+     * nouvelle regle; celles modifiees manuellement sont conservees; le passe n'est jamais modifie.
      *
      * @param array<string, mixed> $data
      *

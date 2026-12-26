@@ -24,7 +24,7 @@ final class BankSavingsConverter
      *                                                il est alors corrige pour que le solde actuel du livret ne change pas
      * @param bool                      $updateRules  vrai pour que les recurrences concernees versent sur le livret
      *
-     * @return array{converted: int, skipped: int, net: float, rules: int}
+     * @return array{converted: int, skipped: int, net: float, rules: int, reasons: list<string>} reasons: motifs des operations ignorees
      */
     public function convert(User $user, iterable $transactions, BankAccount $savings, bool $keepBalance, bool $updateRules): array
     {
@@ -35,11 +35,13 @@ final class BankSavingsConverter
         $skipped = 0;
         $net = 0.0;
         $rules = [];
+        $reasons = [];
         foreach ($transactions as $transaction) {
             try {
                 $mirror = $this->transferManager->convertToTransfer($user, $transaction, $savings);
-            } catch (\InvalidArgumentException) {
+            } catch (\InvalidArgumentException $exception) {
                 ++$skipped;
+                $reasons[$exception->getMessage()] = true;
                 continue;
             }
             ++$converted;
@@ -65,6 +67,6 @@ final class BankSavingsConverter
             ]);
         }
 
-        return ['converted' => $converted, 'skipped' => $skipped, 'net' => $net, 'rules' => count($rules)];
+        return ['converted' => $converted, 'skipped' => $skipped, 'net' => $net, 'rules' => count($rules), 'reasons' => array_keys($reasons)];
     }
 }

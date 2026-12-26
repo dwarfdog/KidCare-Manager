@@ -20,7 +20,7 @@
         {{ ui.stat('Revenus récurrents', ui.eur(totals.income_monthly), 'par mois · ' ~ ui.eur(totals.income_yearly) ~ ' par an', 'text-emerald-700') }}
         {{ ui.stat('Charges récurrentes', ui.eur(totals.expense_monthly), 'par mois · ' ~ ui.eur(totals.expense_yearly) ~ ' par an', 'text-rose-700', 'Les mensualités de prêt ne sont pas des récurrences : elles sont comptées sur la page Prêts.') }}
         {{ ui.stat('Résultat récurrent par mois', ui.eur(totals.net_monthly, true), 'revenus récurrents moins charges récurrentes, avant prêts et dépenses variables', totals.net_monthly < 0 ? 'text-rose-700' : '') }}
-        {{ ui.stat('Part des revenus', totals.expense_share|number_format(1, ',', ' ') ~ ' %', 'des revenus récurrents partent en charges récurrentes') }}
+        {{ ui.stat('Part des revenus', totals.expense_share|decimal(1) ~ ' %', 'des revenus récurrents partent en charges récurrentes') }}
     </div>
 
     {% if charges.drift_count > 0 %}
@@ -30,28 +30,29 @@
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <section class="min-w-0 rounded-lg border border-slate-200 bg-white">
             <form method="get" class="flex flex-wrap items-end gap-2 border-b border-slate-200 px-5 py-3">
-                <label class="text-xs font-medium text-slate-600">Sens
-                    <select name="direction" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                <label class="min-w-0 max-w-full text-xs font-medium text-slate-600">Sens
+                    <select name="direction" class="mt-1 block max-w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
                         <option value="">Tous</option>
                         <option value="expense" {{ filters.direction == 'expense' ? 'selected' }}>Dépenses</option>
                         <option value="income" {{ filters.direction == 'income' ? 'selected' }}>Revenus</option>
                     </select>
                 </label>
-                <label class="text-xs font-medium text-slate-600">Compte
-                    <select name="account" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                <label class="min-w-0 max-w-full text-xs font-medium text-slate-600">Compte
+                    <select name="account" class="mt-1 block max-w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
                         <option value="">Tous</option>
                         {% for name, account in accounts %}<option value="{{ account.publicId }}" {{ filters.account == account.publicId ? 'selected' }}>{{ name }}</option>{% endfor %}
                     </select>
                 </label>
-                <label class="text-xs font-medium text-slate-600">Catégorie
-                    <select name="category" class="mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
+                <label class="min-w-0 max-w-full text-xs font-medium text-slate-600">Catégorie
+                    <select name="category" class="mt-1 block max-w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm" onchange="this.form.submit()">
                         <option value="">Toutes</option>
                         {{ ui.category_options(categoryGroups, filters.category) }}
                     </select>
                 </label>
                 {% if filters.direction or filters.account or filters.category %}<a href="{{ path('app_bank_recurring') }}" class="btn btn-secondary">Effacer</a>{% endif %}
             </form>
-            {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur telephone. #}
+            {# relative: sans lui, le texte sr-only d'un en-tete sort du conteneur defilant et elargit la page sur
+               telephone. #}
             <div class="relative overflow-x-auto">
                 <table data-controller="table-sort" class="min-w-full text-sm">
                     <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-500">
@@ -63,7 +64,7 @@
                                 <td class="max-w-[18rem] px-5 py-1.5">
                                     <span class="flex items-center gap-2">
                                         {% if row.category %}<span data-tippy-content="{{ row.category.name }}">{{ include('bank/_category_icon.html.twig', {icon: row.category.icon, color: row.category.color, size: 'h-4 w-4'}) }}</span>{% else %}<span class="inline-block h-4 w-4 rounded-full border border-dashed border-slate-300" data-tippy-content="Sans catégorie"></span>{% endif %}
-                                        <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
+                                        <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="tap-line truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a>
                                         {% if row.rule.salaryReference %}<span class="shrink-0 rounded-full bg-brand-50 px-1.5 py-0.5 text-xs font-medium text-brand-800" data-tippy-content="Repère de salaire : borne du reste à vivre">salaire</span>{% endif %}
                                         {% if row.rule.transferAccount %}<span class="shrink-0 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800" data-tippy-content="Virement interne : ce n'est pas une dépense"><i class="fa-solid fa-right-left text-xs"></i> virement</span>{% endif %}
                                         {% if row.rule.member %}<span class="h-2 w-2 shrink-0 rounded-full" style="background: {{ row.rule.member.color }}" data-tippy-content="Pour {{ row.rule.member.name }}"></span>{% endif %}
@@ -71,7 +72,7 @@
                                 </td>
                                 <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.frequency_label }}{% if row.rule.endDate %}<span class="block text-xs text-slate-500">jusqu'au {{ row.rule.endDate|date('d/m/Y') }}</span>{% endif %}</td>
                                 <td class="whitespace-nowrap px-3 py-1.5 text-slate-600">{{ row.account_name }}</td>
-                                <td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums {{ ui.tone(row.amount) }}" data-tippy-content="{{ ui.eur(row.monthly) }} par mois · {{ ui.eur(row.yearly) }} par an{% if row.income_share is not null %} · {{ row.income_share|number_format(1, ',', ' ') }} % des revenus{% endif %}">
+                                <td class="whitespace-nowrap px-3 py-1.5 text-right font-semibold tabular-nums {{ ui.tone(row.amount) }}" data-tippy-content="{{ ui.eur(row.monthly) }} par mois · {{ ui.eur(row.yearly) }} par an{% if row.income_share is not null %} · {{ row.income_share|decimal(1) }} % des revenus{% endif %}">
                                     {{ ui.eur(row.amount) }}
                                     {% if row.rule.frequency == 'yearly' %}<span class="block text-xs font-normal text-slate-500">soit {{ ui.eur(row.monthly|abs) }} à mettre de côté par mois</span>{% endif %}
                                 </td>
@@ -82,7 +83,7 @@
                                     {% else %}<span class="text-slate-500">jamais</span>{% endif %}
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-1.5 text-right">
-                                    <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                                    <a href="{{ path('app_bank_recurring_edit', {publicId: row.rule.publicId}) }}" class="icon-action inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.label }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
                                     {{ ui.confirm_button(
                                         path('app_bank_recurring_deactivate', {publicId: row.rule.publicId}),
                                         csrf_token('bank_recurring_deactivate_' ~ row.rule.publicId),

@@ -24,7 +24,7 @@
             {% endif %}
             <span class="text-xs text-slate-500">Origine : {{ transactionManager.sourceLabel(transaction) }}</span>
             {% for courseReceipt in course_receipts_of(transaction) %}
-                <a href="{{ path('app_courses_receipt_show', {publicId: courseReceipt.publicId}) }}" class="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Ticket de courses du {{ courseReceipt.purchaseDate ? courseReceipt.purchaseDate|date('d/m/Y') : '' }}{% if loop.length > 1 %} ({{ courseReceipt.totalAmount|number_format(2, ',', ' ') }} €){% endif %} →</a>
+                <a href="{{ path('app_courses_receipt_show', {publicId: courseReceipt.publicId}) }}" class="tap-box inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800 hover:bg-brand-100"><i class="fa-solid fa-receipt" aria-hidden="true"></i> Ticket de courses du {{ courseReceipt.purchaseDate ? courseReceipt.purchaseDate|date('d/m/Y') : '' }}{% if loop.length > 1 %} ({{ courseReceipt.totalAmount|money }}){% endif %} →</a>
             {% endfor %}
         </div>
     {% endblock %}
@@ -38,6 +38,13 @@
                 <i class="fa-solid fa-lock"></i> Vérifiée le {{ transaction.verifiedAt|date('d/m/Y à H:i') }} : son compte, sa date, son montant et son statut sont verrouillés, et elle ne peut pas être archivée.
                 La catégorie, le libellé et les autres précisions restent modifiables. Pour corriger le reste, retirez d'abord la vérification avec la pastille « Vérifiée » ci-dessus.
             </div>
+        {% endif %}
+        {# Ce que l'operation vaut, et ce que les tickets qui y sont rattaches en paient. #}
+        {% set receipts_paid = transaction.archived ? 0 : course_paid_by(transaction) %}
+        {% if receipts_paid > 0 and transaction.absoluteAmount < receipts_paid - 0.005 %}
+            <p class="mb-5 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-receipts-over>Montant de l'opération : <span class="whitespace-nowrap font-semibold tabular-nums">{{ transaction.absoluteAmount|money }}</span>. Paiements des tickets de courses rattachés : <span class="whitespace-nowrap font-semibold tabular-nums">{{ receipts_paid|money }}</span>, soit {{ (receipts_paid - transaction.absoluteAmount)|money }} de plus que l'opération. Corrigez le montant de l'opération, ou celui du ticket concerné.</p>
+        {% elseif receipts_paid > 0 and transaction.absoluteAmount > receipts_paid + 0.005 %}
+            <p class="mb-5 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700" data-receipts-part>Montant de l'opération : <span class="whitespace-nowrap font-semibold tabular-nums">{{ transaction.absoluteAmount|money }}</span>, dont <span class="whitespace-nowrap font-semibold tabular-nums">{{ receipts_paid|money }}</span> payés pour des tickets de courses.</p>
         {% endif %}
         {% if transaction.recurringRule or transaction.loanAccount %}
             <div class="mb-5 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
@@ -54,7 +61,7 @@
                             'Reporter l\'échéance du ' ~ loanPostpone.date|date('d/m/Y') ~ ' en fin de prêt ?',
                             'Rien n\'est prélevé ce mois-là, le capital ne bouge pas et le prêt dure un mois de plus.' ~ (loanPostpone.loan.loanEndDate ? ' La date de fin saisie recule d\'un mois.' : '') ~ (transaction.status == 'real' ? ' L\'opération est retirée de votre compte.' : '') ~ ' Vous pourrez annuler le report depuis la page du prêt.',
                             'Reporter',
-                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                             'forward',
                             {month: loanPostpone.month}
                         ) }}
@@ -79,7 +86,7 @@
                             '« ' ~ anticipated.label ~ ' » n\'aura pas lieu ?',
                             'Période ' ~ anticipated_range ~ ' : sa réservation est retirée du reste à vivre et des prévisions. Vous pourrez revenir en arrière depuis la page Charges anticipées tant que la période n\'est pas terminée.',
                             'N\'aura pas lieu',
-                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                             'ban',
                             {period: anticipated.period.key, _back: path('app_bank_account_show', {publicId: transaction.account.publicId})}
                         ) }}
@@ -94,7 +101,7 @@
                             'Détacher cette dépense de « ' ~ anticipated.label ~ ' » ?',
                             'Elle redevient une dépense ordinaire. Si la période ' ~ anticipated_range ~ ' n\'est pas terminée, la réservation de la charge revient.',
                             'Détacher',
-                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                             'link-slash'
                         ) }}
                     </div>
@@ -137,9 +144,9 @@
             <div class="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
                 {% for attachment in attachments %}
                     <div class="flex items-center justify-between gap-3 px-5 py-3">
-                        <a href="{{ path('app_bank_attachment_download', {publicId: attachment.publicId}) }}" class="min-w-0 text-sm font-medium text-brand-700 hover:text-brand-900">
+                        <a href="{{ path('app_bank_attachment_download', {publicId: attachment.publicId}) }}" class="tap-box min-w-0 text-sm font-medium text-brand-700 hover:text-brand-900">
                             <span class="block truncate">{{ attachmentManager.originalName(attachment) }}</span>
-                            <span class="text-xs font-normal text-slate-500">{{ attachment.mimeType }} · {{ (attachment.sizeBytes / 1024)|number_format(0, ',', ' ') }} Ko</span>
+                            <span class="text-xs font-normal text-slate-500">{{ attachment.mimeType }} · {{ (attachment.sizeBytes / 1024)|decimal(0) }} Ko</span>
                         </a>
                         <form method="post" action="{{ path('app_bank_attachment_archive', {publicId: attachment.publicId}) }}"
                               data-controller="confirm" data-action="submit->confirm#submit"
@@ -157,7 +164,7 @@
             <ol class="divide-y divide-slate-100 border-t border-slate-100 text-sm">
                 {% for entry in history %}
                     <li class="flex items-baseline justify-between gap-3 px-5 py-2">
-                        <span class="text-slate-700">{{ entry.label }}</span>
+                        <span class="min-w-0 text-slate-700 [overflow-wrap:anywhere]">{{ entry.label }}</span>
                         <span class="shrink-0 text-xs tabular-nums text-slate-500">{{ entry.date|date('d/m/Y H:i') }}</span>
                     </li>
                 {% else %}

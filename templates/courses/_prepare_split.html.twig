@@ -1,0 +1,9 @@
+{# Sous une ligne de la liste: les types entre lesquels son ancien type a ete reparti (rien n'est choisi d'avance),
+   et le rappel du meme produit present dans une autre unite. Inclus par _prepare_list et _prepare_shop, avec
+   « line » (composant Alpine courseShop). #}
+<template x-if="(line.split || []).length">
+    <div class="flex flex-wrap gap-2 pb-1.5 pt-1" role="group" :aria-label="'Choisir le type ' + de(line.name)" data-line-split>
+        <template x-for="choice in line.split" :key="choice.key"><button type="button" @click="setType(line, choice.key)" :disabled="busy" class="btn btn-secondary min-h-[2.75rem] max-w-full whitespace-normal text-left" x-text="choice.name + (choice.cardName ? ' — libellé : ' + choice.cardName : '') + ' (' + choice.articles + ' article' + (choice.articles > 1 ? 's' : '') + ')'"></button></template>
+    </div>
+</template>
+<p class="pb-1 text-xs text-slate-600" x-show="inOtherUnit(line)" data-line-other-unit>Aussi sur la liste dans une autre unité</p>

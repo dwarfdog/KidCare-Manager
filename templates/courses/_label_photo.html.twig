@@ -1,0 +1,6 @@
+{# « Photographier l'étiquette », a poser dans un formulaire de prix vu en rayon dont les champs s'appellent store,
+   price et unit (assets/controllers/course_label_controller.js). article: identifiant public de l'article; name: son
+   nom, pour l'ecran « Hors ligne ».
+   hidden: vrai pour ajouter les champs du contenu propre a ce prix (formulaire envoye tel quel). #}
+{% if hidden|default(false) %}<input type="hidden" name="contentCount"><input type="hidden" name="contentEach"><input type="hidden" name="contentUnit">{% endif %}
+<div class="w-full" data-controller="course-label" data-course-label-url-value="{{ path('app_courses_shop_token') }}" data-course-label-article-value="{{ article }}" data-course-label-name-value="{{ name }}"></div>

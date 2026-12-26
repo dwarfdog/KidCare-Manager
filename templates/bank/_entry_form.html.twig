@@ -1,18 +1,22 @@
 {# Formulaire d'une operation, commun a la creation (page ou panneau) et a la modification.
    Variables: form, mode ('new' ou 'edit'), action (adresse ou null), locked (operation verifiee),
    suggestions (liste de l'aide a la saisie), accountPreset (compte impose par la page),
+   transferQuestion (choix de la categorie des virements internes a faire, ou null),
    extraActions (boutons supplementaires, deja en HTML). #}
 {% set is_new = mode == 'new' %}
 {% set locked = locked|default(false) %}
 {% set lock_attr = locked ? {'readonly': 'readonly', 'tabindex': '-1', 'class': 'bank-locked'} : {} %}
 {% set has_options = not is_new or form.isExceptional.vars.checked or form.nature.vars.value or form.memberToken.vars.value or form.status.vars.value == 'planned' %}
 <div x-data="{ type: '{{ form.type.vars.value|default('expense') }}', more: {{ has_options ? 'true' : 'false' }} }"
-     data-controller="bank-category-filter{{ is_new ? ' bank-entry bank-occurrence' : '' }}"
+     data-controller="bank-category-filter{{ is_new ? ' bank-entry bank-occurrence' : '' }}" data-bank-category-filter-groups-value="{{ form.vars.category_groups|json_encode|e('html_attr') }}"
      {% if is_new %}data-bank-entry-suggestions-value="{{ suggestions|default([])|json_encode|e('html_attr') }}" data-bank-entry-keep-account-value="{{ accountPreset|default(false) ? 'true' : 'false' }}"
         data-bank-occurrence-candidates-value="{{ incomeOccurrences|default([])|json_encode|e('html_attr') }}" data-bank-occurrence-prefix-value="{{ form.vars.full_name }}"
         data-action="input->bank-occurrence#refresh change->bank-occurrence#refresh"{% endif %}>
     {{ form_start(form, {action: action|default(''), attr: {class: 'space-y-4'}}) }}
         {{ form_errors(form) }}
+        {% if transferQuestion|default(null) %}
+            <div x-show="type === 'internal_transfer'" x-cloak>{{ include('bank/_reference_category_notice.html.twig', {question: transferQuestion}) }}</div>
+        {% endif %}
         <div>
             <span class="mb-1 block text-sm font-medium text-slate-700">Type</span>
             <div class="inline-flex rounded-md border border-slate-300 bg-white p-0.5" role="group" aria-label="Type d'opération">
@@ -83,7 +87,7 @@
                     <input type="checkbox" name="replace_occurrence" value="" disabled data-bank-occurrence-target="checkbox" class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300">
                     <span>
                         <span data-bank-occurrence-target="text" class="font-medium"></span>
-                        <span class="mt-0.5 block text-xs text-slate-500">Elle garde son libellé, sa catégorie, sa personne et sa nature. Décochez pour créer une opération séparée.</span>
+                        <span class="mt-0.5 block text-xs text-slate-600">Elle garde son libellé, sa catégorie, sa personne et sa nature. Décochez pour créer une opération séparée.</span>
                     </span>
                 </label>
             </div>
@@ -110,7 +114,7 @@
             <div x-show="type === 'income'" x-cloak class="sm:col-span-2">
                 {{ form_label(form.nature) }}
                 {{ form_errors(form.nature) }}
-                {{ form_widget(form.nature, {attr: {'data-bank-entry-target': 'nature'}}) }}
+                {{ form_widget(form.nature, {attr: {'data-bank-entry-target': 'nature', 'data-bank-category-filter-target': 'nature', 'data-action': 'change->bank-category-filter#refresh'}}) }}
                 {{ form_help(form.nature) }}
             </div>
             <div x-show="type !== 'internal_transfer'" x-cloak class="sm:col-span-2">{{ form_row(form.isExceptional) }}</div>

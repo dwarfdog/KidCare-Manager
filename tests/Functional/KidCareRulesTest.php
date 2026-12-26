@@ -21,9 +21,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
-/**
- * Regles de la partie Nounou verifiees.
- */
+/** Regles de la partie Nounou. */
 final class KidCareRulesTest extends KernelTestCase
 {
     private EntityManagerInterface $entityManager;

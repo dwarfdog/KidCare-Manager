@@ -18,8 +18,8 @@ final class Version20261203130000 extends AbstractMigration
     {
         $this->addSql('ALTER TABLE course_attachment ADD COLUMN original_hash VARCHAR(64) DEFAULT NULL');
         $this->addSql('CREATE INDEX idx_course_attachment_original_hash ON course_attachment (user_id, original_hash)');
-        // Un fichier qui n'est pas une image est garde tel qu'il a ete envoye: son empreinte est celle de
-        // l'envoi. Une image a ete remplacee par sa version legere: l'empreinte de l'envoi n'est plus connue.
+        // Un fichier qui n'est pas une image est garde tel qu'il a ete envoye: son empreinte est celle de l'envoi. Une
+        // image a ete remplacee par sa version legere: l'empreinte de l'envoi est inconnue.
         $this->addSql("UPDATE course_attachment SET original_hash = content_hash WHERE mime_type NOT LIKE 'image/%' AND content_hash <> ''");
     }
 

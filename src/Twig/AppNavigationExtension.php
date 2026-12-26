@@ -4,8 +4,11 @@ namespace App\Twig;
 
 use App\Entity\User;
 use App\Repository\BankTransactionRepository;
+use App\Repository\CourseLabelReadingRepository;
+use App\Repository\CourseOfflineConflictRepository;
 use App\Repository\CourseReceiptRepository;
 use App\Repository\MonthlyPaymentRepository;
+use App\Service\Course\CourseBudgetStatus;
 use App\Service\KidCareContext;
 use Symfony\Bundle\SecurityBundle\Security;
 use Symfony\Component\HttpFoundation\RequestStack;
@@ -14,14 +17,15 @@ use Twig\Extension\AbstractExtension;
 use Twig\TwigFunction;
 
 /**
- * Plan de navigation de l'application, en un seul endroit: la barre laterale (ordinateur), la barre du bas et
- * les pastilles de rubrique (telephone) et la recherche rapide (Ctrl+K) le lisent tous ici.
+ * Plan de navigation de l'application, en un seul endroit: la barre laterale (ordinateur), la barre du bas et les
+ * pastilles de rubrique (telephone) et la recherche rapide (Ctrl+K) le lisent tous ici.
  *
- * Quatre espaces (Accueil, Nounou, Banque, Courses), chacun avec ses rubriques rangees en groupes. Une rubrique
- * est active quand la route courante commence par l'un de ses prefixes.
+ * Quatre espaces (Accueil, Nounou, Banque, Courses), chacun avec ses rubriques rangees en groupes. Une rubrique est
+ * active quand la route courante commence par l'un de ses prefixes.
  *
- * Trois compteurs « a faire » (Operations, Tickets, Paiements), affiches seulement s'ils valent au moins 1;
- * raccourcis (premier groupe de chaque espace) sur l'Accueil et les pages hors espace.
+ * Cinq compteurs « a faire » (Operations, Tickets, Paiements, Conflits et Prix d'etiquettes de Courses), et le nombre
+ * d'objectifs du « Budget courses » depasses ou en passe de l'etre (Depenses), affiches seulement s'ils valent au moins
+ * 1; raccourcis (premier groupe de chaque espace) sur l'Accueil et les pages hors espace.
  */
 final class AppNavigationExtension extends AbstractExtension
 {
@@ -36,6 +40,9 @@ final class AppNavigationExtension extends AbstractExtension
         private readonly BankTransactionRepository $transactions,
         private readonly CourseReceiptRepository $receipts,
         private readonly MonthlyPaymentRepository $payments,
+        private readonly CourseOfflineConflictRepository $conflicts,
+        private readonly CourseBudgetStatus $courseBudget,
+        private readonly CourseLabelReadingRepository $labels,
     ) {
     }
 
@@ -59,14 +66,18 @@ final class AppNavigationExtension extends AbstractExtension
         $nannies = $user instanceof User ? $this->kidCare->nannies($user) : [];
         $nanny = $user instanceof User ? $this->kidCare->current($user) : null;
         $nannyId = $nanny?->getPublicId();
-        // Compteurs « a faire »: trois requetes COUNT par page, seulement pour un utilisateur connecte.
+        // Compteurs « a faire »: cinq requetes COUNT par page, seulement pour un utilisateur connecte.
         $counts = $user instanceof User
             ? [
                 'verify' => $this->transactions->countUnverifiedGenerated($user),
                 'receipts' => $this->receipts->countPendingReviewForUser($user),
                 'unpaid' => $this->payments->countUnpaidBeforeMonth($user, (new \DateTimeImmutable())->format('Y-m')),
+                'conflicts' => $this->conflicts->countOpenForUser($user),
+                'labels' => $this->labels->countForUser($user),
+                // Sans objectif enregistre: une seule petite requete.
+                'budget' => count($this->courseBudget->status($user)['signals'] ?? []),
             ]
-            : ['verify' => 0, 'receipts' => 0, 'unpaid' => 0];
+            : ['verify' => 0, 'receipts' => 0, 'unpaid' => 0, 'conflicts' => 0, 'labels' => 0, 'budget' => 0];
 
         $spaces = [
             [
@@ -144,9 +155,12 @@ final class AppNavigationExtension extends AbstractExtension
                         ['label' => 'Magasins', 'icon' => 'shop', 'route' => 'app_courses_stores', 'prefixes' => ['app_courses_store', 'app_courses_chain']],
                     ]],
                     ['key' => 'courses-follow', 'label' => 'Suivi', 'items' => [
-                        ['label' => 'Dépenses', 'icon' => 'chart-pie', 'route' => 'app_courses_dashboard', 'prefixes' => ['app_courses_dashboard']],
+                        ['label' => 'Dépenses', 'icon' => 'chart-pie', 'route' => 'app_courses_dashboard', 'prefixes' => ['app_courses_dashboard'], 'badge' => self::badge($counts['budget'], '%d objectif de dépenses des courses dépassé, ou qui le serait à ce rythme', '%d objectifs de dépenses des courses dépassés, ou qui le seraient à ce rythme')],
                         ['label' => 'Offres', 'icon' => 'percent', 'route' => 'app_courses_offers', 'prefixes' => ['app_courses_offer']],
+                        ['label' => 'Relevé de prix', 'icon' => 'file-excel', 'route' => 'app_courses_price_survey', 'prefixes' => ['app_courses_price_survey']],
                         ['label' => 'Toutes les listes', 'icon' => 'rectangle-list', 'route' => 'app_courses_shopping_lists', 'exact' => ['app_courses_shopping_lists']],
+                        ['label' => 'Étiquettes à valider', 'icon' => 'tag', 'route' => 'app_courses_labels', 'prefixes' => ['app_courses_label'], 'badge' => self::badge($counts['labels'], '%d étiquette photographiée sans réseau dont le prix attend votre validation', '%d étiquettes photographiées sans réseau dont les prix attendent votre validation')],
+                        ['label' => 'Conflits', 'icon' => 'code-compare', 'route' => 'app_courses_conflicts', 'prefixes' => ['app_courses_conflict'], 'badge' => self::badge($counts['conflicts'], '%d conflit ou refus à régler : une action faite sans réseau n\'a pas pu s\'appliquer toute seule', '%d conflits ou refus à régler : des actions faites sans réseau n\'ont pas pu s\'appliquer toutes seules')],
                         ['label' => 'Journal de Claude', 'icon' => 'clock-rotate-left', 'route' => 'app_courses_journal', 'prefixes' => ['app_courses_journal']],
                     ]],
                     ['key' => 'courses-config', 'label' => 'Réglages', 'items' => [
@@ -196,8 +210,8 @@ final class AppNavigationExtension extends AbstractExtension
     }
 
     /**
-     * Pastille d'une rubrique: le nombre, et le texte complet lu par un lecteur d'ecran et montre au survol
-     * (« 13 operations a verifier : recurrences et echeances de pret passees en reelles toutes seules »).
+     * Pastille d'une rubrique: le nombre, et le texte complet lu par un lecteur d'ecran et montre au survol (« 13
+     * opérations à vérifier : récurrences et échéances de prêt passées en réelles toutes seules »).
      *
      * @return array{count: int, text: string}|null
      */

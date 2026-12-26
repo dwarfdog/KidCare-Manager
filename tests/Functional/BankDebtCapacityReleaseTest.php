@@ -7,8 +7,8 @@ use App\Service\BankLoanCalculator;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
- * Fins de prêt et nouvelle mensualité, avec un prêt qui commence plus tard: les mensualités
- * « après » viennent des échéanciers, jamais d'une soustraction qui retirerait une mensualité pas encore due.
+ * Fins de pret et nouvelle mensualite, avec un pret qui commence plus tard: les mensualites « après » viennent des
+ * echeanciers, jamais d'une soustraction qui retirerait une mensualite pas encore due.
  */
 final class BankDebtCapacityReleaseTest extends KernelTestCase
 {
@@ -25,8 +25,8 @@ final class BankDebtCapacityReleaseTest extends KernelTestCase
 
     public function testANewLoanFitsOnlyWhenEveryFollowingMonthStaysUnderTheLimit(): void
     {
-        // 300 + 100 = 40 % des revenus: pas tout de suite. Après la Maison, la Voiture garde 300 € par mois jusqu'à fin
-        // 2030: toujours 40 %. La mensualité ne tient qu'à partir de janvier 2031.
+        // 300 + 100 = 40 % des revenus: pas tout de suite. Apres la Maison, la Voiture garde 300 € par mois jusqu'a fin
+        // 2030: toujours 40 %. La mensualite ne tient qu'a partir de janvier 2031.
         $result = $this->service()->simulateNewLoan($this->indicators(), $this->overview(), null, 12, null, 100.0);
 
         self::assertFalse($result['feasible_now']);
@@ -36,8 +36,8 @@ final class BankDebtCapacityReleaseTest extends KernelTestCase
 
     public function testALoanStartingLaterLimitsHowLongANewLoanFits(): void
     {
-        // 300 + 40 = 34 % aujourd'hui. En mars 2027, une LOA de 100 € commence pendant la Maison: 300 + 100 + 40 = 44 %.
-        // Supportable jusqu'en février 2027 seulement; sur toute sa durée à partir de janvier 2030 (fin de la LOA).
+        // 300 + 40 = 34 % aujourd'hui. En mars 2027, une LOA de 100 € commence pendant la Maison: 300 + 100 + 40 = 44
+        // %. Supportable jusqu'en fevrier 2027 seulement; sur toute sa duree a partir de janvier 2030 (fin de la LOA).
         $overview = $this->overview();
         $overview[BankLoanCalculator::STATUS_ACTIVE][] = $this->loan('LOA', '2027-03-01', '2029-12-01', 100.0);
         $result = $this->service()->simulateNewLoan($this->indicators(), $overview, null, 48, null, 40.0);
@@ -49,7 +49,7 @@ final class BankDebtCapacityReleaseTest extends KernelTestCase
         self::assertSame(44.0, $result['breach_ratio']);
         self::assertSame('2030-01-01', $result['feasible_from']?->format('Y-m-d'));
 
-        // Sans la LOA: supportable dès maintenant, rien à signaler.
+        // Sans la LOA: supportable des maintenant, rien a signaler.
         $plain = $this->service()->simulateNewLoan($this->indicators(), $this->overview(), null, 48, null, 40.0);
         self::assertTrue($plain['feasible_now']);
         self::assertNull($plain['feasible_until']);
@@ -73,7 +73,7 @@ final class BankDebtCapacityReleaseTest extends KernelTestCase
     {
         return [
             BankLoanCalculator::STATUS_ACTIVE => [
-                // Commence en avril 2027, juste après la fin de la Maison.
+                // Commence en avril 2027, juste apres la fin de la Maison.
                 $this->loan('Voiture', '2027-04-05', '2030-12-05', 300.0),
                 $this->loan('Maison', '2027-01-10', '2027-03-10', 300.0),
             ],

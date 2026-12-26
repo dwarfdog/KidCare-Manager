@@ -73,6 +73,16 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
     #[ORM\Column(type: Types::TEXT, nullable: true)]
     private ?string $backupCodes = null;
 
+    /** Categorie de la Banque des virements internes; null: non definie. */
+    #[ORM\ManyToOne(targetEntity: BankCategory::class)]
+    #[ORM\JoinColumn(name: 'transfer_bank_category_id', nullable: true, onDelete: 'SET NULL')]
+    private ?BankCategory $transferBankCategory = null;
+
+    /** Categorie de la Banque des versements de garde; null: non definie. */
+    #[ORM\ManyToOne(targetEntity: BankCategory::class)]
+    #[ORM\JoinColumn(name: 'nanny_bank_category_id', nullable: true, onDelete: 'SET NULL')]
+    private ?BankCategory $nannyBankCategory = null;
+
     /** @var Collection<int, NannyAssignment> */
     #[ORM\OneToMany(targetEntity: NannyAssignment::class, mappedBy: 'user', orphanRemoval: true)]
     private Collection $nannyAssignments;
@@ -372,6 +382,30 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         $codes = $this->backupCodes !== null ? json_decode($this->backupCodes, true) : null;
 
         return is_array($codes) ? array_values(array_filter($codes, 'is_string')) : [];
+    }
+
+    public function getTransferBankCategory(): ?BankCategory
+    {
+        return $this->transferBankCategory;
+    }
+
+    public function setTransferBankCategory(?BankCategory $category): static
+    {
+        $this->transferBankCategory = $category;
+
+        return $this;
+    }
+
+    public function getNannyBankCategory(): ?BankCategory
+    {
+        return $this->nannyBankCategory;
+    }
+
+    public function setNannyBankCategory(?BankCategory $category): static
+    {
+        $this->nannyBankCategory = $category;
+
+        return $this;
     }
 
     /** @param list<string> $hashes */

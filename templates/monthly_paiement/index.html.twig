@@ -3,7 +3,7 @@
 {% block title %}Paiements{% endblock %}
 
 {% macro money(value, currency) -%}
-    {{ value|number_format(2, ',', ' ') }} {{ currency }}
+    {{ value|money(2, currency) }}
 {%- endmacro %}
 
 {% block body %}
@@ -16,8 +16,8 @@
     {% block actions %}
         <form method="get" class="flex flex-wrap items-end gap-3 text-sm">
             {% if nannyChoices|length > 1 %}
-                <label class="field-label">Nounou
-                    <select name="nanny" onchange="this.form.submit()" class="field mt-1 !w-auto">
+                <label class="field-label min-w-0 max-w-full">Nounou
+                    <select name="nanny" onchange="this.form.submit()" class="field mt-1 !w-auto max-w-full">
                         <option value="">Toutes</option>
                         {% for key, name in nannyChoices %}
                             <option value="{{ key }}" {{ key == nannyKey ? 'selected' : '' }}>{{ name }}</option>
@@ -50,7 +50,7 @@
                 <p class="text-sm text-slate-700"><span class="capitalize-first inline-block">{{ current.month|month_label }}</span> est en cours : <span class="font-semibold tabular-nums">{{ fmt.money(current.totalAmount, currency) }}</span> dus à ce jour (gardes réalisées et reliquats). Un mois se solde une fois terminé.</p>
             {% endif %}
             {% if waiting|abs >= 0.005 %}
-                <p class="text-sm text-slate-700"><i class="fa-solid fa-right-left mr-1 text-slate-600" aria-hidden="true"></i>Reliquat en attente : <span class="font-semibold tabular-nums">{{ waiting > 0 ? '+' : '−' }}{{ fmt.money(waiting|abs, currency) }}</span>. Il sera {{ waiting > 0 ? 'ajouté au' : 'déduit du' }} prochain mois, dès qu'une garde y sera réalisée.</p>
+                <p class="text-sm text-slate-700"><i class="fa-solid fa-right-left mr-1 text-slate-600" aria-hidden="true"></i>Reliquat en attente : <span class="font-semibold tabular-nums">{{ waiting > 0 ? '+' : '-' }}{{ fmt.money(waiting|abs, currency) }}</span>. Il sera {{ waiting > 0 ? 'ajouté au' : 'déduit du' }} prochain mois, dès qu'une garde y sera réalisée.</p>
             {% endif %}
         </div>
         {% if pending.count > 0 and pending.oldest %}
@@ -62,7 +62,7 @@
         <section class="card overflow-hidden" aria-labelledby="year-{{ year.year }}" data-controller="table-sort">
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-slate-200 px-5 py-3">
                 <h2 id="year-{{ year.year }}" class="text-lg font-semibold text-slate-900">{{ year.year }}</h2>
-                <p class="text-sm text-slate-700"><span class="tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</span> · {{ year.meals }} repas · montant des gardes <span class="font-semibold tabular-nums text-slate-900">{{ fmt.money(year.amount, currency) }}</span> · versé <span class="tabular-nums">{{ fmt.money(year.paid, currency) }}</span></p>
+                <p class="text-sm text-slate-700"><span class="tabular-nums">{{ year.hours|decimal }} h</span> · {{ year.meals }} repas · montant des gardes <span class="font-semibold tabular-nums text-slate-900">{{ fmt.money(year.amount, currency) }}</span> · versé <span class="tabular-nums">{{ fmt.money(year.paid, currency) }}</span></p>
             </div>
 
             {# Telephone: une carte par mois, sans defilement lateral. #}
@@ -78,7 +78,7 @@
                             </span>
                             {% if several %}<span class="block text-sm text-slate-600">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} (détachée){% endif %}</span>{% endif %}
                             <span class="mt-1 flex items-baseline justify-between gap-2 text-sm text-slate-700">
-                                <span class="tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h{% if payment.totalMeals > 0 %} · {{ payment.totalMeals }} repas{% endif %}</span>
+                                <span class="tabular-nums">{{ payment.totalsHours|decimal }} h{% if payment.totalMeals > 0 %} · {{ payment.totalMeals }} repas{% endif %}</span>
                                 <span><span class="text-slate-600">{{ row.in_progress ? 'Dû à ce jour' : 'Dû' }}</span> <span class="font-semibold tabular-nums text-slate-900">{{ fmt.money(payment.totalAmount, currency) }}</span></span>
                             </span>
                             <span class="flex items-baseline justify-between gap-2 text-sm text-slate-700">
@@ -120,14 +120,14 @@
                             {% set payment = row.payment %}
                             {% set tone = payment.isPaid ? 'paid' : (row.in_progress ? 'progress' : 'pending') %}
                             <tr class="hover:bg-slate-50">
-                                <td class="whitespace-nowrap px-5 py-3 font-medium capitalize" data-sort-value="{{ payment.month }}"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="text-slate-900 hover:text-brand-700">{{ payment.month|month_label }}</a></td>
+                                <td class="whitespace-nowrap px-5 py-3 font-medium capitalize" data-sort-value="{{ payment.month }}"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="tap-box text-slate-900 hover:text-brand-700">{{ payment.month|month_label }}</a></td>
                                 {% if several %}<td class="truncate px-3 py-3">{{ payment.nannyDisplayName }}{% if payment.nanny is null %} <span class="text-xs text-slate-600">(détachée)</span>{% endif %}</td>{% endif %}
-                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalsHours|number_format(2, ',', ' ') }} h</td>
+                                <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalsHours|decimal }} h</td>
                                 <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ payment.totalMeals }}</td>
                                 <td class="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums">{{ fmt.money(payment.totalAmount, currency) }}{% if row.in_progress %}<span class="block text-xs font-normal text-slate-600">à ce jour</span>{% endif %}</td>
                                 <td class="whitespace-nowrap px-3 py-3 text-right tabular-nums">{{ fmt.money(payment.paidAmount, currency) }}</td>
                                 <td class="whitespace-nowrap px-3 py-3"><span class="badge {{ tones[tone] }}">{{ payment.isPaid ? 'Soldé' : (row.in_progress ? 'En cours' : 'À solder') }}</span>{% if payment.paidAt %}<span class="block text-xs text-slate-600">le {{ payment.paidAt|date('d/m/Y') }}</span>{% endif %}</td>
-                                <td class="whitespace-nowrap px-5 py-3 text-right"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="font-medium text-brand-700 hover:text-brand-900">{{ payment.isPaid ? 'Détail' : (row.in_progress ? 'Voir' : 'Verser') }} →</a></td>
+                                <td class="whitespace-nowrap px-5 py-3 text-right"><a href="{{ path('app_monthly_payment_show', {publicId: payment.publicId}) }}" class="tap-box font-medium text-brand-700 hover:text-brand-900">{{ payment.isPaid ? 'Détail' : (row.in_progress ? 'Voir' : 'Verser') }} →</a></td>
                             </tr>
                         {% endfor %}
                     </tbody>

@@ -6,6 +6,7 @@ use App\Entity\BankAccount;
 use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
 use App\Entity\User;
+use App\Repository\CourseReceiptPaymentRepository;
 use App\Service\UlidGenerator;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -15,6 +16,7 @@ final class BankTransferManager
         private readonly BankEncryptionService $encryption,
         private readonly EntityManagerInterface $entityManager,
         private readonly BankAuditLogger $auditLogger,
+        private readonly CourseReceiptPaymentRepository $receiptPayments,
     ) {
     }
 
@@ -149,7 +151,9 @@ final class BankTransferManager
     /**
      * Convertit une depense ou une entree existante en virement interne avec un autre compte: une depense
      * devient un virement vers ce compte, une entree un virement depuis ce compte. Le montant, la date et
-     * l'etat de verification sont conserves.
+     * l'etat de verification sont conserves. Refuse tant qu'un ticket de courses est rattache a l'operation.
+     *
+     * @throws \InvalidArgumentException avec le motif du refus, et les tickets a detacher le cas echeant
      */
     public function convertToTransfer(User $user, BankTransaction $transaction, BankAccount $other): BankTransaction
     {
@@ -161,6 +165,10 @@ final class BankTransferManager
         }
         if ($other->isLoan() || $other->isArchived() || $other->getPublicId() === $transaction->getAccount()?->getPublicId()) {
             throw new \InvalidArgumentException('Choisissez un autre compte, actif et qui ne soit pas un prêt.');
+        }
+        $refusal = $this->receiptPayments->refusal($user, $transaction, 'ne peut pas devenir un virement interne');
+        if ($refusal !== null) {
+            throw new \InvalidArgumentException($refusal);
         }
         $mirror = $this->pair($transaction, $other);
         $this->auditLogger->record($user, 'bank.transaction.convert_to_transfer', 'bank_transaction', $transaction->getPublicId(), [

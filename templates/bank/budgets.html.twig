@@ -38,9 +38,9 @@
 } %}
 
 {% if suggestions.rows %}
-    <details class="mb-5 rounded-lg border border-slate-200 bg-white" {{ budgetRows is empty and suggestions.rows|length <= 8 ? 'open' }}>
+    <details class="mb-5 rounded-lg border border-slate-200 bg-white" {{ typed.amounts is defined or (budgetRows is empty and suggestions.rows|length <= 8) ? 'open' }}>
         <summary class="cursor-pointer px-5 py-3 text-sm font-semibold">Budgets proposés d'après vos dépenses <span class="font-normal text-slate-500">— {{ suggestions.rows|length }} catégorie{{ suggestions.rows|length > 1 ? 's' : '' }} sans budget mensuel</span></summary>
-        <form method="post" action="{{ path('app_bank_budgets_suggested') }}" class="border-t border-slate-100">
+        <form method="post" action="{{ path('app_bank_budgets_suggested') }}" class="border-t border-slate-100"><input type="hidden" name="_form_start" value="1">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_budgets_suggested') }}">
             <p class="px-5 pt-3 text-sm text-slate-500">Moyenne mensuelle de {{ suggestions.months }} mois terminé{{ suggestions.months > 1 ? 's' : '' }} (du {{ suggestions.from|date('d/m/Y') }} au {{ suggestions.to|date('d/m/Y') }}), hors opérations exceptionnelles, arrondie à la dizaine supérieure. Cochez les budgets à créer et corrigez les montants.</p>
             <div class="overflow-x-auto">
@@ -49,17 +49,17 @@
                     <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
                         {% for row in suggestions.rows %}
                             <tr>
-                                <td class="py-2 pl-5"><input type="checkbox" name="selected[]" value="{{ row.category.publicId }}" aria-label="Créer un budget pour {{ row.category.name }}" class="h-4 w-4 rounded border-slate-300"></td>
+                                <td class="py-2 pl-5"><label class="tap-check"><input type="checkbox" name="selected[]" value="{{ row.category.publicId }}"{{ row.category.publicId in typed.selected|default([]) ? ' checked' }} aria-label="Créer un budget pour {{ row.category.name }}" class="h-4 w-4 rounded border-slate-300"></label></td>
                                 <td class="px-3 py-2"><span class="inline-flex items-center gap-2 font-medium">{{ include('bank/_category_icon.html.twig', {icon: row.category.icon, color: row.category.color, size: 'h-4 w-4'}) }} {{ row.category.name }}</span></td>
                                 <td class="px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.average) }}</td>
-                                <td class="px-5 py-2 text-right"><input type="text" inputmode="decimal" name="amounts[{{ row.category.publicId }}]" value="{{ row.suggested|number_format(0, ',', '') }}" aria-label="Budget mensuel pour {{ row.category.name }}" class="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm tabular-nums"></td>
+                                <td class="px-5 py-2 text-right"><input type="text" inputmode="decimal" name="amounts[{{ row.category.publicId }}]" value="{{ typed.amounts[row.category.publicId] ?? row.suggested|number_format(0, ',', '') }}" aria-label="Budget mensuel pour {{ row.category.name }}" class="w-28 rounded-md border border-slate-300 px-2 py-1 text-sm tabular-nums"></td>
                             </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
             <div class="border-t border-slate-100 px-5 py-3"><button class="btn btn-primary">Créer les budgets cochés</button></div>
-        </form>
+        <input type="hidden" name="_form_end" value="1"></form>
     </details>
 {% endif %}
 
@@ -93,12 +93,12 @@
                             </p>
                         </div>
                         <div class="text-right text-sm">
-                            <p class="font-semibold tabular-nums">{{ row.spent|number_format(2, ',', ' ') }} / {{ row.budget.amount|number_format(2, ',', ' ') }} €</p>
+                            <p class="font-semibold tabular-nums">{{ row.spent|decimal }} / {{ row.budget.amount|money }}</p>
                             <p class="text-xs {{ row.remaining < 0 ? 'font-medium text-rose-600' : 'text-slate-500' }}">
                                 {% if row.remaining < 0 %}
-                                    Dépassé de {{ (row.remaining|abs)|number_format(2, ',', ' ') }} €
+                                    Dépassé de {{ (row.remaining|abs)|money }}
                                 {% else %}
-                                    Reste {{ row.remaining|number_format(2, ',', ' ') }} €
+                                    Reste {{ row.remaining|money }}
                                 {% endif %}
                             </p>
                         </div>
@@ -109,7 +109,7 @@
                     <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="text-slate-500">
                             {% if row.projected is not null %}
-                                Estimé en fin de période : {{ row.projected|number_format(0, ',', ' ') }} €{% if row.planned > 0 %} (dont {{ row.planned|number_format(0, ',', ' ') }} € déjà prévus){% endif %}
+                                Estimé en fin de période : {{ row.projected|money(0) }}{% if row.planned > 0 %} (dont {{ row.planned|money(0) }} déjà prévus){% endif %}
                             {% endif %}
                         </span>
                         <span class="flex items-center gap-1">

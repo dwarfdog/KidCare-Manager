@@ -8,7 +8,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
-/** Reglages SQLite de chaque connexion: delai d'attente de 60 s partout, WAL seulement si on le demande. */
+/** Reglages SQLite de chaque connexion: delai d'attente de 60 s partout, WAL seulement sur demande. */
 final class SqliteConnectionMiddlewareTest extends KernelTestCase
 {
     private ?string $file = null;

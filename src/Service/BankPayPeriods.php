@@ -85,21 +85,26 @@ final class BankPayPeriods
         return $periods;
     }
 
-    /** Vrai quand les periodes suivent un salaire (repere, ou a defaut le plus gros revenu mensuel); sinon: mois civils. */
+    /**
+     * Vrai quand les periodes suivent un salaire (repere, ou a defaut le plus gros revenu mensuel); sinon: mois civils.
+     */
     public function followsSalary(User $user): bool
     {
         return $this->reference($user) !== null;
     }
 
-    /** Ce qui borne les periodes: BASIS_SALARY (repere de salaire), BASIS_INCOME (plus gros revenu mensuel) ou BASIS_CALENDAR. */
+    /**
+     * Ce qui borne les periodes: BASIS_SALARY (repere de salaire), BASIS_INCOME (plus gros revenu mensuel) ou
+     * BASIS_CALENDAR.
+     */
     public function basis(User $user): string
     {
         return $this->reference($user)['basis'] ?? self::BASIS_CALENDAR;
     }
 
     /**
-     * Revenu qui borne les periodes quand aucun repere de salaire n'est coche: la recurrence de revenu mensuelle la plus
-     * elevee, la plus ancienne a montant egal. Meme regle pour l'accueil et Courses
+     * Revenu qui borne les periodes quand aucun repere de salaire n'est coche: la recurrence de revenu mensuelle la
+     * plus elevee, la plus ancienne a montant egal. Meme regle pour l'accueil et Courses
      * (BankStatisticsService::nextSalaryDate / previousSalaryDate).
      *
      * @param iterable<BankRecurringRule> $rules recurrences actives

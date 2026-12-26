@@ -26,6 +26,6 @@ final class ActivityLogger
             ->setContext($context);
 
         $this->entityManager->persist($activity);
-        $this->logger->info($message, ['action' => $action, 'actor' => $user?->getUserIdentifier()] + $context);
+        $this->logger->info($message, ['action' => $action, 'actor' => $user?->getUserIdentifier()] + JournalContext::withoutNames($context));
     }
 }

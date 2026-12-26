@@ -4,11 +4,12 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
+use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Ticket Norma: "libelle  prix  code de TVA", detail du poids ou de la quantite sur la ligne
- * qui PRECEDE l'article ("0.720 kg * 0,95 EUR/Kg"), remise sur la ligne qui le suit.
+ * Ticket Norma: "libelle  prix  code de TVA", detail du poids ou de la quantite sur la ligne qui precede l'article
+ * ("0.720 kg * 0,95 EUR/Kg"), remise sur la ligne qui le suit.
  */
 final class NormaReader extends AbstractReceiptReader
 {
@@ -37,18 +38,21 @@ final class NormaReader extends AbstractReceiptReader
                 $detail = ['quantity' => $this->money($m['qty']), 'unit' => strtolower($m['unit']) === 'qte' ? CourseProduct::UNIT_PIECE : strtolower($m['unit']), 'price' => $this->money($m['price'])];
                 continue;
             }
-            if (preg_match('/Remise.*?-\s?(?<amount>' . self::M . ')\s*$/iu', $line, $m) === 1) {
+            if (preg_match('/Remise.*?-\s?(?<amount>' . self::M . ')(?:\s*[12Il|]?|' . self::VAT_CODE . ')\s*$/iu', $line, $m) === 1) {
                 $this->discount($items, $this->money($m['amount']));
                 continue;
             }
             // Le code de TVA est souvent colle au montant par la lecture optique ("1,291" = 1,29 puis 1).
-            if (preg_match('/^(?<label>.+?)\s+(?<total>\d{1,3}\s?[.,]\s?\d{2})[\s,.]*[12Il|]?$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<total>\d{1,3}\s?[.,]\s?\d{2})(?:[\s,.]*[12Il|]?|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 $total = $this->money($m['total']);
                 $label = $this->label($m['label']);
                 // Un montant imprime ne commence jamais par un zero suivi d'un chiffre: lecture douteuse.
                 $doubtful = preg_match('/^0\d/', $m['total']) === 1;
-                if ($detail !== null && abs(round($detail['quantity'] * $detail['price'], 2) - $total) < 0.02) {
+                if ($detail !== null && CourseParsedLine::multiplies($detail['quantity'], $detail['unit'], $detail['price'], $total)) {
                     $items[] = $this->product($label, $detail['quantity'], $detail['unit'], $detail['price'], $total, CourseReceiptLine::CONFIDENCE_HIGH);
+                } elseif ($detail !== null && $detail['quantity'] > 0) {
+                    // Le detail imprime ne redonne pas le montant: il est garde tel quel, a verifier.
+                    $items[] = $this->product($label, $detail['quantity'], $detail['unit'], $detail['price'], $total, CourseReceiptLine::CONFIDENCE_LOW);
                 } else {
                     $items[] = $this->piece($label, $total, $detail !== null || $doubtful ? CourseReceiptLine::CONFIDENCE_LOW : null);
                 }

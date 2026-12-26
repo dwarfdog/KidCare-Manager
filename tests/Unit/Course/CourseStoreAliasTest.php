@@ -7,8 +7,9 @@ use App\Entity\CourseStoreAlias;
 use PHPUnit\Framework\TestCase;
 
 /**
- * La forme sous laquelle deux libelles sont compares: ni les accents ni la
- * ponctuation ne comptent. Les alias enregistres portent cette forme (migration Version20261204120000).
+ * La forme sous laquelle deux libelles sont compares: ni les accents ni la ponctuation ne comptent.
+ *
+ * Les alias enregistres portent cette forme (migration Version20261204120000).
  */
 final class CourseStoreAliasTest extends TestCase
 {

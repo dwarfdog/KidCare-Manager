@@ -11,19 +11,19 @@ use Doctrine\Bundle\DoctrineBundle\Attribute\AsDoctrineListener;
 use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Event\PostFlushEventArgs;
 use Doctrine\ORM\Events;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
- * Garde le releve des prix a jour sans que personne n'ait a y penser: des qu'un ticket, une de ses lignes
- * ou une offre est enregistre, modifie ou supprime, ses prix sont refaits juste apres l'enregistrement.
+ * Garde le releve des prix a jour automatiquement: des qu'un ticket, une de ses lignes ou une offre est enregistre,
+ * modifie ou supprime, ses prix sont refaits juste apres l'enregistrement.
  *
- * Tout passe par ici, quel que soit l'ecran ou la commande a l'origine du changement (confirmation,
- * correction d'un ticket confirme, archivage, reprise d'une ligne...). Seules les mises a jour en masse
- * ecrites en DQL (fusion de deux produits ou de deux magasins) n'y passent pas: elles deplacent elles-memes
- * les lignes du releve.
+ * Tout passe par ici, quel que soit l'ecran ou la commande a l'origine du changement (confirmation, correction d'un
+ * ticket confirme, archivage, reprise d'une ligne...). Seules les mises a jour en masse ecrites en DQL (fusion de deux
+ * produits ou de deux magasins) n'y passent pas: elles deplacent elles-memes les lignes du releve.
  */
 #[AsDoctrineListener(event: Events::onFlush)]
 #[AsDoctrineListener(event: Events::postFlush)]
-final class CoursePriceObservationListener
+final class CoursePriceObservationListener implements ResetInterface
 {
     /** @var array<int, true> */
     private array $receiptIds = [];
@@ -42,6 +42,16 @@ final class CoursePriceObservationListener
 
     public function __construct(private readonly CoursePriceObservationWriter $writer)
     {
+    }
+
+    /**
+     * L'ouvrier de la file garde les services d'un travail a l'autre, mais pas les entites: rien de lu avant ne sert
+     * apres.
+     */
+    public function reset(): void
+    {
+        $this->receiptIds = $this->newReceipts = $this->offerIds = $this->newOffers = [];
+        $this->observed = false;
     }
 
     public function onFlush(OnFlushEventArgs $args): void

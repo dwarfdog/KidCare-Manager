@@ -1,90 +1,80 @@
 {% extends 'base.html.twig' %}
-{% import 'components/_icon_action.html.twig' as icons %}
 
-{% block title %}Produits, vue détaillée{% endblock %}
+{% block title %}Articles, vue détaillée{% endblock %}
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
 
+<div data-controller="course-detail" data-action="course:changed@window->course-detail#refresh pagehide@window->course-detail#keepPlace">
 {% embed 'components/_page_header.html.twig' with {
-    title: 'Produits, vue détaillée',
-    subtitle: productCount ~ ' produits, un par ligne, tels que les tickets les ont créés, avec leur libellé. Le même article acheté sous deux libellés se fusionne depuis sa fiche.',
+    title: 'Articles, vue détaillée',
+    subtitle: productCount ~ ' articles, un par ligne, tels que les tickets les ont créés, avec leur libellé. Le même article acheté sous deux libellés se fusionne depuis sa fiche.',
     unclassifiedCount: unclassifiedCount,
 } %}
     {% block actions %}
-        <a href="{{ path('app_courses_products') }}" class="btn btn-secondary"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Vue par nom usuel</a>
-        {% if unclassifiedCount %}<a href="{{ path('app_courses_products_classify') }}" class="btn btn-secondary"><i class="fa-solid fa-tags" aria-hidden="true"></i> Classer {{ unclassifiedCount }} produit{{ unclassifiedCount > 1 ? 's' }} en « Autres »</a>{% endif %}
-        <a href="{{ path('app_courses_product_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouveau produit</a>
+        <a href="{{ path('app_courses_products') }}" class="btn btn-secondary"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Vue par type de produit</a>
+        {% if unclassifiedCount %}<a href="{{ path('app_courses_products_classify') }}" class="btn btn-secondary"><i class="fa-solid fa-tags" aria-hidden="true"></i> Classer {{ unclassifiedCount }} article{{ unclassifiedCount > 1 ? 's' }} en « Autres »</a>{% endif %}
+        <a href="{{ path('app_courses_product_new', {back: app.request.requestUri}) }}" data-edit-link class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouvel article</a>
     {% endblock %}
 {% endembed %}
 
-<section class="card" aria-label="Liste des produits">
-    {# Recherche et categorie: envoyees au serveur, qui ne renvoie qu'une tranche de {{ perPage }} produits. #}
-    <form method="get" action="{{ path('app_courses_products_detail') }}" class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-4">
-        <label class="field-label">Chercher
-            <input type="search" name="q" value="{{ q }}" placeholder="Libellé, nom usuel ou marque" class="field mt-1 w-64">
+{# Toute la liste, en donnees legeres: la page cherche, trie et decoupe elle-meme
+   (assets/controllers/course_detail_controller.js). #}
+<script type="application/json" data-course-detail-target="index">{{ index|json_encode(constant('JSON_HEX_TAG') b-or constant('JSON_HEX_AMP') b-or constant('JSON_UNESCAPED_UNICODE'))|raw }}</script>
+<template data-course-detail-target="model">{{ include('courses/_products_detail_row.html.twig', {row: null, back: path('app_courses_products_detail')}, with_context = false) }}</template>
+<template data-course-detail-target="heading">{{ include('courses/_products_detail_variant.html.twig', {variant: null}, with_context = false) }}</template>
+
+<section class="card" aria-label="Liste des articles">
+    {# Sans JavaScript, le formulaire est envoye au serveur (bouton « Filtrer »); sinon la liste suit la frappe. #}
+    <form method="get" action="{{ path('app_courses_products_detail') }}" data-action="submit->course-detail#now" class="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-4">
+        <label class="field-label max-sm:w-full">Chercher
+            <input type="search" name="q" value="{{ q }}" data-course-detail-target="query" data-action="input->course-detail#typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Libellé, type, marque, code-barres" class="field mt-1 w-full sm:w-80">
         </label>
-        <label class="field-label">Catégorie
-            <select name="cat" class="field mt-1">
-                <option value="">Toutes</option>
-                {% for category in categories %}
-                    <option value="{{ category }}" {{ category == cat ? 'selected' }}>{{ category }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <button type="submit" class="btn btn-secondary"><i class="fa-solid fa-filter" aria-hidden="true"></i> Filtrer</button>
-        {% if q != '' or cat != '' %}<a href="{{ path('app_courses_products_detail') }}" class="btn btn-ghost">Tout afficher</a>{% endif %}
-        <p class="ml-auto text-sm text-slate-600">{{ matching }} produit{{ matching > 1 ? 's' }}{% if matching != productCount %} sur {{ productCount }}{% endif %}{% if pages > 1 %}, page {{ page }} sur {{ pages }}{% endif %}</p>
+        <noscript><button type="submit" class="btn btn-secondary"><i class="fa-solid fa-filter" aria-hidden="true"></i> Filtrer</button></noscript>
+        <a href="{{ path('app_courses_products_detail') }}" data-course-detail-target="clear" data-action="course-detail#clear" class="btn btn-ghost{{ q == '' and cat == '' ? ' hidden' }}">Tout afficher</a>
+        <p class="ml-auto text-sm text-slate-600" role="status" data-course-detail-target="count">{{ matching }} article{{ matching > 1 ? 's' }}{% if matching != productCount %} sur {{ productCount }}{% endif %}{% if pages > 1 %}, page {{ page }} sur {{ pages }}{% endif %}</p>
+        <div class="family-tabs basis-full" data-controller="family-tabs" data-family-tabs-panel-value="detail-articles">
+            <label class="family-select"><span>Famille :</span>
+                <select name="cat" data-course-detail-target="family" data-action="course-detail#filter" data-family-tabs-target="select">
+                    <option value="">Tout</option>
+                    {% for category in categories %}<option value="{{ category }}" {{ category == cat ? 'selected' }}>{{ category }}</option>{% endfor %}
+                </select>
+            </label>
+        </div>
     </form>
-    <div class="overflow-x-auto">
-        <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200">
+    <p data-course-detail-target="note" class="hidden border-b border-amber-200 bg-amber-50 px-5 py-2 text-sm text-amber-900"><i class="fa-solid fa-thumbtack text-xs" aria-hidden="true"></i> <span></span></p>
+    <div id="detail-articles" role="tabpanel" class="overflow-x-auto" data-course-detail-target="zone">
+        <table class="min-w-full divide-y divide-slate-200">
             <thead class="bg-slate-50">
                 <tr>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Produit</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Nom usuel</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Marque</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Catégorie</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Prix suivi par</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Contenance</th>
-                    <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Code-barres</th>
-                    <th data-table-sort-target="header" data-sort="number" scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500" data-tippy-content="Nombre de lignes de tickets confirmés qui portent ce produit.">Achats</th>
+                    <th data-course-detail-target="header" data-key="name" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Article</th>
+                    <th data-course-detail-target="header" data-key="type" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Type de produit</th>
+                    <th data-course-detail-target="header" data-key="marks" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Marque et précision</th>
+                    <th data-course-detail-target="header" data-key="family" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Famille</th>
+                    <th data-course-detail-target="header" data-key="unit" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Vendu</th>
+                    <th data-course-detail-target="header" data-key="pack" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Contenu du paquet</th>
+                    <th data-course-detail-target="header" data-key="barcode" data-type="text" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Code-barres</th>
+                    <th data-course-detail-target="header" data-key="purchases" data-type="number" scope="col" aria-sort="none" class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500" data-tippy-content="Nombre de lignes de tickets confirmés qui portent cet article.">Achats</th>
+                    <th data-course-detail-target="header" data-key="last" data-type="date" scope="col" aria-sort="none" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Dernier achat</th>
                     <th scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Actions</th>
                 </tr>
             </thead>
-            <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
-                {% for product in products %}
-                    <tr class="hover:bg-slate-50">
-                        <td class="px-5 py-3 text-sm font-medium">{{ productManager.name(product) }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{% if product.group %}<a href="{{ course_card_url(product) }}" data-card-url="{{ course_card_url(product) }}" class="text-brand-700 hover:underline">{{ organizer.usualName(product) }}</a>{% else %}—{% endif %}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{{ organizer.brand(product) ?? '—' }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{{ product.category ? product.category.name : '—' }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{{ product.defaultUnit|course_unit }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{{ course_content(product.packageQuantity, product.contentUnit) ?: '—' }}</td>
-                        <td class="px-5 py-3 text-sm tabular-nums text-slate-600">{{ product.barcode ?? '—' }}</td>
-                        <td class="px-5 py-3 text-right text-sm tabular-nums text-slate-600">{{ purchases[product.id] ?? 0 }}</td>
-                        <td class="px-5 py-3 text-right text-sm">
-                            <span class="inline-flex items-center gap-1">
-                                {{ icons.link('chart-line', 'Voir les prix de ' ~ productManager.name(product), course_card_url(product), 'primary', {'data-card-url': course_card_url(product)}) }}
-                                {{ icons.link('pen', 'Modifier ' ~ productManager.name(product), path('app_courses_product_edit', {publicId: product.publicId}), 'default', {}) }}
-                                <form method="post" action="{{ path('app_courses_product_archive', {publicId: product.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce produit ?" data-confirm-text-value="Il restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('courses_product_archive_' ~ product.publicId) }}">
-                                    {{ icons.button('box-archive', 'Archiver ' ~ productManager.name(product), 'danger', {}) }}
-                                </form>
-                            </span>
-                        </td>
-                    </tr>
-                {% else %}
-                    <tr><td colspan="9" class="px-5 py-8 text-center text-sm text-slate-500">Aucun produit{{ q != '' or cat != '' ? ' ne correspond à cette recherche' }}.</td></tr>
+            <tbody data-course-detail-target="body" class="divide-y divide-slate-100">
+                {% set group = null %}
+                {% for row in rows %}
+                    {% if row.variant|default(null) and row.variant.id != group %}{{ include('courses/_products_detail_variant.html.twig', {variant: row.variant}, with_context = false) }}{% endif %}
+                    {% set group = row.variant.id|default(null) %}
+                    {{ include('courses/_products_detail_row.html.twig', {row: row, back: app.request.requestUri}, with_context = false) }}
                 {% endfor %}
             </tbody>
         </table>
     </div>
-    {% if pages > 1 %}
-        <nav class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm" aria-label="Pages des produits">
-            {% if page > 1 %}<a href="{{ path('app_courses_products_detail', {q: q, cat: cat, page: page - 1}) }}" class="btn btn-secondary btn-sm"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Précédents</a>{% else %}<span></span>{% endif %}
-            <span class="text-slate-600">Page {{ page }} sur {{ pages }}</span>
-            {% if page < pages %}<a href="{{ path('app_courses_products_detail', {q: q, cat: cat, page: page + 1}) }}" class="btn btn-secondary btn-sm">Suivants <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>{% else %}<span></span>{% endif %}
-        </nav>
-    {% endif %}
+    <p data-course-detail-target="empty" class="px-5 py-8 text-center text-sm text-slate-500{{ rows|length ? ' hidden' }}">Aucun article{{ q != '' or cat != '' ? ' ne correspond à cette recherche' }}.</p>
+    <nav data-course-detail-target="pager" class="flex items-center justify-between border-t border-slate-200 px-5 py-3 text-sm{{ pages < 2 ? ' hidden' }}" aria-label="Pages des articles">
+        <a href="{{ path('app_courses_products_detail', {q: q, cat: cat, page: max(1, page - 1)}) }}" data-course-detail-target="previous" data-action="course-detail#previous" class="btn btn-secondary btn-sm{{ page < 2 ? ' invisible' }}"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i> Précédents</a>
+        <span class="text-slate-600" data-course-detail-target="position">Page {{ page }} sur {{ pages }}</span>
+        <a href="{{ path('app_courses_products_detail', {q: q, cat: cat, page: min(pages, page + 1)}) }}" data-course-detail-target="next" data-action="course-detail#next" class="btn btn-secondary btn-sm{{ page >= pages ? ' invisible' }}">Suivants <i class="fa-solid fa-chevron-right" aria-hidden="true"></i></a>
+    </nav>
 </section>
+</div>
 {% endblock %}

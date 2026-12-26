@@ -11,7 +11,6 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Lock\LockFactory;
 
 /**
  * L'ouvrier a la demande de la file des Courses: traite tout ce qui attend (lecture des tickets,
@@ -25,7 +24,6 @@ final class CourseWorkCommand extends Command
     public function __construct(
         private readonly CourseQueue $queue,
         private readonly CourseQueueSubscriber $subscriber,
-        private readonly LockFactory $lockFactory,
     ) {
         parent::__construct();
     }
@@ -42,7 +40,7 @@ final class CourseWorkCommand extends Command
         $until = time() + $limit;
         $rounds = 0;
         do {
-            $lock = $this->lockFactory->createLock(CourseQueue::WORKER_LOCK);
+            $lock = $this->queue->workerLock();
             if (!$lock->acquire()) {
                 $io->writeln('Un ouvrier tourne déjà : rien à faire.');
 

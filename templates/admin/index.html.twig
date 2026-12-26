@@ -7,7 +7,7 @@
     {% if not b.admin and b.awaiting %}
         <form method="post" action="{{ path('app_admin_plan_paid', {id: account.user.id}) }}">
             <input type="hidden" name="_token" value="{{ csrf_token('admin_account_' ~ account.user.id) }}">
-            <button class="btn btn-primary btn-sm">Marquer {{ b.chosen }} $ payé</button>
+            <button class="btn btn-primary btn-sm">Marquer {{ b.chosen }}&#8239;$ payé</button>
         </form>
     {% endif %}
     {% if not b.admin and b.paid %}
@@ -25,12 +25,12 @@
 {% endmacro %}
 {% import _self as adm %}
 <div class="mx-auto max-w-5xl space-y-5">
-    {{ include('components/_page_header.html.twig', {title: 'Administration', subtitle: 'Réservé aux comptes administrateurs de cette installation. Le budget Claude est tenu en dollars et montré en euros au taux fixe de 1 $ = ' ~ mine.rate|number_format(2, ',', ' ') ~ ' €.'}) }}
+    {{ include('components/_page_header.html.twig', {title: 'Administration', subtitle: 'Réservé aux comptes administrateurs de cette installation. Le budget Claude est tenu en dollars et montré en euros au taux fixe de 1 $ = ' ~ mine.rate|money ~ '.'}) }}
 
     <section class="card space-y-3 p-5 text-sm">
         <h2 class="text-base font-semibold text-slate-900">Mon garde-fou Claude</h2>
         <p class="text-slate-500">Un compte administrateur n'a pas de palier à payer. Ce garde-fou mensuel l'arrête si une suite de demandes s'emballe.</p>
-        <p>Consommé ce mois-ci : <strong class="tabular-nums">{{ mine.spentEuro|number_format(2, ',', ' ') }} €</strong> sur {{ mine.limitEuro|number_format(2, ',', ' ') }} € <span class="text-slate-500">({{ mine.spent|number_format(2, ',', ' ') }} $ sur {{ mine.adminCap }} $)</span></p>
+        <p>Consommé ce mois-ci : <strong class="tabular-nums">{{ mine.spentEuro|money }}</strong> sur {{ mine.limitEuro|money }} <span class="text-slate-500">({{ mine.spent|money(2, '$') }} sur {{ mine.adminCap }}&#8239;$)</span></p>
         <form method="post" action="{{ path('app_admin_cap') }}" class="flex flex-wrap items-end gap-2">
             <input type="hidden" name="_token" value="{{ csrf_token('admin_cap') }}">
             <label class="block"><span class="field-label">Garde-fou par mois, en dollars</span>
@@ -49,9 +49,9 @@
                 <li class="space-y-2 px-5 py-4" data-sort-user="{{ account.user.username }}" data-sort-chosen="{{ b.admin ? '' : (b.chosen ?? '') }}" data-sort-paid="{{ b.admin ? '' : (b.paid ?? '') }}" data-sort-spent="{{ b.spentEuro }}" data-sort-step="{{ account.secondStep ? 'active' : 'non activée' }}">
                     <p class="font-semibold text-slate-900">{{ account.user.username }}{% if b.admin %} <span class="badge ml-1 bg-slate-100 text-slate-700 ring-slate-200">administrateur</span>{% endif %}</p>
                     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
-                        <dt class="text-slate-500">Palier choisi</dt><dd class="tabular-nums">{% if b.admin %}sans palier{% elseif b.chosen %}{{ b.chosen }} ${% if b.awaiting %} · <span class="font-semibold text-amber-800">en attente de paiement</span>{% endif %}{% else %}aucun{% endif %}</dd>
-                        <dt class="text-slate-500">Palier payé</dt><dd class="tabular-nums">{% if b.admin %}garde-fou {{ b.adminCap }} ${% elseif b.paid %}{{ b.paid }} ${% if b.paidAt %} depuis le {{ b.paidAt|date('d/m/Y') }}{% endif %}{% else %}aucun : Claude fermé{% endif %}</dd>
-                        <dt class="text-slate-500">Consommé ce mois-ci</dt><dd class="tabular-nums">{{ b.spentEuro|number_format(2, ',', ' ') }} €{% if b.limit is not null %} sur {{ b.limitEuro|number_format(2, ',', ' ') }} €{% endif %}</dd>
+                        <dt class="text-slate-500">Palier choisi</dt><dd class="tabular-nums">{% if b.admin %}sans palier{% elseif b.chosen %}{{ b.chosen }}&#8239;${% if b.awaiting %} · <span class="font-semibold text-amber-800">en attente de paiement</span>{% endif %}{% else %}aucun{% endif %}</dd>
+                        <dt class="text-slate-500">Palier payé</dt><dd class="tabular-nums">{% if b.admin %}garde-fou {{ b.adminCap }}&#8239;${% elseif b.paid %}{{ b.paid }}&#8239;${% if b.paidAt %} depuis le {{ b.paidAt|date('d/m/Y') }}{% endif %}{% else %}aucun : Claude fermé{% endif %}</dd>
+                        <dt class="text-slate-500">Consommé ce mois-ci</dt><dd class="tabular-nums">{{ b.spentEuro|money }}{% if b.limit is not null %} sur {{ b.limitEuro|money }}{% endif %}</dd>
                         <dt class="text-slate-500">Seconde étape</dt><dd>{{ account.secondStep ? 'active' : 'non activée' }}</dd>
                     </dl>
                     <div class="flex flex-wrap gap-2 pt-1">{{ adm.actions(account, b) }}</div>
@@ -77,15 +77,15 @@
                             <th scope="row" class="py-3 pr-3 font-medium text-slate-900">{{ account.user.username }}{% if b.admin %} <span class="badge ml-1 bg-slate-100 text-slate-700 ring-slate-200">administrateur</span>{% endif %}</th>
                             <td class="py-3 pr-3 tabular-nums">
                                 {% if b.admin %}<span class="text-slate-500">sans palier</span>
-                                {% elseif b.chosen %}{{ b.chosen }} $ <span class="text-slate-500">({{ (b.chosen * b.rate)|number_format(2, ',', ' ') }} €)</span>{% if b.awaiting %} <span class="mt-0.5 block text-xs font-semibold text-amber-800">en attente de paiement</span>{% endif %}
+                                {% elseif b.chosen %}{{ b.chosen }}&#8239;$ <span class="text-slate-500">({{ (b.chosen * b.rate)|money }})</span>{% if b.awaiting %} <span class="mt-0.5 block text-xs font-semibold text-amber-800">en attente de paiement</span>{% endif %}
                                 {% else %}<span class="text-slate-500">aucun</span>{% endif %}
                             </td>
                             <td class="py-3 pr-3 tabular-nums">
-                                {% if b.admin %}<span class="text-slate-500">garde-fou {{ b.adminCap }} $</span>
-                                {% elseif b.paid %}{{ b.paid }} $ <span class="text-slate-500">({{ (b.paid * b.rate)|number_format(2, ',', ' ') }} €)</span>{% if b.paidAt %}<span class="block text-xs text-slate-500">depuis le {{ b.paidAt|date('d/m/Y') }}</span>{% endif %}
+                                {% if b.admin %}<span class="text-slate-500">garde-fou {{ b.adminCap }}&#8239;$</span>
+                                {% elseif b.paid %}{{ b.paid }}&#8239;$ <span class="text-slate-500">({{ (b.paid * b.rate)|money }})</span>{% if b.paidAt %}<span class="block text-xs text-slate-500">depuis le {{ b.paidAt|date('d/m/Y') }}</span>{% endif %}
                                 {% else %}<span class="text-slate-500">aucun : Claude fermé</span>{% endif %}
                             </td>
-                            <td class="py-3 pr-3 tabular-nums">{{ b.spentEuro|number_format(2, ',', ' ') }} €{% if b.limit is not null %} <span class="text-slate-500">sur {{ b.limitEuro|number_format(2, ',', ' ') }} €</span>{% endif %}<span class="block text-xs text-slate-500">{{ b.spent|number_format(2, ',', ' ') }} $</span></td>
+                            <td class="py-3 pr-3 tabular-nums">{{ b.spentEuro|money }}{% if b.limit is not null %} <span class="text-slate-500">sur {{ b.limitEuro|money }}</span>{% endif %}<span class="block text-xs text-slate-500">{{ b.spent|money(2, '$') }}</span></td>
                             <td class="py-3 pr-3">{{ account.secondStep ? 'active' : 'non activée' }}</td>
                             <td class="py-3">
                                 <div class="flex flex-wrap gap-2">{{ adm.actions(account, b) }}</div>

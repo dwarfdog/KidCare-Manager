@@ -1,0 +1,11 @@
+{# « La répartition a été modifiée dans la Banque : la garder ou la refaire ? », pour une operation
+   (CourseBankDistribution::retouchedSplit()).
+   split: null pour le modele que remplit course_receipt_review_controller.js; redo: le texte du second choix;
+   choice: la reponse deja donnee. #}
+<fieldset class="mt-3"{% if split %} data-review-split="{{ split.id }}"{{ split.own ? ' data-own' }}{{ split.shared ? ' data-shared' }}{{ split.leaving ? ' data-leaving' }}{% endif %}>
+    <legend>La répartition par catégorie de l'opération du <span data-split-date>{{ split ? split.date|date('d/m/Y') }}</span> (<span class="whitespace-nowrap tabular-nums"><span data-split-amount>{{ split ? split.amount|decimal }}</span>&#8239;€</span>) a été <span data-split-verb>{{ split and split.made ? 'faite à la main' : 'modifiée' }}</span> dans la Banque.</legend>
+    <p class="mt-1">Dans la Banque : <span data-split-parts>{% for part in split ? split.parts : [] %}{{ part.category }}{{ part.label ? ' (« ' ~ part.label ~ ' »)' }} <span class="whitespace-nowrap font-semibold tabular-nums">{{ part.amount|money }}</span>{{ loop.last ? '' : ' · ' }}{% endfor %}</span></p>
+    {% for value, text in {(constant('App\\Service\\Course\\CourseReceiptReviewService::SPLIT_KEEP')): 'Garder celle de la Banque', (constant('App\\Service\\Course\\CourseReceiptReviewService::SPLIT_REDO')): redo} %}
+        <label class="mt-1 flex min-h-[2.75rem] cursor-pointer items-center gap-2"><input type="radio"{% if split %} name="bankSplit[{{ split.id }}]"{% endif %} value="{{ value }}" {{ choice|default('') == value ? 'checked' }} class="h-4 w-4 shrink-0"> <span data-split-text="{{ value }}">{{ text }}</span></label>
+    {% endfor %}
+</fieldset>

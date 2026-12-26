@@ -12,9 +12,7 @@ use App\Service\BankEncryptionService;
 use App\Service\Course\CourseCategorySuggester;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Classement automatique d'une ligne de ticket: mots courants, puis corrections de l'utilisateur.
- */
+/** Classement automatique d'une ligne de ticket: mots courants, puis corrections manuelles. */
 final class CourseCategorySuggesterTest extends TestCase
 {
     public function testACategoryIsSuggestedFromCommonWordsThenFromWhatTheUserAlreadyClassified(): void
@@ -28,7 +26,7 @@ final class CourseCategorySuggesterTest extends TestCase
         $categories = $this->createMock(CourseCategoryRepository::class);
         $categories->method('findActiveForUser')->willReturn([$dairy, $drinks, $hygiene, $pets]);
         $lines = $this->createMock(CourseReceiptLineRepository::class);
-        // L'utilisateur a deja classe deux fois "KLC ..." en hygiene, et "MONSTER" en boissons.
+        // Classements manuels existants: "KLC ..." deux fois en hygiene, et "MONSTER" en boissons.
         $lines->method('findConfirmedForUser')->willReturn([
             $this->line($encryption, 'KLC Allzweckrein.', $hygiene),
             $this->line($encryption, 'KLC Seife sensitiv', $hygiene),
@@ -43,7 +41,7 @@ final class CourseCategorySuggesterTest extends TestCase
         self::assertSame($pets, $suggester->suggest($user, 'CROQ.CHAT POISSON PURINA 3KG'));
         // Une consigne allemande va avec les boissons.
         self::assertSame($drinks, $suggester->suggest($user, 'Pfandartikel', CourseReceiptLine::KIND_DEPOSIT));
-        // Ce que l'utilisateur a deja classe passe devant: "KLC" seul ne dit rien a la liste de mots.
+        // Un classement manuel est prioritaire: "KLC" seul ne dit rien a la liste de mots.
         self::assertSame($hygiene, $suggester->suggest($user, 'KLC Duschgel'));
         self::assertSame($drinks, $suggester->suggest($user, 'MONSTER ULTRA'));
         // Rien de connu: pas de proposition, et jamais pour une ligne d'ajustement.
@@ -52,8 +50,8 @@ final class CourseCategorySuggesterTest extends TestCase
     }
 
     /**
-     * L'ordre des categories tranche les libelles a deux lectures, et seul ce que l'utilisateur a relu
-     * lui-meme apprend quelque chose: ni un ticket confirme sans relecture, ni la categorie de repli.
+     * L'ordre des categories tranche les libelles a deux lectures, et seul un ticket relu a la main apprend quelque
+     * chose: ni un ticket confirme sans relecture, ni la categorie de repli.
      */
     public function testProcessedFoodPassesBeforeProduceAndUnreviewedReceiptsTeachNothing(): void
     {
@@ -76,7 +74,7 @@ final class CourseCategorySuggesterTest extends TestCase
         $lines->method('findConfirmedForUser')->willReturn([
             // Classe par la machine, jamais relu: n'apprend rien.
             $automatic,
-            // Range dans le repli par l'utilisateur: n'apprend rien non plus.
+            // Range a la main dans le repli: n'apprend rien non plus.
             $this->line($encryption, 'Truc extra', $other),
         ]);
         $suggester = new CourseCategorySuggester($categories, $lines, $encryption);
@@ -87,7 +85,7 @@ final class CourseCategorySuggesterTest extends TestCase
         self::assertSame($hygiene, $suggester->suggest($user, 'Savon au lait d\'amande'));
         self::assertSame($produce, $suggester->suggest($user, 'Pomme de terre 2,5kg'));
         self::assertSame($dairy, $suggester->suggest($user, 'Beurre demi-sel'));
-        // "couché" n'est pas une couche; un mot-cle long se reconnait colle a un autre mot.
+        // « couché » n'est pas une couche; un mot-cle long se reconnait colle a un autre mot.
         self::assertSame($toys, $suggester->suggest($user, 'animal en peluche réversible couché'));
         self::assertSame($cleaning, $suggester->suggest($user, 'KLCToilettenpapier'));
         // "extra" figure dans un ticket jamais relu et dans le repli: il ne pese rien.

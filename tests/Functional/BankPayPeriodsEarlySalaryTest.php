@@ -23,9 +23,10 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
  * Salaire de decembre verse le 15 au lieu du 25: periodes de paie obtenues selon la facon de le signaler.
+ *
  * Scenario en decembre 2025 (passe), pour pouvoir saisir et importer un salaire reel date du 15. Une entree d'un autre
- * montant se rapproche de l'occurrence du revenu recurrent (import et case de remplacement a la saisie), le
- * montant exact passant d'abord; les reservations deja creees ne sont pas recalees.
+ * montant se rapproche de l'occurrence du revenu recurrent (import et case de remplacement a la saisie), le montant
+ * exact passant d'abord; les reservations deja creees ne sont pas recalees.
  */
 final class BankPayPeriodsEarlySalaryTest extends KernelTestCase
 {
@@ -54,7 +55,7 @@ final class BankPayPeriodsEarlySalaryTest extends KernelTestCase
         $this->salary = (new BankRecurringRule())->setUser($this->user)->setAccount($this->current)->setEncryptedLabel($this->encrypt('Salaire'))
             ->setSignedAmount(2000)->setFrequency(BankRecurringRule::FREQUENCY_MONTHLY)->setStartDate(new \DateTime('2025-01-25'))->setActive(true)->setSalaryReference(true);
         $this->entityManager->persist($this->salary);
-        // Occurrences du 25: realisees jusqu'en novembre, prevues ensuite (comme si l'on etait le 05/12/2025).
+        // Occurrences du 25: realisees jusqu'en novembre, prevues ensuite (situation au 05/12/2025).
         foreach (['2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03'] as $month) {
             $date = new \DateTime($month . '-25');
             $this->entityManager->persist((new BankTransaction())->setUser($this->user)->setAccount($this->current)->setDate($date)->setOccurrenceDate($date)
@@ -144,7 +145,8 @@ final class BankPayPeriodsEarlySalaryTest extends KernelTestCase
     {
         $this->import(2012.34);
         $out = $this->report('2025-12-16');
-        // Montant different: rapprochee de l'occurrence prevue du 25/12 (10 jours), qui prend le montant et la date de la banque.
+        // Montant different: rapprochee de l'occurrence prevue du 25/12 (10 jours), qui prend le montant et la date de
+        // la banque.
         self::assertSame(['action' => 'match', 'candidate' => '2025-12-25'], $out['import_plan']);
         self::assertSame(['created' => 0, 'matched' => 1], $out['import_result']);
         self::assertPeriods($out, '25/11/2025 -> 14/12/2025', '15/12/2025 -> 24/01/2026');

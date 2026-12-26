@@ -3,6 +3,7 @@
 namespace App\Twig;
 
 use App\Entity\User;
+use App\Service\FrenchNumber;
 use App\Service\KidCareContext;
 use Symfony\Bundle\SecurityBundle\Security;
 use Twig\Extension\AbstractExtension;
@@ -69,7 +70,7 @@ final class KidCareExtension extends AbstractExtension
     /** Montant exact d'une garde: jusqu'a quatre decimales, deux au minimum (3,325 pour 1,33 h a 2,50). */
     public static function careAmount(float $amount): string
     {
-        $text = number_format($amount, 4, ',', ' ');
+        $text = FrenchNumber::decimal($amount, 4);
 
         return preg_replace('/0{1,2}$/', '', $text) ?? $text;
     }

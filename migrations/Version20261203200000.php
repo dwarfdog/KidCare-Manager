@@ -8,12 +8,12 @@ use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
 /**
- * Les fichiers des tickets sortent de la base: un fichier chiffre par piece dans le dossier « tickets »
- * voisin de la base (bdd/tickets/), la base ne gardant que l'empreinte. La colonne « content » est
- * supprimee et la place rendue (VACUUM).
+ * Les fichiers des tickets sortent de la base: un fichier chiffre par piece dans le dossier « tickets » voisin de la
+ * base (bdd/tickets/), la base ne gardant que l'empreinte. La colonne « content » est supprimee et la place rendue
+ * (VACUUM).
  *
- * A lancer APRES « php bin/console app:courses:ticket-files --export »: la migration refuse de partir
- * tant qu'une piece n'a pas son fichier. Les pieces jointes de la Banque ne sont pas concernees.
+ * A lancer apres « php bin/console app:courses:ticket-files --export »: la migration est refusee tant qu'une piece n'a
+ * pas son fichier. Les pieces jointes de la Banque ne sont pas concernees.
  */
 final class Version20261203200000 extends AbstractMigration
 {

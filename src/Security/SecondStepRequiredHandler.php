@@ -13,8 +13,10 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
 
 /**
  * Ce qui est repondu tant que le mot de passe est donne mais pas encore le code de la seconde etape.
- * Une page: renvoi vers l'ecran du code (l'adresse demandee est gardee pour y revenir). Une requete de
- * fond: 401 en JSON, comme pour une session expiree, au lieu de la page du code a la place des donnees.
+ * Une page: renvoi vers l'ecran du code (l'adresse demandee est gardee pour y revenir). Une requete de fond: 401 en
+ * JSON, comme pour une session expiree, au lieu de la page du code a la place des donnees. Une page non affichee
+ * (prechargee, ou relue pour la copie) ou un contenu de page (image...): 401 sans contenu, et l'adresse de retour n'est
+ * pas modifiee.
  */
 final class SecondStepRequiredHandler implements AuthenticationRequiredHandlerInterface
 {
@@ -28,6 +30,9 @@ final class SecondStepRequiredHandler implements AuthenticationRequiredHandlerIn
     {
         if (SessionExpiredEntryPoint::isBackground($request)) {
             return new JsonResponse(['error' => 'Connexion à terminer : entrez le code de votre application d\'authentification.', 'sessionExpired' => true], Response::HTTP_UNAUTHORIZED, ['Cache-Control' => 'no-store']);
+        }
+        if (SessionExpiredEntryPoint::isUnseen($request)) {
+            return new Response('', Response::HTTP_UNAUTHORIZED, ['Cache-Control' => 'no-store']);
         }
         if ($request->hasSession() && $request->isMethodSafe() && $request->attributes->get('_route') !== '2fa_login_check') {
             $this->saveTargetPath($request->getSession(), 'main', $request->getUri());

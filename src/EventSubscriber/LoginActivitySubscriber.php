@@ -34,7 +34,7 @@ final class LoginActivitySubscriber implements EventSubscriberInterface
         if ($event->getAuthenticatedToken() instanceof \Scheb\TwoFactorBundle\Security\Authentication\Token\TwoFactorTokenInterface) {
             return;
         }
-        // A returning owner is active again before the global inactivity audit.
+        // Un titulaire de compte qui se reconnecte redevient actif avant le controle global d'inactivite.
         $user->setLastLoginAt(new \DateTime());
         $this->entityManager->flush();
         $this->ownerships->transferInactiveOwnerships();

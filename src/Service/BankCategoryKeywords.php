@@ -5,14 +5,14 @@ namespace App\Service;
 use App\Entity\BankCategory;
 
 /**
- * Lecture du nom d'une categorie bancaire par mots-cles: la famille proposee (besoins, envies, epargne) et la
- * categorie fourre-tout « À classer ». Un mot-cle compare le debut d'un
- * mot du nom, sans accents ni majuscules; une expression de plusieurs mots se compare telle quelle.
- * Rien n'est jamais applique sans geste: ce n'est qu'une proposition.
+ * Lecture du nom d'une categorie bancaire par mots-cles: la famille proposee (besoins, envies, epargne) et la categorie
+ * fourre-tout « À classer ». Un mot-cle compare le debut d'un mot du nom, sans accents ni majuscules; une expression de
+ * plusieurs mots se compare telle quelle.
+ * Le resultat est une proposition, jamais appliquee automatiquement.
  */
 final class BankCategoryKeywords
 {
-    /** Noms pour lesquels on ne propose rien: le contenu ne dit rien de la famille. */
+    /** Noms sans proposition: ils ne permettent pas de deduire la famille. */
     private const NEVER = ['a classer', 'distributeur', 'especes', 'dab'];
 
     /** Dans l'ordre: le premier qui correspond l'emporte (« assurance vie » avant « assurance »). */

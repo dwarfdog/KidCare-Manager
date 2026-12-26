@@ -1,0 +1,60 @@
+{# Ce que contient le paquet d'un article, saisi de la meme facon partout (formulaire du produit, fiche, « Articles à
+   compléter », nouveau produit): nombre d'unites dans le paquet × contenu d'une unite + unite. Sont enregistres le
+   nombre et le contenu total (App\Service\Course\CourseProductManager::applyContent()).
+
+   Une proposition de Claude n'est jamais mise dans les champs: elle est ecrite a cote, avec « Reprendre » qui la
+   recopie. Rien n'est enregistre sans ce clic ou une saisie.
+
+   Variables:
+     names     {count, each, unit}: noms des trois champs
+     values    {count, each, unit}: ce que l'article sait deja (course_content_fields(product)); vide pour un nouveau
+               produit
+     known     meme forme que values: contenu connu mais pas mis dans les cases (« Prix à vérifier »); laissees
+               vides, elles le gardent
+     proposal  proposition de Claude (course_content_proposal(product)), ou lue ailleurs (proposal.source), ou null
+     proposal_note  texte a la suite de la proposition (« soit 9,16 € / kg »), facultatif
+     unit_name nom de l'unite du type (« œuf »), facultatif
+     prefer    unite preselectionnee quand l'article n'en a pas: « ml » pour un type compare au litre, « g » sinon
+     compact   vrai dans un tableau: pas de texte d'aide
+     subject   de quel article il s'agit, pour les lecteurs d'ecran
+
+   Un contenu connu sans nombre d'unites, auquel un nombre est ajoute: la question « en tout ou par unité ? » est
+   obligatoire (course_content_controller.js); le formulaire ne part pas sans reponse. #}
+{% set v = values|default({}) %}
+{% set chosen = v.unit|default(null) ?: prefer|default('g') %}
+{% set of = subject|default('') ? ' ' ~ course_of(subject) : '' %}
+<div data-controller="course-content" data-course-content-unit-name-value="{{ unit_name|default('') }}"{% if known.each|default(null) %} data-course-content-known-each-value="{{ known.each }}" data-course-content-known-count-value="{{ known.count|default(0) ?: 0 }}" data-course-content-known-unit-value="{{ known.unit }}"{% endif %} class="space-y-1.5">
+    {# Toujours une seule ligne, aux memes largeurs partout; un intitule plus long passe a la ligne au-dessus de sa
+       case. #}
+    <div class="grid max-w-[24rem] grid-cols-[minmax(0,7.5rem)_max-content_minmax(0,7.5rem)_4.75rem] items-end gap-2">
+        <label class="block text-xs font-medium text-slate-600">Nombre d'unités dans le paquet{% if unit_name|default('') %} <span class="font-normal">({{ course_plural(unit_name, 2) }})</span>{% endif %}
+            <input type="text" inputmode="decimal" name="{{ names.count }}" value="{{ v.count|default(null)|course_input_number }}" placeholder="ex. 6" autocomplete="off" class="field mt-1 block w-full px-2.5" data-course-content-target="count" data-action="input->course-content#show" aria-label="Nombre d'unités dans le paquet{{ of }}">
+        </label>
+        <span class="pb-2.5 text-slate-500" aria-hidden="true">×</span>
+        <label class="block text-xs font-medium text-slate-600">Contenu d'une unité
+            <input type="text" inputmode="decimal" name="{{ names.each }}" value="{{ v.each|default(null)|course_input_number }}" placeholder="ex. 250" autocomplete="off" class="field mt-1 block w-full px-2.5" data-course-content-target="each" data-action="input->course-content#show" aria-label="Contenu d'une unité{{ of }}">
+        </label>
+        <label class="block text-xs font-medium text-slate-600">Unité
+            <select name="{{ names.unit }}" class="field mt-1 block w-full px-2.5" data-course-content-target="unit" data-action="change->course-content#show" aria-label="Unité du contenu{{ of }}">
+                {% for u in ['g', 'kg', 'ml', 'l'] %}<option value="{{ u }}" {{ chosen == u ? 'selected' : '' }}>{{ u }}</option>{% endfor %}
+            </select>
+        </label>
+    </div>
+    <fieldset hidden disabled data-course-content-target="question" class="min-w-0 max-w-[24rem] rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-slate-900">
+        <legend class="sr-only">Contenu du paquet entier ou d'une seule unité{{ of }}</legend>
+        <p class="font-medium" role="status" data-course-content-target="asked"></p>
+        {% for choice in ['total', 'single'] %}
+            <label class="mt-1 flex min-h-[2.75rem] cursor-pointer items-center gap-2 sm:min-h-[2rem]"><input type="radio" value="{{ choice }}" data-course-content-target="choice" data-action="change->course-content#choose invalid->course-content#unanswered" class="h-4 w-4 shrink-0"> <span data-course-content-target="{{ choice }}"></span></label>
+        {% endfor %}
+    </fieldset>
+    <p class="text-xs text-slate-600" data-course-content-target="summary" aria-live="polite"></p>
+    {% if proposal|default(null) %}
+        <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-700">
+            <span><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> {{ proposal.source|default('Claude') == 'Claude' ? 'Proposé par Claude' : 'Lu dans ' ~ proposal.source }} : <strong class="font-semibold">{{ proposal.text }}</strong>{% if proposal_note|default('') %} ({{ proposal_note }}){% endif %}</span>
+            <button type="button" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" data-action="course-content#take" data-count="{{ proposal.count|course_input_number }}" data-each="{{ proposal.each|course_input_number }}" data-unit="{{ proposal.unit }}" aria-label="Reprendre {{ proposal.source|default('Claude') == 'Claude' ? 'la proposition de Claude' : 'ce que dit ' ~ proposal.source }}{{ of }} : {{ proposal.text }}">Reprendre</button>
+        </p>
+    {% endif %}
+    {% if not compact|default(false) %}
+        <p class="text-xs text-slate-500">Une bouteille seule : 1 × 1,5 l. Un pack de six : 6 × 1,5 l (ce sont deux articles du même type). Une boîte de 12 œufs : 12, sans contenu. Un paquet de 250 g : nombre vide, contenu 250 g.</p>
+    {% endif %}
+</div>

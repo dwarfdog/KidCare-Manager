@@ -6,8 +6,15 @@ use App\Entity\CourseReceipt;
 use App\Entity\User;
 use App\EventSubscriber\CourseQueueSubscriber;
 use App\Message\Course\ReadReceipt;
+use App\Message\Course\ReadReceiptWithClaude;
 use App\MessageHandler\Course\ReadReceiptHandler;
+use App\MessageHandler\Course\ReadReceiptWithClaudeHandler;
+use App\Repository\CourseSettingsRepository;
+use App\Service\BankEncryptionService;
+use App\Service\Course\Ai\CourseAiException;
+use App\Service\Course\CourseBackgroundReader;
 use App\Service\Course\CourseQueue;
+use App\Tests\Support\FakeReceiptAiClient;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -17,9 +24,11 @@ use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 /**
- * File de lecture des tickets: etat de chaque ticket lu dans la table de la file, ticket jamais lu deux
- * fois en meme temps, lecture abandonnee apres ses essais marquee « echec », et repli quand aucun ouvrier
- * ne peut etre lance (cas des tests). Tout est invente.
+ * File de lecture des tickets: etat de chaque ticket lu dans la table de la file, ticket jamais lu deux fois en meme
+ * temps, lecture abandonnee apres ses essais marquee « echec », et repli quand aucun ouvrier ne peut etre lance (cas
+ * des tests).
+ *
+ * Tout est invente.
  */
 final class CourseQueueTest extends WebTestCase
 {
@@ -90,6 +99,24 @@ final class CourseQueueTest extends WebTestCase
         self::assertStringContainsString('Lire maintenant', $line);
     }
 
+    /** Deux applications sur la meme machine (deux bases) ne se genent pas: le verrou d'un ticket porte la base. */
+    public function testTheLockOfAReceiptBelongsToOneDatabase(): void
+    {
+        $id = $this->processing($this->user('deux-bases'))->getPublicId();
+        // Le verrou tel qu'une copie de la base, sur cette machine, le tiendrait pour le meme ticket.
+        $foreign = static::getContainer()->get(\Symfony\Component\Lock\LockFactory::class)->createLock('course_receipt_' . $id);
+        self::assertTrue($foreign->acquire());
+        $queue = static::getContainer()->get(CourseQueue::class);
+        $lock = $queue->receiptLock($id);
+        try {
+            self::assertTrue($lock->acquire());
+            self::assertFalse($queue->receiptLock($id)->acquire());
+        } finally {
+            $lock->release();
+            $foreign->release();
+        }
+    }
+
     public function testATicketIsNeverReadTwiceAtOnceAndAnAbandonedReadingIsMarkedFailed(): void
     {
         $user = $this->user('verrou');
@@ -138,6 +165,77 @@ final class CourseQueueTest extends WebTestCase
         self::assertSame(CourseReceipt::STATUS_PENDING_REVIEW, $this->fresh($done->getPublicId())->getStatus());
     }
 
+    /**
+     * Relecture d'un long ticket demandee depuis l'ecran: confiee a la file, jamais deux fois, puis lue en plusieurs
+     * demandes; un echec laisse les lignes et une remarque.
+     */
+    public function testALongReceiptIsReadAgainByClaudeInTheBackground(): void
+    {
+        // Une machine qui sait lancer un ouvrier; il tourne deja: rien n'est lance pendant le test.
+        $container = static::getContainer();
+        $container->set(CourseBackgroundReader::class, new CourseBackgroundReader($container->getParameter('kernel.project_dir'), 'dev', $container->getParameter('kernel.logs_dir')));
+        $this->client->disableReboot();
+        $worker = $container->get(CourseQueue::class)->workerLock();
+        self::assertTrue($worker->acquire());
+        FakeReceiptAiClient::$response = [];
+        FakeReceiptAiClient::$calls = [];
+        FakeReceiptAiClient::$reply = static function (string $instruction): array {
+            preg_match_all('/^(ARTICLE \d+) (\d),00$/m', $instruction, $found);
+            $last = str_contains($instruction, 'TOTAL A PAYER');
+
+            return ['store_name' => null, 'chain' => null, 'country' => null, 'purchase_date' => '2026-08-01', 'total_to_pay' => $last ? 300 : null, 'payments' => [], 'notes' => '',
+                'lines' => array_map(static fn (string $label, string $price): array => ['label' => $label, 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => (int) $price, 'line_total' => (int) $price, 'discount' => 0, 'barcode' => null], $found[1], $found[2])];
+        };
+        try {
+            $user = $this->user('long');
+            $container->get(CourseSettingsRepository::class)->forUser($user)->setAiPlanChosen(15)->setAiPlanPaid(15);
+            $text = implode("\n", [...array_map(static fn (int $rank): string => sprintf('ARTICLE %03d %s', $rank, $rank % 2 === 0 ? '1,00' : '3,00'), range(1, 150)), 'TOTAL A PAYER 300,00 EUR']);
+            $receipt = $this->processing($user)->setStatus(CourseReceipt::STATUS_PENDING_REVIEW)->setEncryptedOcrRawText($container->get(BankEncryptionService::class)->encrypt($text));
+            $this->entityManager->flush();
+            $id = $receipt->getPublicId();
+            $url = '/courses/receipts/' . $id;
+            $this->client->loginUser($user);
+            $form = $this->client->request('GET', $url . '/review')->filter('form[action="' . $url . '/ai-read"]');
+            self::assertStringContainsString('Claude le lit en 2 demandes', (string) $form->attr('data-confirm-text-value'));
+            $token = ['_token' => (string) $form->filter('input[name="_token"]')->attr('value')];
+            $transport = $container->get('messenger.transport.async');
+            self::assertInstanceOf(InMemoryTransport::class, $transport);
+
+            $this->client->request('POST', $url . '/ai-read', $token);
+            self::assertResponseRedirects($url . '/review');
+            $asked = array_values(array_filter(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $transport->getSent()), static fn (object $message): bool => $message instanceof ReadReceiptWithClaude));
+            self::assertCount(1, $asked);
+            self::assertSame([$id, []], [$asked[0]->receiptPublicId, FakeReceiptAiClient::$calls]);
+
+            // Dans la file: l'ecran le dit, sans bouton, et une seconde demande ne depose rien.
+            $this->queued($receipt, 'default', '2026-08-01 10:00:00', null, 'ReadReceiptWithClaude');
+            $page = $this->client->request('GET', $url . '/review');
+            self::assertStringContainsString('Claude lit ce ticket en arrière-plan, en 2 demandes.', $page->filter('[data-claude-reading]')->text());
+            self::assertCount(0, $page->filter('form[action="' . $url . '/ai-read"]'));
+            $sent = count($transport->getSent());
+            $this->client->request('POST', $url . '/ai-read', $token);
+            self::assertCount($sent, $transport->getSent());
+
+            $container->get(ReadReceiptWithClaudeHandler::class)($asked[0]);
+            $after = $this->fresh($id);
+            self::assertSame([2, 150, 300.0, []], [count(FakeReceiptAiClient::$calls), $after->getLines()->count(), $after->getTotalAmount(), $after->getReadingNotes()]);
+
+            // Un echec: les lignes restent, une seule remarque, et rien ne remonte a la file (elle rejouerait la demande).
+            FakeReceiptAiClient::$failure = new CourseAiException('Service injoignable.');
+            $container->get(ReadReceiptWithClaudeHandler::class)($asked[0]);
+            $container->get(ReadReceiptWithClaudeHandler::class)($asked[0]);
+            $after = $this->fresh($id);
+            self::assertSame([150, ['La relecture par Claude demandée pour ce ticket n\'a pas abouti (Service injoignable) : les lignes affichées n\'ont pas changé.']], [$after->getLines()->count(), $after->getReadingNotes()]);
+            $container->get(CourseQueueSubscriber::class)->onFailed(new WorkerMessageFailedEvent(new Envelope($asked[0]), 'async', new \RuntimeException('panne')));
+            $after = $this->fresh($id);
+            self::assertSame([CourseReceipt::STATUS_PENDING_REVIEW, ['La relecture par Claude demandée pour ce ticket n\'a pas abouti (erreur inattendue) : les lignes affichées n\'ont pas changé.']], [$after->getStatus(), $after->getReadingNotes()]);
+        } finally {
+            $worker->release();
+            FakeReceiptAiClient::$response = FakeReceiptAiClient::$reply = FakeReceiptAiClient::$failure = null;
+            FakeReceiptAiClient::$calls = [];
+        }
+    }
+
     private function fresh(string $publicId): CourseReceipt
     {
         $this->entityManager->clear();
@@ -147,10 +245,10 @@ final class CourseQueueTest extends WebTestCase
         return $receipt;
     }
 
-    private function queued(CourseReceipt $receipt, string $queue, string $availableAt, ?string $deliveredAt): void
+    private function queued(CourseReceipt $receipt, string $queue, string $availableAt, ?string $deliveredAt, string $message = 'ReadReceipt'): void
     {
         $this->entityManager->getConnection()->insert('messenger_messages', [
-            'body' => 'O:36:"Symfony\\Component\\Messenger\\Envelope" App\\Message\\Course\\ReadReceipt "' . $receipt->getPublicId() . '"',
+            'body' => 'O:36:"Symfony\\Component\\Messenger\\Envelope" App\\Message\\Course\\' . $message . ' "' . $receipt->getPublicId() . '"',
             'headers' => '[]',
             'queue_name' => $queue,
             'created_at' => $availableAt,

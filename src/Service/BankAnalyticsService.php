@@ -252,8 +252,8 @@ final class BankAnalyticsService
         $key = $first->format('Y-m');
         $previousKey = $first->modify('-1 month')->format('Y-m');
         $firstData = $this->reporting->firstRealMonth($user);
-        // Les moyennes ne retiennent que des mois entierement suivis: le mois ou le suivi a commence en est exclu,
-        // sauf s'il a commence le premier du mois.
+        // Les moyennes ne retiennent que des mois entierement suivis: le mois de debut du suivi en est exclu, sauf s'il
+        // a commence le premier du mois.
         $firstDate = $this->reporting->firstRealDate($user);
         $firstComplete = $firstDate === null ? null : ($firstDate->format('j') === '1' ? $firstDate : $firstDate->modify('first day of next month'))->format('Y-m');
 
@@ -469,7 +469,8 @@ final class BankAnalyticsService
         $cumulative = 0.0;
         $totals = ['income' => 0.0, 'expense' => 0.0, 'funding' => 0.0];
         $regular = ['income' => 0.0, 'expense' => 0.0, 'count' => 0];
-        // Le mois ou le suivi a commence n'est complet que s'il a commence le premier: sinon il est ecarte des moyennes.
+        // Le mois ou le suivi a commence n'est complet que s'il a commence le premier: sinon il est ecarte des
+        // moyennes.
         $firstDate = $this->reporting->firstRealDate($user);
         $startKey = $periodStarts === null && $firstDate !== null && $firstDate->format('j') !== '1' ? $firstDate->format('Y-m') : null;
         foreach ($byKey as $key => $values) {

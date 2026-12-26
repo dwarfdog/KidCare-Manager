@@ -1,0 +1,40 @@
+{# Une ligne de « Articles à compléter » (CourseCardController::complete): `row` (entry, article, last), `stores`, et `typed` (saisie refusee), facultatif.
+   Aussi rendue seule, pour une recherche qui trouve un article d'une autre page. #}
+{% set unit_words = {kg: 'au kilo', l: 'au litre', unit: 'à l\'unité'} %}
+{% set entry = row.entry %}
+{% set article = row.article %}
+<tr class="block px-4 py-3 align-top xl:table-row xl:px-0 xl:py-0 xl:[&.hidden]:hidden" data-row-search-target="row" data-row-key="{{ article.id }}" data-row-card="{{ entry.key }}">
+    <td class="block px-1 py-1 xl:table-cell xl:px-5 xl:py-3">
+        <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="tap-box font-medium text-brand-700 hover:underline">{{ entry.name }}</a>
+        <p class="text-sm text-slate-600">{{ entry.familyName }}{% if entry.subName %} › {{ entry.subName }}{% endif %} · comparé {{ entry.unit == 'unit' ? 'par ' ~ entry.unitLabel : unit_words[entry.unit]|default('') }}{% if not entry.named %} · sans type de produit{% endif %}</p>
+    </td>
+    <td class="block px-1 py-1 xl:table-cell xl:px-3 xl:py-3">
+        <p>{{ article.label }}</p>
+        <p class="text-sm text-slate-600">{{ article.name }} · {{ article.purchases }} achat{{ article.purchases > 1 ? 's' : '' }}</p>
+        {% if article.reason %}<p class="mt-1 text-sm font-medium text-amber-700">{{ article.reason }}</p>{% endif %}
+    </td>
+    <td class="block px-1 py-1 tabular-nums xl:table-cell xl:whitespace-nowrap xl:px-3 xl:py-3"><span class="text-sm text-slate-600 xl:hidden">Dernier achat : </span>{% if article.lastDate %}{{ article.lastDate|date('d/m/Y') }}{% else %}<span class="text-slate-500">jamais acheté</span>{% endif %}</td>
+    <td class="block px-1 py-1 tabular-nums xl:table-cell xl:px-3 xl:py-3 2xl:whitespace-nowrap"><span class="text-sm text-slate-600 xl:hidden">Dernier prix : </span>
+        {% if row.last %}
+            {{ row.last.unitPrice|course_unit_price(row.last.unit) }}
+            <p class="text-sm text-slate-600">{{ stores[row.last.storeId].name }}, le {{ row.last.date|date('d/m/Y') }}</p>
+        {% else %}<span class="text-slate-500">—</span>{% endif %}
+    </td>
+    <td class="course-fill-cell block rounded-md px-3 py-2 xl:table-cell xl:min-w-[23rem] xl:px-3 xl:py-3">
+        {% set proposal = course_content_proposal(article.product) %}
+        {% if entry.unit in ['kg', 'l', 'unit'] %}
+            {{ include('courses/_content_fields.html.twig', {
+                names: {count: 'rows[' ~ article.id ~ '][unitCount]', each: 'rows[' ~ article.id ~ '][unitQuantity]', unit: 'rows[' ~ article.id ~ '][contentUnit]'},
+                values: typed|default(null) ?: course_content_fields(article.product),
+                proposal: proposal,
+                proposal_note: proposal and row.last and row.last.unit == 'piece' and entry.compareUnit ? course_proposed_price(row.last.unitPrice, {quantity: proposal.quantity, unit: proposal.unit, count: proposal.count ?: article.count, label: entry.compareLabel}, entry.compareUnit) : '',
+                unit_name: entry.compareLabel,
+                prefer: entry.unit == 'l' ? 'ml' : 'g',
+                compact: true,
+                subject: article.name,
+            }) }}
+        {% else %}
+            <p class="text-sm text-slate-600">Vendu au poids ici, à la pièce ailleurs : <a href="{{ path('app_courses_card', {key: entry.key}) }}" data-card-url="{{ path('app_courses_card', {key: entry.key}) }}" class="font-medium text-brand-700 hover:underline">choisir l'unité de comparaison sur la fiche</a>.</p>
+        {% endif %}
+    </td>
+</tr>

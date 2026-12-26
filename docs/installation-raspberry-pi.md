@@ -7,7 +7,7 @@ Le travail est fait par trois scripts du dépôt :
 | Script | Où il tourne | Rôle |
 |---|---|---|
 | `deploy/pi/preparer-pi.sh` | Pi, une fois (peut être relancé) | Prépare tout le Pi : système, PHP 8.4, nginx, HTTPS, pare-feu, tâches planifiées, `.env.local` |
-| `deploy/pc/preparer-paquet.sh` | PC, dans Git Bash | Prépare le dossier à copier : code, front compilé et, pour l'installation, la base et les tickets |
+| `deploy/pc/preparer-paquet.sh` | PC, dans Git Bash | Prépare le dossier à copier : code, front compilé et, pour l'installation ou le remplacement de la base, la base et les tickets |
 | `deploy/pi/apres-copie.sh` | Pi, après chaque copie | Installé sous le nom `maisonnee-apres-copie`. Vérifie la copie, installe les dépendances, sauvegarde, migre, vide le cache, relance les tâches |
 
 ## En bref
@@ -25,6 +25,8 @@ Le travail est fait par trois scripts du dépôt :
 9. Vérifier (section 12). À partir de là, la base de référence est celle du Pi.
 
 **Mise à jour** : section 14.
+
+**Remplacer la base du Pi par celle du PC** (Pi déjà en service) : section 15.
 
 ---
 
@@ -62,7 +64,7 @@ npm -v
 
 **Les trois secrets**
 
-`APP_SECRET`, `BANK_ENCRYPTION_KEY` et `DOCUMENT_ENCRYPTION_KEY` doivent aussi être gardés hors du Pi, par exemple dans un gestionnaire de mots de passe. Sans eux, une sauvegarde de la base est illisible : libellés bancaires, secret de la seconde étape, tickets et documents sont chiffrés.
+`APP_SECRET`, `BANK_ENCRYPTION_KEY` et `DOCUMENT_ENCRYPTION_KEY` doivent aussi être gardés hors du Pi, par exemple dans un gestionnaire de mots de passe. Sans eux, une sauvegarde de la base est illisible : libellés bancaires, secret de la seconde étape, tickets, documents, ainsi que les textes et les images des Courses (magasins, familles, articles, codes-barres, listes) sont chiffrés. Une clé perdue ou changée ne se remplace pas : ce qu'elle a chiffré est définitivement illisible.
 
 ---
 
@@ -199,7 +201,7 @@ Le script de préparation l'écrit à partir du `.env.local` du PC. Il lit le fi
 | Variables | Origine |
 |---|---|
 | `APP_SECRET`, `BANK_ENCRYPTION_KEY`, `DOCUMENT_ENCRYPTION_KEY`, `CLAUDE_API_KEY`, `ADMIN_ACCOUNT`, `APP_CURRENCY`, `CARE_DEFAULT_START`, `CARE_DEFAULT_END`, `CARE_DEFAULT_MEALS`, `MAILER_FROM`, `REGISTRATION_EMAIL_VERIFICATION_REQUIRED`, `EMAIL_VERIFICATION_GRACE_DAYS`, `MESSENGER_TRANSPORT_DSN` | Reprises du PC telles quelles. Une variable absente du PC garde la valeur par défaut de l'application |
-| `APP_ENV=prod`, `APP_DEBUG=0`, `DATABASE_URL="sqlite:///%kernel.project_dir%/bdd/data.db"`, `DATABASE_SQLITE_WAL=1`, `LOCK_DSN=flock:///var/www/html/var/lock`, `TESSERACT_BINARY_PATH=/usr/bin/tesseract`, `TESSERACT_LANGUAGES=fra`, `GHOSTSCRIPT_BINARY_PATH=/usr/bin/gs`, `MAILER_DSN=null://null`, `TRUSTED_PROXIES=`, `REGISTRATION_OPEN=0` | Imposées sur le Pi, quelle que soit la valeur du PC |
+| `APP_ENV=prod`, `APP_DEBUG=0`, `DATABASE_URL="sqlite:///%kernel.project_dir%/bdd/data.db"`, `DATABASE_SQLITE_WAL=1`, `LOCK_DSN=flock:///var/www/html/var/lock`, `TESSERACT_BINARY_PATH=/usr/bin/tesseract`, `TESSERACT_LANGUAGES=fra,deu`, `GHOSTSCRIPT_BINARY_PATH=/usr/bin/gs`, `MAILER_DSN=null://null`, `TRUSTED_PROXIES=`, `REGISTRATION_OPEN=0` | Imposées sur le Pi, quelle que soit la valeur du PC |
 | Toute autre variable du PC | Non reprise ; seul son nom est affiché |
 
 - La copie maîtresse est `/etc/maisonnee/env.local` (root:www-data, 640).
@@ -233,11 +235,11 @@ Le script :
 
 1. vérifie PHP 8.4, npm et le `.env.local`, et qu'aucun Encore ne tourne (`encore dev --watch`, `dev-server`) ;
 2. compile le front (`npm run build`) et vérifie que `public/build/manifest.json` vient d'être réécrit ;
-3. (installation seulement) sauvegarde la base du PC ;
-4. (installation seulement) chiffre les pièces jointes de la Banque encore en clair : essai d'abord, puis, s'il y en a, confirmation par OUI, chiffrement et nouvel essai qui doit trouver 0 ;
-5. (installation seulement) copie la base par `app:backup:database` (copie cohérente) avec les fichiers des tickets, puis contrôle son intégrité ;
-6. assemble le code à partir d'une liste d'inclusion : `bin/console`, `config/`, `migrations/`, `public/` (avec `build/`, sans `bundles/`), `src/`, `templates/`, `translations/`, `composer.json`, `composer.lock`, `symfony.lock`, `.env` ;
-7. écrit `.maisonnee-paquet` (nom, mode, date, commit) et `.maisonnee-empreintes` (SHA-256 de chaque fichier) ;
+3. (installation et remplacement de la base) contrôle les fichiers des tickets (`app:courses:ticket-files`) et s'arrête s'il en manque un dont la perte n'a pas été acceptée (`--accept-missing`) ou s'il est abîmé, puis sauvegarde la base du PC ;
+4. (installation et remplacement de la base) chiffre les pièces jointes de la Banque encore en clair : essai d'abord, puis, s'il y en a, confirmation par OUI, chiffrement et nouvel essai qui doit trouver 0 ;
+5. (installation et remplacement de la base) copie la base par `app:backup:database` (copie cohérente) avec les fichiers des tickets, puis contrôle son intégrité ; pour un remplacement, la base et les tickets vont dans `base-du-pc/` et non dans `bdd/` ;
+6. assemble le code à partir d'une liste d'inclusion : `bin/console`, `config/`, `migrations/`, `public/` (avec `build/`, sans `bundles/` ni `var/`, un cache de tests), `src/`, `templates/`, `translations/`, `composer.json`, `composer.lock`, `symfony.lock`, `.env` ;
+7. écrit `.maisonnee-paquet` (nom, mode, date, commit ; pour un remplacement de la base, les empreintes des deux clés de chiffrement) et `.maisonnee-empreintes` (SHA-256 de chaque fichier) ;
 8. affiche le chemin du dossier, les empreintes des clés et la suite.
 
 Ne partent jamais sur le Pi : `.env.local`, `vendor/`, `node_modules/`, `tests/`, `var/` ni `bin/phpunit`.
@@ -318,7 +320,36 @@ Commandes ponctuelles :
 
 - `app:bank:encrypt-attachments` est lancée sur le PC par `preparer-paquet.sh --installation`, avant la copie de la base.
 - `app:bank:relabel-installments` accentue le libellé des échéances de prêt écrites « Echeance pret ». Elle se lance sur le PC, après une sauvegarde, avant la préparation du paquet ; la base copiée en hérite.
+- `app:courses:encrypt-texts` chiffre les textes des Courses. Sur une base du Pi où ils sont encore lisibles, `maisonnee-apres-copie` s'en charge (voir ci-dessous).
 - Rien d'autre n'est à lancer sur le Pi.
+
+**Chiffrement des textes des Courses et des notifications.** Le code et la base changent ensemble : le code qui lit ces textes chiffrés et la base convertie vont dans la même mise à jour. `maisonnee-apres-copie` fait tout, dans cet ordre :
+
+1. sauvegarde de la base ;
+2. migrations ; celles qui retirent les colonnes lisibles refusent tant que ces colonnes ont un contenu, et le message de refus s'affiche : c'est attendu, deux fois au plus (les Courses, puis les notifications) ;
+3. `app:courses:encrypt-texts --clear-readable` : chiffre, relit chaque valeur, puis vide les colonnes lisibles ; au moindre écart, tout est annulé et la commande s'arrête ;
+4. reprise des migrations, qui retirent les colonnes (les étapes 3 et 4 sont refaites pour les notifications) ;
+5. réécriture du fichier de la base (`VACUUM`), parce que les anciens textes y restent dans des pages libres. Cette étape est refaite à chaque passage de `maisonnee-apres-copie` : si une mise à jour a été coupée juste avant elle, relancer la commande finit le travail.
+
+À savoir :
+
+- La commande installée sur le Pi doit être celle de cette version : la réinstaller **avant** la mise à jour (section 14, « Si `deploy/pi/apres-copie.sh` a changé »). L'ancienne s'arrêterait sur le refus de l'étape 2, tâches planifiées suspendues.
+- La clé `BANK_ENCRYPTION_KEY` du Pi doit être celle qui a chiffré sa base ; elle ne change pas à cette occasion.
+- Une base qui n'a encore aucune valeur chiffrée (version sans chiffrement) arrête l'étape 3 : la clé ne peut pas y être prouvée. Vérifier que `BANK_ENCRYPTION_KEY` est la clé à garder et qu'elle est notée hors du Pi, lancer une seule fois la commande ci-dessous, puis relancer `maisonnee-apres-copie`, qui reprend les migrations et les tâches planifiées :
+
+  ```bash
+  sudo -u www-data php8.4 /var/www/html/bin/console app:courses:encrypt-texts --clear-readable --first-encryption --env=prod
+  ```
+
+- Ces migrations ne se défont pas : revenir à la version précédente demande de restaurer aussi la base sauvegardée juste avant (section 13).
+- Les sauvegardes antérieures, dans `var/backups` et ailleurs, gardent les textes lisibles. Rien ne les supprime à votre place.
+
+Si la réécriture du fichier a échoué, la relancer :
+
+```bash
+sudo -u www-data php8.4 /var/www/html/bin/console dbal:run-sql 'VACUUM' --env=prod
+sudo -u www-data php8.4 /var/www/html/bin/console dbal:run-sql 'PRAGMA wal_checkpoint(TRUNCATE)' --env=prod
+```
 
 Vérification :
 
@@ -326,7 +357,12 @@ Vérification :
 sudo -u www-data php8.4 /var/www/html/bin/console doctrine:migrations:up-to-date --env=prod
 sudo -u www-data php8.4 /var/www/html/bin/console app:bank:encrypt-attachments --dry-run --env=prod
 # Essai : 0 pièce(s) jointe(s) à chiffrer ...
+sudo -u www-data php8.4 /var/www/html/bin/console app:courses:encrypt-texts --dry-run --env=prod
+# Fichier de la base : aucun ancien texte des Courses ni des notifications ne s'y lit (... textes différents cherchés).
+# Essai, rien n'a été enregistré : 0 valeur(s) à écrire. ...
 ```
+
+La dernière commande cherche chaque texte des Courses dans le fichier de la base. Si elle affiche « … ancien(s) texte(s) des Courses ou des notifications se lisent encore dans le fichier de la base », la réécriture n'a pas eu lieu : lancer les deux commandes ci-dessus (`VACUUM`, puis `PRAGMA wal_checkpoint(TRUNCATE)`), puis refaire la vérification. Elle écrit pour cela une copie temporaire de la base dans le dossier temporaire du système, effacée aussitôt.
 
 ---
 
@@ -359,6 +395,7 @@ sudo -u www-data php8.4 /var/www/html/bin/console about --env=prod | grep -E 'En
 - `client_max_body_size 25m` et `fastcgi_read_timeout 400s` ;
 - compression gzip ; cache d'un an pour `/build/` ; `no-cache` pour `/sw.js` et `/manifest.webmanifest` ;
 - les adresses `/calendar/feed/` ne sont pas écrites dans le journal d'accès (leur jeton est secret) ;
+- le journal d'accès (`/var/log/nginx/access.log`, format `maisonnee`) note les adresses sans ce qui suit le « ? » (commune, position, recherche), sans la page d'où l'on vient et sans les codes-barres lus ; le journal des erreurs (`/var/log/nginx/error.log`) garde l'adresse complète d'une demande qui a échoué ;
 - pas de HSTS.
 
 **PHP-FPM 8.4** (`/etc/php/8.4/fpm/conf.d/99-maisonnee.ini`) :
@@ -366,6 +403,7 @@ sudo -u www-data php8.4 /var/www/html/bin/console about --env=prod | grep -E 'En
 - `date.timezone = Europe/Paris` (aussi pour la console) ;
 - `memory_limit = 256M` ;
 - `upload_max_filesize = 20M`, `post_max_size = 25M` ;
+- `max_input_vars = 5000` (champs lus par envoi) ;
 - OPcache : `validate_timestamps = 0`, 128 Mo, 20 000 fichiers.
 
 `max_execution_time` reste à 30 s : l'application relève elle-même la limite pour la lecture d'un ticket. `pm.max_children` reste à 5.
@@ -378,7 +416,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://<adresse-du-pi>/                
 curl -s -o /dev/null -w '%{http_code}\n' http://<adresse-du-pi>/login                # 301 (vers https)
 curl -s -o /dev/null -w '%{http_code}\n' --cacert /etc/maisonnee/tls/ca.crt https://<adresse-du-pi>/login   # 200
 curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: autre.example' http://127.0.0.1/  # 000 (refusé)
-sudo php-fpm8.4 -i | grep -E '^(memory_limit|upload_max_filesize|post_max_size|opcache.validate_timestamps|date.timezone) '
+sudo php-fpm8.4 -i | grep -E '^(memory_limit|upload_max_filesize|post_max_size|max_input_vars|opcache.validate_timestamps|date.timezone) '
 ```
 
 ---
@@ -489,7 +527,7 @@ avahi-resolve -4 -n maisonnee.local          # maisonnee.local <adresse-du-pi>
 - l'application en production, sans débogage ;
 - `https://maisonnee.local/login` et `https://<adresse-du-pi>/login` : réponse 200, cookies Secure ;
 - la page du certificat ;
-- Tesseract en français ;
+- Tesseract : chaque langue de `TESSERACT_LANGUAGES` installée (`fra` et `deu`) ;
 - la base intègre, en mode WAL ;
 - les migrations à jour.
 
@@ -618,7 +656,7 @@ sudo maisonnee-apres-copie
 Bon à savoir :
 
 - Les fichiers d'une version précédente qui ne font plus partie du code sont mis de côté dans `var/ancien-code/AAAAMMJJ-HHMMSS/`. On peut les supprimer après vérification.
-- `maisonnee-apres-copie` refuse un paquet d'**installation** une fois le Pi en service, car sa base aurait remplacé celle du Pi. Il indique alors la sauvegarde à restaurer.
+- `maisonnee-apres-copie` refuse un paquet d'**installation** une fois le Pi en service, car sa base aurait remplacé celle du Pi. Il indique alors la sauvegarde à restaurer. Pour remplacer volontairement la base du Pi par celle du PC : section 15.
 - **Si `deploy/pi/apres-copie.sh` a changé dans le dépôt** : avant l'étape 2, le copier dans `~/maisonnee/`, puis l'installer avec l'adresse du Pi :
 
   ```bash
@@ -627,8 +665,82 @@ Bon à savoir :
   grep -n '^IP_PI=' /usr/local/sbin/maisonnee-apres-copie    # IP_PI="<adresse-du-pi>"
   ```
 
-- **Si `deploy/pi/preparer-pi.sh` a changé** : renseigner `IP_PI` dans la nouvelle copie (section 2), puis le relancer, sans `.env.local` à côté de lui. Il garde alors `/etc/maisonnee/env.local`.
+- **Si `deploy/pi/preparer-pi.sh` a changé** : renseigner `IP_PI` dans la nouvelle copie (section 2), puis le relancer, sans `.env.local` à côté de lui. Il garde alors `/etc/maisonnee/env.local`, et réécrit la configuration de nginx (c'est ainsi qu'un Pi déjà installé reçoit le format du journal d'accès, section 9). Les anciens journaux (`/var/log/nginx/access.log*`) gardent les adresses complètes jusqu'à leur rotation. Contrôle, après avoir ouvert quelques pages :
+
+  ```bash
+  grep -c 'access.log maisonnee' /etc/nginx/sites-available/maisonnee    # 4
+  sudo tail -n 20 /var/log/nginx/access.log    # aucun « ? » dans les adresses
+  ```
+
 - Relancer `sudo maisonnee-apres-copie` sans rien copier est sans risque : par exemple après avoir changé `/etc/maisonnee/env.local`.
+
+---
+
+## 15. Remplacer la base du Pi par celle du PC
+
+À utiliser quand le Pi est en service mais que le travail a continué sur le PC, à partir d'une copie de la base du Pi : la base du PC doit redevenir celle du Pi. Un paquet d'installation est refusé sur un Pi en service, et un paquet de mise à jour ne contient pas la base : ce cas a son propre paquet.
+
+Ce qui a été saisi sur le Pi depuis la copie de sa base n'est pas dans la base du PC : après le remplacement, l'application ne le montre plus. La base du Pi et ses fichiers restent dans `var/backups` ; rien n'est supprimé.
+
+### Avant de commencer
+
+1. Ne plus rien saisir sur le Pi.
+2. Copier dans `~/maisonnee/` du Pi, en transfert binaire : `deploy/pi/preparer-pi.sh` et `deploy/pi/apres-copie.sh` de cette version et, si une valeur du `.env.local` du PC a changé depuis la préparation du Pi, ce `.env.local`.
+3. Sur le Pi, renseigner l'adresse du Pi puis relancer la préparation (section 2) :
+
+   ```bash
+   sed -i 's/^IP_PI=""$/IP_PI="<adresse-du-pi>"/' ~/maisonnee/preparer-pi.sh
+   sudo bash ~/maisonnee/preparer-pi.sh --essai
+   sudo bash ~/maisonnee/preparer-pi.sh
+   ```
+
+   La préparation garde ce qui existe (dossier de l'application, autorité et certificat), installe les paquets qui manquent (dont `tesseract-ocr-deu`), réécrit les réglages de PHP et de nginx, refait `/etc/maisonnee/env.local` quand le `.env.local` du PC est à côté d'elle, et installe la commande `maisonnee-apres-copie` de cette version. L'ancienne commande refuserait le paquet (« Mode du paquet inconnu »).
+4. Redémarrer le Pi si la préparation le demande.
+
+### Le remplacement
+
+1. Sur le PC, dans Git Bash à la racine du dépôt :
+
+   ```bash
+   bash deploy/pc/preparer-paquet.sh --remplacement-base
+   ```
+
+   Depuis PowerShell : `& 'C:\Program Files\Git\bin\bash.exe' deploy/pc/preparer-paquet.sh --remplacement-base`.
+
+   Le dossier produit est `var/deploiement/maisonnee-AAAAMMJJ-HHMM-remplacement-base/`. Il contient le code, et dans `base-du-pc/` la base du PC et ses fichiers de tickets. À partir de ce moment, ne plus rien saisir sur le PC : ce qui y serait saisi ne serait pas sur le Pi.
+2. Sur le Pi :
+
+   ```bash
+   sudo maisonnee-apres-copie --pause
+   ```
+
+3. FileZilla, en transfert binaire : copier tout le contenu du paquet dans `/var/www/html`, en écrasant (fichiers commençant par un point et dossier `base-du-pc` compris).
+4. Sur le Pi :
+
+   ```bash
+   sudo maisonnee-apres-copie
+   ```
+
+   La commande, dans cet ordre :
+
+   - vérifie que la copie est complète et identique au paquet, base du PC comprise ;
+   - compare les empreintes de `BANK_ENCRYPTION_KEY` et de `DOCUMENT_ENCRYPTION_KEY` du Pi à celles du PC, et s'arrête si elles diffèrent : une base chiffrée avec d'autres clés serait illisible ;
+   - contrôle l'intégrité de la base du PC ;
+   - affiche, pour chacune des deux bases, la dernière connexion et la dernière action de Banque journalisée, puis demande de taper `OUI` ;
+   - suspend les tâches planifiées et arrête PHP-FPM ;
+   - copie la base du Pi dans `var/backups/base-du-pi-avant-remplacement-AAAAMMJJ-HHMMSS.db` (hors de la rotation des sauvegardes de chaque nuit) et contrôle cette copie ;
+   - met la base du PC à la place de celle du Pi ;
+   - déplace les fichiers de tickets et les photos d'étiquettes du Pi dans `var/backups/fichiers-du-pi-avant-remplacement-AAAAMMJJ-HHMMSS/`, puis met en place les fichiers de tickets du PC ;
+   - continue comme pour une mise à jour : droits, dépendances, sauvegarde, migrations, cache, PHP-FPM, tâches planifiées, vérifications.
+5. Vérifier la fin du message (« La base du PC est en service sur le Pi »), comparer les trois empreintes affichées avec celles du PC, puis ouvrir l'application. La référence est de nouveau la base du Pi : les mises à jour suivantes se font par la section 14.
+
+Bon à savoir :
+
+- Tant que `OUI` n'a pas été tapé, la base du Pi est inchangée.
+- Une commande coupée pendant le remplacement se relance : elle reprend à l'étape où elle s'était arrêtée, sans refaire les précédentes (repère `/etc/maisonnee/remplacement-de-base`). PHP-FPM reste arrêté jusque-là, et l'application ne répond pas.
+- Revenir à la base du Pi d'avant : section 13, « Restaurer une sauvegarde de la base », avec `var/backups/base-du-pi-avant-remplacement-….db`, et remettre ses fichiers depuis `var/backups/fichiers-du-pi-avant-remplacement-…/tickets` dans `bdd/tickets`. `maisonnee-apres-copie`, lancée à la fin de cette procédure, migre alors cette base comme lors d'une mise à jour (section 7).
+- Les sauvegardes du Pi faites avant le chiffrement des textes des Courses et des notifications gardent ces textes lisibles (section 7). Rien ne les supprime à votre place.
+- Les images de tickets mises de côté sur le PC par `app:courses:ticket-files --restore-images … --apply` (`var/images-de-tickets-remplacees/`) ne font pas partie du paquet.
 
 ---
 
@@ -643,7 +755,7 @@ Bon à savoir :
 | `/etc/maisonnee/taches-actives` | Présent quand les tâches sont actives |
 | `/etc/maisonnee/tls/`, `/etc/maisonnee/http/` | Autorité, certificat du site, page du certificat |
 | `/etc/maisonnee/sauvegarde-nginx/` | Configuration de nginx avant la préparation |
-| `/etc/maisonnee/preparation-terminee`, `dossier-prepare`, `installation-faite`, `paquet-verifie`, `historique-mises-en-service` | Repères des scripts |
+| `/etc/maisonnee/preparation-terminee`, `dossier-prepare`, `installation-faite`, `paquet-verifie`, `remplacement-de-base`, `historique-mises-en-service` | Repères des scripts |
 | `/etc/nginx/sites-available/maisonnee` | Site nginx |
 | `/etc/php/8.4/fpm/conf.d/99-maisonnee.ini`, `/etc/php/8.4/cli/conf.d/99-maisonnee.ini` | Réglages de PHP 8.4 |
 | `/etc/logrotate.d/maisonnee` | Rotation des journaux des tâches |

@@ -8,8 +8,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Personne du foyer a qui l'on peut attribuer un compte, une recurrence, un pret ou une operation.
- * L'absence de personne signifie toujours "le foyer".
+ * Personne du foyer a qui un compte, une recurrence, un pret ou une operation peut etre attribue. L'absence de personne
+ * signifie toujours "le foyer".
  */
 #[ORM\Entity(repositoryClass: BankHouseholdMemberRepository::class)]
 #[ORM\Index(columns: ['user_id', 'archived_at'], name: 'IDX_BANK_MEMBER_USER_ARCHIVE')]

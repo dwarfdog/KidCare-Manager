@@ -39,7 +39,7 @@ class BankTransactionRepository extends ServiceEntityRepository
     /** @return BankTransaction[] */
     public function findRecentForUser(User $user, int $limit = 20): array
     {
-        // Operations recentes deja passees, sur comptes actifs: on exclut le futur (prevu) et les comptes archives.
+        // Operations recentes deja passees, sur comptes actifs: le futur (prevu) et les comptes archives sont exclus.
         return $this->createQueryBuilder('t')
             ->join('t.account', 'a')
             ->andWhere('t.user = :user')
@@ -177,7 +177,8 @@ class BankTransactionRepository extends ServiceEntityRepository
         return $this->createQueryBuilder('t')
             ->andWhere('t.user = :user')
             ->andWhere('t.archivedAt IS NOT NULL')
-            // Une echeance reportee en fin de pret n'est pas une operation archivee: elle se retrouve sur la page du pret.
+            // Une echeance reportee en fin de pret n'est pas une operation archivee: elle se retrouve sur la page du
+            // pret.
             ->andWhere('NOT EXISTS (SELECT p.id FROM App\Entity\BankLoanPostponement p WHERE p.transaction = t)')
             ->setParameter('user', $user)
             ->orderBy('t.archivedAt', 'DESC')

@@ -18,6 +18,14 @@ class CoursePicture
 {
     public const SOURCE_UPLOAD = 'upload';
     public const SOURCE_WIKIMEDIA = 'wikimedia';
+    /** Forme d'un identifiant public, exigee par l'adresse d'une image. */
+    public const REFERENCE = '[0-9A-HJKMNP-TV-Z]{26}';
+
+    /** Vrai quand cette reference peut designer une image: une autre valeur n'a pas d'adresse. */
+    public static function isReference(?string $ref): bool
+    {
+        return $ref !== null && preg_match('/^' . self::REFERENCE . '$/D', $ref) === 1;
+    }
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -34,8 +42,8 @@ class CoursePicture
     #[ORM\Column(length: 40)]
     private string $mime = 'image/jpeg';
 
-    /** Contenu de l'image, en base64. */
-    #[ORM\Column(type: Types::TEXT)]
+    /** Contenu de l'image (chiffre dans la base, comme les autres textes). */
+    #[ORM\Column(name: 'encrypted_data', type: 'encrypted_name', nullable: true)]
     private string $data = '';
 
     #[ORM\Column]
@@ -47,7 +55,7 @@ class CoursePicture
     #[ORM\Column(length: 20)]
     private string $source = self::SOURCE_UPLOAD;
 
-    #[ORM\Column(length: 500, nullable: true)]
+    #[ORM\Column(name: 'encrypted_source_url', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $sourceUrl = null;
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]
@@ -95,12 +103,12 @@ class CoursePicture
 
     public function getBinary(): string
     {
-        return (string) base64_decode($this->data, true);
+        return $this->data;
     }
 
     public function setBinary(string $binary): static
     {
-        $this->data = base64_encode($binary);
+        $this->data = $binary;
 
         return $this;
     }

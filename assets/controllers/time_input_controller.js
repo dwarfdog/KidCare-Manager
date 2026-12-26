@@ -161,7 +161,7 @@ export default class extends Controller {
     step(delta) {
         const time = this.current() || '08:00';
         const [hours, minutes] = time.split(':').map((part) => Number.parseInt(part, 10));
-        // On reste sur des multiples de cinq: 06:47 + 5 donne 06:50, puis 06:55.
+        // Les minutes restent des multiples de cinq: 06:47 + 5 donne 06:50, puis 06:55.
         let total = hours * 60 + minutes;
         total = delta > 0 ? Math.floor(total / 5) * 5 + 5 : Math.ceil(total / 5) * 5 - 5;
         total = ((total % 1440) + 1440) % 1440;

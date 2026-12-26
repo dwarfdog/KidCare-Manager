@@ -18,7 +18,9 @@ class CourseSettingsRepository extends ServiceEntityRepository
     /** @var array<int, CourseSettings> reglages crees pendant la requete et pas encore enregistres, par objet utilisateur */
     private array $created = [];
 
-    /** Reglages de l'utilisateur; crees avec leurs valeurs par defaut s'ils manquent (enregistres au prochain flush). */
+    /**
+     * Reglages de l'utilisateur; crees avec leurs valeurs par defaut s'ils manquent (enregistres au prochain flush).
+     */
     public function forUser(User $user): CourseSettings
     {
         $key = spl_object_id($user);

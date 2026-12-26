@@ -1,4 +1,4 @@
-{{ form_start(form, {attr: {'x-data': "{ type: '" ~ form.type.vars.value ~ "', frequency: '" ~ form.frequency.vars.value ~ "' }", 'data-controller': 'bank-category-filter'}}) }}
+{{ form_start(form, {attr: {'x-data': "{ type: '" ~ form.type.vars.value ~ "', frequency: '" ~ form.frequency.vars.value ~ "' }", 'data-controller': 'bank-category-filter', 'data-bank-category-filter-groups-value': form.vars.category_groups|json_encode}}) }}
     {{ form_errors(form) }}
     <div class="grid gap-x-5 sm:grid-cols-2">
         <div class="mb-4">

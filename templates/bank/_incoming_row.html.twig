@@ -1,0 +1,56 @@
+{% import 'bank/_ui.html.twig' as ui %}
+{# Une ligne de l'apercu d'un releve: action, operations possibles, categorie, charge anticipee. #}
+<tr class="{{ row.action == 'duplicate' ? 'bg-slate-50 text-slate-500' : '' }}" x-data="{ action: '{{ row.action }}' }"
+    {% if row.action != 'duplicate' %}data-bank-incoming-target="row" data-index="{{ row.index }}" data-state="{{ row.action }}|{{ row.candidate ? row.candidate.publicId }}|{{ row.anticipated ? row.anticipated.charge.publicId ~ row.anticipated.period.key }}"{% endif %}>
+    <td class="whitespace-nowrap px-5 py-2">{{ row.line.date|date('d/m/Y') }}</td>
+    <td class="max-w-sm px-3 py-2"><span class="block truncate" title="{{ row.line.label }}">{{ row.line.label }}</span></td>
+    <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ row.action == 'duplicate' ? '' : ui.tone(row.line.amount) }}">{{ ui.eur(row.line.amount) }}</td>
+    <td class="px-3 py-2">
+        {% if row.action == 'duplicate' %}
+            Déjà intégrée
+        {% else %}
+            <select name="action[{{ row.index }}]" x-model="action" data-choice="action" data-action="change->bank-incoming#choose" aria-label="Action pour {{ row.line.label }}" class="rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                <option value="create">Créer</option>
+                {% if row.options %}<option value="match">Rapprocher</option>{% endif %}
+                <option value="ignore">Ignorer</option>
+            </select>
+        {% endif %}
+    </td>
+    <td class="px-5 py-2 text-xs text-slate-600">
+        {% if row.options and row.action != 'duplicate' %}
+            {# Operation proposee; a defaut, la premiere que n'a pas une autre ligne. #}
+            {% set selected = row.candidate ?: (row.options|filter(option => option.free)|first ?: row.options|first).operation %}
+            <span x-show="action === 'match'" {{ row.action != 'match' ? 'x-cloak' }}>
+                <select name="operation[{{ row.index }}]" data-choice="operation" data-action="change->bank-incoming#choose" aria-label="Opération à rapprocher de {{ row.line.label }}" class="w-full min-w-[11rem] max-w-md rounded-md border border-slate-300 px-2 py-1.5 text-xs">
+                    {% for option in row.options %}
+                        {% set operation = option.operation %}
+                        <option value="{{ operation.publicId }}" {{ operation is same as(selected) ? 'selected' }}>{{ transactionManager.label(operation) }}, du {{ operation.date|date('d/m/Y') }} ({{ operation.real ? 'réalisée' : 'prévue' }}{{ operation.verified ? ', déjà vérifiée' : '' }}){% if (operation.amount - row.line.amount)|abs >= 0.005 %}, montant attendu {{ ui.eur(operation.amount)|striptags|trim }}{% endif %}{% if not option.free and operation is not same as(row.candidate) %} — donnée à une autre ligne{% endif %}</option>
+                    {% endfor %}
+                </select>
+                {% if row.candidate %}
+                    {% set named = (row.options|filter(option => option.operation is same as(row.candidate))|first).named %}
+                    <span class="mt-1 block">
+                        <a href="{{ path('app_bank_transaction_edit', {publicId: row.candidate.publicId}) }}" target="_blank" rel="noopener" class="tap-box inline-block py-1 font-medium text-brand-700 hover:underline">Voir « {{ transactionManager.label(row.candidate) }} »</a>
+                        {% if row.options|length > 1 %}<span class="text-slate-500">{{ row.options|length }} opérations possibles pour cette ligne{{ named ? ' ; son libellé nomme celle-ci' }}.</span>{% endif %}
+                        {% if (row.candidate.amount - row.line.amount)|abs >= 0.005 %}<span>Montant attendu {{ ui.eur(row.candidate.amount) }}, remplacé par celui de la banque.</span>{% endif %}
+                    </span>
+                {% endif %}
+            </span>
+        {% endif %}
+        {% if row.action != 'duplicate' %}
+            <span x-show="action === 'create'" {{ row.action != 'create' ? 'x-cloak' }}>
+                <select name="category[{{ row.index }}]" aria-label="Catégorie de {{ row.line.label }}" class="w-full min-w-[11rem] rounded-md border px-2 py-1 text-xs {{ row.category ? 'border-brand-400 bg-brand-50' : 'border-slate-300' }}">
+                    <option value="">Sans catégorie (les règles s'appliquent)</option>
+                    {{ ui.category_options(categoryGroups, row.category ? row.category.publicId : null) }}
+                </select>
+                {% if row.anticipated %}
+                    <label class="mt-1.5 flex items-start gap-2 rounded-md bg-brand-50 px-2 py-1.5 text-xs text-brand-900">
+                        <input type="checkbox" name="anticipated[{{ row.index }}]" value="1" {{ row.anticipated.checked ? 'checked' }} class="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300">
+                        <span>Rattacher à la charge anticipée « {{ row.anticipated.label }} » (période du {{ row.anticipated.period.start|date('d/m/Y') }} au {{ row.anticipated.period.end|date('d/m/Y') }}) : elle remplacera sa réservation.{% if not row.anticipated.checked %} Proposée pour sa catégorie seulement : cochez si c'est bien cette dépense.{% endif %}</span>
+                    </label>
+                {% endif %}
+            </span>
+        {% endif %}
+        {% if row.note %}<span class="block {{ row.action == 'duplicate' ? '' : 'text-amber-800' }}" x-show="action === '{{ row.action }}'">{{ row.note }}</span>{% endif %}
+    </td>
+</tr>

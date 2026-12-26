@@ -15,10 +15,15 @@ use App\Service\BankChoiceProvider;
 use App\Service\BankCsvAnalyzer;
 use App\Service\BankExportService;
 use App\Service\BankImportUndoService;
+use App\Service\BankIncomingChoiceException;
 use App\Service\BankIncomingService;
 use App\Service\BankIncomingStore;
+use App\Service\BankOperationsWrite;
 use App\Service\BankRequestResolver;
 use App\Service\BankTransactionManager;
+use App\Service\FrenchCount;
+use App\Service\FrenchNumber;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -91,6 +96,7 @@ final class ImportController extends AbstractController
 
         return $this->render('bank/import.html.twig', [
             'accounts' => $this->choices->accounts($user),
+            'chosenAccount' => RequestText::of($request->query->all()['account'] ?? null),
             'batches' => $batchRepository->findRecentForUser($user),
             'accountManager' => $this->accountManager,
         ]);
@@ -100,12 +106,13 @@ final class ImportController extends AbstractController
      * Apercu des lignes recues (fichier ou synchronisation) et integration apres confirmation.
      */
     #[Route('/incoming/{token}', name: 'incoming', requirements: ['token' => '[a-f0-9]{32}'], methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function incoming(string $token, Request $request, BankCategoryRepository $categoryRepository, BankImportProfileRepository $profileRepository): Response
     {
         $user = $this->currentUser();
         $staged = $this->store->get($user, $token);
         if ($staged === null) {
-            $this->addFlash('error', 'Cet aperçu a expiré : recommence l\'import.');
+            $this->addFlash('error', 'Cet aperçu a expiré : recommencez l\'import.');
 
             return $this->redirectToRoute('app_bank_import');
         }
@@ -116,13 +123,14 @@ final class ImportController extends AbstractController
         $errors = [];
         $lines = $staged['lines'];
         $step = (string) $request->request->get('step', '');
+        $choices = [];
 
         try {
             if ($isFile) {
                 $content = (string) base64_decode((string) ($meta['content'] ?? ''), true);
                 if ($request->isMethod('POST') && $step === 'config') {
                     $this->requireCsrf($request, 'bank_incoming_' . $token);
-                    // Reglage corrige a la main: il remplace la detection pour ce fichier.
+                    // Reglage modifie manuellement: il remplace la detection pour ce fichier.
                     foreach (['delimiter', 'date_format', 'amount_mode'] as $name) {
                         $config[$name] = (string) $request->request->get($name, (string) ($config[$name] ?? ''));
                     }
@@ -148,19 +156,22 @@ final class ImportController extends AbstractController
 
             if ($request->isMethod('POST') && $step === 'apply') {
                 $this->requireCsrf($request, 'bank_incoming_' . $token);
-                $choices = [];
                 $actions = $request->request->all('action');
+                $operations = $request->request->all('operation');
                 $categories = $request->request->all('category');
                 $anticipated = $request->request->all('anticipated');
                 foreach ($lines as $index => $line) {
                     $choice = [];
                     if (isset($actions[$index])) {
-                        $choice['action'] = (string) $actions[$index];
+                        $choice['action'] = RequestText::of($actions[$index]);
+                    }
+                    if (isset($operations[$index])) {
+                        $choice['operation'] = RequestText::of($operations[$index]);
                     }
                     if (isset($categories[$index])) {
-                        $choice['category'] = $categories[$index] !== '' ? $categoryRepository->findOneForUserByPublicId($user, (string) $categories[$index]) : null;
+                        $choice['category'] = $categories[$index] !== '' ? $categoryRepository->findOneForUserByPublicId($user, RequestText::of($categories[$index])) : null;
                     }
-                    // Case « Rattacher à la charge anticipée » cochee dans l'aperçu.
+                    // Case « Rattacher à la charge anticipée » cochee dans l'apercu.
                     $choice['anticipated'] = isset($anticipated[$index]);
                     $choices[$index] = $choice;
                 }
@@ -170,18 +181,30 @@ final class ImportController extends AbstractController
                 }
                 $this->entityManager->flush();
                 $this->store->discard($user, $token);
-                $this->addFlash('success', sprintf(
+                $this->addFlash('success', FrenchCount::format(
                     '%d opération(s) créée(s), %d rapprochée(s) avec une opération existante, %d ignorée(s), %d déjà intégrée(s).%s',
                     $result['created'],
                     $result['matched'],
                     $result['ignored'],
                     $result['duplicates'],
-                    $result['anticipated'] > 0 ? sprintf(' %d rattachée(s) à une charge anticipée.', $result['anticipated']) : '',
+                    $result['anticipated'] > 0 ? FrenchCount::format(' %d rattachée(s) à une charge anticipée.', $result['anticipated']) : '',
                 ));
 
                 return $this->redirectToRoute('app_bank_account_show', ['publicId' => $account->getPublicId()]);
             }
-            $plan = $this->incoming->plan($user, $account, $lines);
+            if ($request->isMethod('POST') && $step === 'review') {
+                // Lignes choisies a la main dans l'apercu: les autres propositions sont refaites. Rien n'est ecrit.
+                $this->requireCsrf($request, 'bank_incoming_' . $token);
+                foreach ((array) json_decode((string) $request->request->get('chosen', ''), true) as $index => $chosen) {
+                    if (is_array($chosen)) {
+                        $choices[(int) $index] = ['action' => RequestText::of($chosen['action'] ?? ''), 'operation' => RequestText::of($chosen['operation'] ?? '')];
+                    }
+                }
+            }
+            $plan = $this->incoming->plan($user, $account, $lines, $choices, false);
+        } catch (BankIncomingChoiceException $exception) {
+            $this->addFlash('error', $exception->getMessage());
+            $plan = $this->incoming->plan($user, $account, $lines, $choices, false);
         } catch (\InvalidArgumentException $exception) {
             $this->addFlash('error', $exception->getMessage());
             $plan = [];
@@ -204,6 +227,7 @@ final class ImportController extends AbstractController
     }
 
     #[Route('/imports/{publicId}/undo', name: 'import_undo', methods: ['POST'])]
+    #[BankOperationsWrite]
     public function importUndo(string $publicId, Request $request, BankImportBatchRepository $batchRepository, BankImportUndoService $undoService): Response
     {
         $this->requireCsrf($request, 'bank_import_undo_' . $publicId);
@@ -214,7 +238,11 @@ final class ImportController extends AbstractController
         }
         $result = $undoService->undo($user, $batch);
         $this->entityManager->flush();
-        $this->addFlash('warning', sprintf('%d opération(s) créée(s) par cet import archivée(s) ; %d opération(s) modifiée(s) ou ventilée(s) depuis conservée(s). Les opérations rapprochées ne sont pas touchées.', $result['archived'], $result['protected']));
+        $this->addFlash('warning', FrenchCount::format(
+            '%d opération(s) créée(s) par cet import archivée(s) ; %d opération(s) conservée(s), car modifiée(s), ventilée(s), attribuée(s) à une personne ou convertie(s) en virement interne depuis, vérifiée(s) à la main après l\'import, avec une pièce jointe, ou rattachée(s) à un ticket de courses ou à une charge anticipée. Les opérations rapprochées ne sont pas touchées.',
+            $result['archived'],
+            $result['protected'],
+        ));
 
         return $this->redirectToRoute('app_bank_import');
     }
@@ -242,6 +270,7 @@ final class ImportController extends AbstractController
      * operations du compte jusqu'a la date peuvent etre verifiees d'un coup.
      */
     #[Route('/balance-check', name: 'balance_check', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function balanceCheck(Request $request, BankBalanceCheckService $service): Response
     {
         $user = $this->currentUser();
@@ -255,13 +284,13 @@ final class ImportController extends AbstractController
             try {
                 $account = $this->resolver->account($user, (string) $request->request->get('account'));
                 $date = BankRequestResolver::parseDate((string) $request->request->get('date')) ?? throw new \InvalidArgumentException('Indiquez la date du solde.');
-                $bank = BankRequestResolver::parseAmount($request->request->get('balance')) ?? throw new \InvalidArgumentException('Indiquez le solde affiché par votre banque.');
+                $bank = FrenchNumber::typed($request->request->get('balance')) ?? throw new \InvalidArgumentException('Indiquez le solde affiché par votre banque.');
                 $result = $service->record($user, $account, $date, $bank, $request->request->getBoolean('verify'));
                 $this->entityManager->flush();
                 $comparison = $result['comparison'];
                 if ($comparison['matched']) {
                     $this->addFlash('success', $result['verified'] > 0
-                        ? sprintf('Les soldes sont égaux : %d opération(s) vérifiée(s) jusqu\'au %s.', $result['verified'], $date->format('d/m/Y'))
+                        ? FrenchCount::format('Les soldes sont égaux : %d opération(s) vérifiée(s) jusqu\'au %s.', $result['verified'], $date->format('d/m/Y'))
                         : 'Les soldes sont égaux.');
 
                     return $this->redirectToRoute('app_bank_balance_check', ['account' => $account->getPublicId()]);
@@ -278,6 +307,9 @@ final class ImportController extends AbstractController
             'account' => $account,
             'date' => $date,
             'bank' => $bank,
+            // Apres un refus, la saisie reste dans la page.
+            'typedBalance' => $request->isMethod('POST') && $bank === null ? RequestText::of($request->request->all()['balance'] ?? null) : null,
+            'verify' => !$request->isMethod('POST') || $request->request->getBoolean('verify'),
             'computed' => $account !== null && !$account->isLoan() ? $service->balanceAt($account, $date) : null,
             'comparison' => $comparison,
             'history' => $service->history($user),
@@ -309,7 +341,7 @@ final class ImportController extends AbstractController
             }
         }
         if ($profile === null) {
-            $profile = (new BankImportProfile())->setUser($user)->setAccount($account)->setName($this->accountManager->displayName($account));
+            $profile = (new BankImportProfile())->setUser($user)->setAccount($account);
             $this->entityManager->persist($profile);
         }
         $profile

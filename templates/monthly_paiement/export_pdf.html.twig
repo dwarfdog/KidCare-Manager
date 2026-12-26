@@ -25,10 +25,10 @@
     <div class="muted">Mois soldé{% if payment.paidAt %} le {{ payment.paidAt|date('d/m/Y') }}{% endif %} · relevé édité le {{ "now"|date('d/m/Y') }}</div>
 
     <table class="summary">
-        <tr><td class="label">Heures</td><td>{{ payment.totalsHours|number_format(2, ',', ' ') }} h</td><td class="label">Repas</td><td>{{ payment.totalMeals }}</td></tr>
-        <tr><td class="label">Gardes du mois</td><td>{{ payment.careAmount|number_format(2, ',', ' ') }} {{ currency }}</td><td class="label">Reliquats reçus des mois précédents</td><td>{{ payment.adjustmentAmount|number_format(2, ',', ' ') }} {{ currency }}</td></tr>
-        <tr><td class="label">Dû pour ce mois</td><td><strong>{{ payment.totalAmount|number_format(2, ',', ' ') }} {{ currency }}</strong></td><td class="label">Versé</td><td><strong>{{ payment.paidAmount|number_format(2, ',', ' ') }} {{ currency }}</strong></td></tr>
-        <tr><td class="label">Reporté sur le mois suivant</td><td colspan="3">{{ statement.carriedAmount|number_format(2, ',', ' ') }} {{ currency }}{% if statement.carriedAmount == 0 %} (rien à reporter){% endif %}</td></tr>
+        <tr><td class="label">Heures</td><td>{{ payment.totalsHours|decimal }} h</td><td class="label">Repas</td><td>{{ payment.totalMeals }}</td></tr>
+        <tr><td class="label">Gardes du mois</td><td>{{ payment.careAmount|money(2, currency) }}</td><td class="label">Reliquats reçus des mois précédents</td><td>{{ payment.adjustmentAmount|money(2, currency) }}</td></tr>
+        <tr><td class="label">Dû pour ce mois</td><td><strong>{{ payment.totalAmount|money(2, currency) }}</strong></td><td class="label">Versé</td><td><strong>{{ payment.paidAmount|money(2, currency) }}</strong></td></tr>
+        <tr><td class="label">Reporté sur le mois suivant</td><td colspan="3">{{ statement.carriedAmount|money(2, currency) }}{% if statement.carriedAmount == 0 %} (rien à reporter){% endif %}</td></tr>
     </table>
 
     <h2>Gardes</h2>
@@ -40,10 +40,10 @@
                     <td>{{ row.care.date|date('d/m/Y') }}</td>
                     <td>{{ row.care.startTime|date('H:i') }}</td>
                     <td>{{ row.care.endTime|date('H:i') }}</td>
-                    <td class="right">{{ row.care.hoursCount|number_format(2, ',', ' ') }}</td>
+                    <td class="right">{{ row.care.hoursCount|decimal }}</td>
                     <td class="right">{{ row.care.mealsCount }}</td>
                     <td>{{ row.care.member ? row.care.member.name : '' }}</td>
-                    <td class="right">{{ row.amount }} {{ currency }}</td>
+                    <td class="right">{{ row.amount }}&#8239;{{ currency }}</td>
                 </tr>
             {% else %}
                 <tr><td colspan="7">Aucune garde.</td></tr>
@@ -57,7 +57,7 @@
         <thead><tr><th>Date</th><th>Mode</th><th>Note</th><th class="right">Montant</th></tr></thead>
         <tbody>
             {% for installment in statement.installments %}
-                <tr><td>{{ installment.paidOn|date('d/m/Y') }}</td><td>{{ installment.modeLabel }}</td><td>{{ installment.note }}</td><td class="right">{{ installment.amount|number_format(2, ',', ' ') }} {{ currency }}</td></tr>
+                <tr><td>{{ installment.paidOn|date('d/m/Y') }}</td><td>{{ installment.modeLabel }}</td><td>{{ installment.note }}</td><td class="right">{{ installment.amount|money(2, currency) }}</td></tr>
             {% else %}
                 <tr><td colspan="4">Aucun versement.</td></tr>
             {% endfor %}
@@ -69,7 +69,7 @@
             <h2>{{ title }}</h2>
             <table class="details">
                 <tbody>
-                    {% for row in rows %}<tr><td>{{ row.label }}</td><td class="right">{{ row.amount|number_format(2, ',', ' ') }} {{ currency }}</td></tr>{% endfor %}
+                    {% for row in rows %}<tr><td>{{ row.label }}</td><td class="right">{{ row.amount|money(2, currency) }}</td></tr>{% endfor %}
                 </tbody>
             </table>
         {% endif %}

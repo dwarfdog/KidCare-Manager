@@ -4,6 +4,7 @@ namespace App\Tests\Functional;
 
 use App\Entity\CourseAiUsage;
 use App\Entity\User;
+use App\Repository\CourseAiUsageRepository;
 use App\Service\Course\Ai\AnthropicProductClient;
 use App\Service\Course\Ai\CourseAiBudget;
 use App\Service\Course\Ai\CourseAiBudgetException;
@@ -19,9 +20,11 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Budget Claude d'un compte et panneau d'administration: un compte ordinaire reste ferme tant que son palier
- * n'est pas paye, le cout maximal de chaque demande est reserve et le palier n'est jamais depasse, le mois
- * civil repart de zero, l'administrateur a un garde-fou. Tout est invente, aucune demande ne sort.
+ * Budget Claude d'un compte et panneau d'administration: un compte ordinaire reste ferme tant que son palier n'est pas
+ * paye, le cout maximal de chaque demande est reserve et le palier n'est jamais depasse, le mois civil repart de zero,
+ * l'administrateur a un garde-fou.
+ *
+ * Tout est invente, aucune demande ne sort.
  */
 final class CourseAiBudgetTest extends WebTestCase
 {
@@ -63,6 +66,32 @@ final class CourseAiBudgetTest extends WebTestCase
         parent::tearDown();
     }
 
+    /**
+     * Deux reservations du meme compte passent l'une apres l'autre; la seconde n'attend jamais sans fin, et rien n'est
+     * lance.
+     */
+    public function testAReservationNeverWaitsWithoutEndBehindAnother(): void
+    {
+        $chef = $this->user('chef');
+        static::getContainer()->get(\App\Repository\CourseSettingsRepository::class)->forUser($chef)->setAiPlanChosen(15)->setAiPlanPaid(15);
+        static::getContainer()->get(EntityManagerInterface::class)->flush();
+        $factory = static::getContainer()->get(\Symfony\Component\Lock\LockFactory::class);
+        $lock = $factory->createLock(\App\Service\Course\CourseQueue::lockName($this->connection(), 'course-ai-budget-' . $chef->getId()), 60);
+        self::assertTrue($lock->acquire());
+        $budget = new CourseAiBudget(static::getContainer()->get(\App\Repository\CourseSettingsRepository::class), $this->connection(), static::getContainer()->get(EntityManagerInterface::class), $factory, 0.92, 0.3);
+        $start = microtime(true);
+        try {
+            $budget->reserve($chef, 'claude-opus-5-5', CourseAiUsage::PURPOSE_READING, CourseAiUsage::TRIGGER_MANUAL, 0.40);
+            self::fail('La reservation ne devait pas passer pendant une autre.');
+        } catch (CourseAiBudgetException $exception) {
+            self::assertStringContainsString('celle-ci n\'a pas été lancée', $exception->getMessage());
+        }
+        self::assertLessThan(3.0, microtime(true) - $start);
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM course_ai_usage'));
+        $lock->release();
+        self::assertSame(CourseAiUsage::STATUS_RESERVED, $budget->reserve($chef, 'claude-opus-5-5', CourseAiUsage::PURPOSE_READING, CourseAiUsage::TRIGGER_MANUAL, 0.40)->getStatus());
+    }
+
     public function testAnOrdinaryAccountStaysClosedUntilItsPlanIsMarkedPaidInTheAdminPanel(): void
     {
         // Sans palier: ferme, et une demande n'est pas lancee (le faux Claude ne recoit rien).
@@ -71,7 +100,7 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertSame([['dollars' => 5, 'euros' => 4.6], ['dollars' => 10, 'euros' => 9.2], ['dollars' => 15, 'euros' => 13.8]], $status['plans']);
         FakeReceiptAiClient::$response = ['store_name' => 'Magasin', 'lines' => []];
         try {
-            static::getContainer()->get(CourseAiReader::class)->read($this->user('simple'), null, 'PAIN 1,00', null, '', '', CourseAiUsage::TRIGGER_MANUAL);
+            static::getContainer()->get(CourseAiReader::class)->read($this->user('simple'), null, self::ticket('PAIN 1,00'), null, '', '', CourseAiUsage::TRIGGER_MANUAL);
             self::fail('Sans palier paye, la lecture ne doit pas partir.');
         } catch (CourseAiBudgetException $exception) {
             self::assertStringContainsString('choisissez un palier', $exception->getMessage());
@@ -86,7 +115,7 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('Les fonctions de Claude sont fermées tant qu\'un palier n\'est pas choisi et payé', $crawler->filter('#budget-claude')->text());
         self::assertSame(['5', '10', '15'], $crawler->filter('#budget-claude input[name="plan"]')->each(static fn ($node): string => (string) $node->attr('value')));
-        self::assertStringContainsString('9,20 €', $crawler->filter('#budget-claude')->text());
+        self::assertStringContainsString('9,20 €', $crawler->filter('#budget-claude')->text());
         $this->client->submit($crawler->filter('#budget-claude form')->form(['plan' => '10']));
         self::assertResponseRedirects('/courses/settings');
         $crawler = $this->client->followRedirect();
@@ -120,7 +149,7 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertStringNotContainsString('@example.test', $page);
         $row = $crawler->filter('tbody tr')->reduce(static fn ($node): bool => str_starts_with(trim($node->filter('th')->text()), 'simple'));
         self::assertCount(1, $row);
-        self::assertStringContainsString('10 $', $row->filter('td')->eq(0)->text());
+        self::assertStringContainsString('10 $', $row->filter('td')->eq(0)->text());
         self::assertStringContainsString('en attente de paiement', $row->filter('td')->eq(0)->text());
         self::assertStringContainsString('aucun : Claude fermé', $row->filter('td')->eq(1)->text());
         $chefRow = $crawler->filter('tbody tr')->reduce(static fn ($node): bool => str_starts_with(trim($node->filter('th')->text()), 'chef'));
@@ -155,7 +184,7 @@ final class CourseAiBudgetTest extends WebTestCase
         self::assertSame([15, 10, true, 10.0, true], [$status['chosen'], $status['paid'], $status['awaiting'], $status['limit'], $status['open']]);
         $crawler = $this->client->request('GET', '/admin');
         $row = $crawler->filter('tbody tr')->reduce(static fn ($node): bool => str_starts_with(trim($node->filter('th')->text()), 'simple'));
-        self::assertStringContainsString('Marquer 15 $ payé', $row->text());
+        self::assertStringContainsString('Marquer 15 $ payé', $row->text());
 
         // « Retirer »: de nouveau ferme, l'historique reste.
         $this->client->submit($row->filter('form[action$="/plan-withdraw"]')->form());
@@ -186,8 +215,8 @@ final class CourseAiBudgetTest extends WebTestCase
             $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRODUCTS, CourseAiUsage::TRIGGER_AUTO, 2.5);
             self::fail('Une demande qui peut depasser le reste ne doit pas partir.');
         } catch (CourseAiBudgetException $exception) {
-            self::assertStringContainsString('il reste 1,84 € sur 4,60 €', $exception->getMessage());
-            self::assertStringContainsString('jusqu\'à 2,30 €', $exception->getMessage());
+            self::assertStringContainsString('il reste 1,84 € sur 4,60 €', $exception->getMessage());
+            self::assertStringContainsString('l\'estimation haute de cette demande est de 2,30 €', $exception->getMessage());
         }
         self::assertSame(1, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM course_ai_usage'));
         // Pile le reste: acceptee; le palier est alors plein et ferme.
@@ -200,16 +229,17 @@ final class CourseAiBudgetTest extends WebTestCase
         $budget->settle($first);
         self::assertSame(2.04, $budget->spent($simple));
         self::assertSame(['ok', '0.04', 5000], array_values($this->connection()->fetchAssociative('SELECT status, CAST(ROUND(estimated_cost, 4) AS TEXT) AS cost, input_tokens FROM course_ai_usage WHERE id = ?', [$first->getId()]) ?: []));
-        // Un appel qui n'a rien rendu (erreur de reseau avant toute reponse) ne coute rien.
-        $budget->settle($second);
+        // Un refus avant toute reponse ne coute rien.
+        $budget->settleFailure($second, new CourseAiException('Claude a refusé la clé de l\'API.'));
         self::assertSame([0.04, CourseAiUsage::STATUS_ERROR, true], [$budget->spent($simple), $second->getStatus(), $budget->isOpen($simple)]);
 
         // Une reservation restee sans suite depuis plus de deux heures garde sa somme, mais n'est plus « en cours ».
         $orphan = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRICES, CourseAiUsage::TRIGGER_MANUAL, 1.0);
         $this->connection()->update('course_ai_usage', ['created_at' => (new \DateTimeImmutable('-3 hours'))->format('Y-m-d H:i:s')], ['id' => $orphan->getId()]);
         $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_READING, CourseAiUsage::TRIGGER_MANUAL, 0.5);
-        self::assertSame('error', $this->connection()->fetchOne('SELECT status FROM course_ai_usage WHERE id = ?', [$orphan->getId()]));
-        // Le 1er du mois a 1 h du matin, « il y a trois heures » tombe le mois d'avant: la somme n'y est alors plus comptee.
+        self::assertSame(CourseAiUsage::STATUS_UNANSWERED, $this->connection()->fetchOne('SELECT status FROM course_ai_usage WHERE id = ?', [$orphan->getId()]));
+        // Le 1er du mois a 1 h du matin, « il y a trois heures » tombe le mois d'avant: la somme n'y est alors plus
+        // comptee.
         $orphanThisMonth = (new \DateTimeImmutable('-3 hours'))->format('Y-m') === (new \DateTimeImmutable())->format('Y-m');
         self::assertSame($orphanThisMonth ? 1.54 : 0.54, $budget->spent($simple));
 
@@ -217,12 +247,71 @@ final class CourseAiBudgetTest extends WebTestCase
         $this->connection()->executeStatement('UPDATE course_ai_usage SET created_at = ?', [(new \DateTimeImmutable('first day of last month'))->format('Y-m-d 12:00:00')]);
         self::assertSame([0.0, 5.0, true], [$budget->spent($simple), $budget->status($simple)['remaining'], $budget->isOpen($simple)]);
 
-        // Une lecture de ticket reserve puis regle: 5 000 jetons envoyes et 1 000 recus avec Opus 5.5, 0,04 $.
+        // Une lecture de ticket reserve puis regle: 5 000 jetons envoyes, dont 1 500 relus en cache et 500 ecrits, et 1
+        // 000 recus avec Opus 5.5, 0,0348 $.
         FakeReceiptAiClient::$response = ['store_name' => 'Magasin Exemple', 'chain' => null, 'country' => 'FR', 'purchase_date' => '2026-11-07', 'total_to_pay' => 1.0, 'lines' => [['label' => 'PAIN', 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 1.0, 'line_total' => 1.0, 'discount' => 0, 'barcode' => null]], 'payments' => [], 'notes' => ''];
-        static::getContainer()->get(CourseAiReader::class)->read($simple, null, 'PAIN 1,00', null, '', '', CourseAiUsage::TRIGGER_MANUAL);
+        static::getContainer()->get(CourseAiReader::class)->read($simple, null, self::ticket('PAIN 1,00'), null, '', '', CourseAiUsage::TRIGGER_MANUAL);
         self::assertCount(1, FakeReceiptAiClient::$calls);
-        self::assertSame(0.04, $budget->spent($simple));
+        self::assertSame(0.0348, $budget->spent($simple));
         self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM course_ai_usage WHERE status = ?', [CourseAiUsage::STATUS_RESERVED]));
+        self::assertSame([5000, 1500, 500], array_values($this->connection()->fetchAssociative('SELECT input_tokens, cache_read_tokens, cache_write_tokens FROM course_ai_usage ORDER BY id DESC LIMIT 1') ?: []));
+        // Le ticket suivant commence par exactement le meme debut: c'est ce qui permet de le relire dans le cache.
+        static::getContainer()->get(CourseAiReader::class)->read($simple, null, self::ticket('LAIT 2,00'), null, '', '', CourseAiUsage::TRIGGER_MANUAL);
+        self::assertSame(FakeReceiptAiClient::$calls[0]['prefix'], FakeReceiptAiClient::$calls[1]['prefix']);
+        // Le mois: deux demandes comptees; celles du mois dernier et celles sans compteur n'y sont pas.
+        $budget->settleFailure($budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_LINES, CourseAiUsage::TRIGGER_MANUAL, 0.1), new CourseAiException('Clé refusée.'));
+        self::assertSame(['calls' => 2, 'sent' => 10000, 'read' => 3000, 'written' => 1000, 'saving' => 0.0104], static::getContainer()->get(CourseAiUsageRepository::class)->cacheMonthSummary($simple, new \DateTimeImmutable()));
+    }
+
+    /** Sans reponse, le maximum reserve reste compte et la demande est montree comme telle. */
+    public function testADemandWithoutReplyKeepsItsReservedMaximumAndIsListed(): void
+    {
+        $budget = $this->budget();
+        $simple = $this->user('simple');
+        $budget->choose($simple, 5);
+        $budget->markPaid($simple);
+        static::getContainer()->get(EntityManagerInterface::class)->flush();
+
+        $lost = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRICES, CourseAiUsage::TRIGGER_MANUAL, 1.0);
+        $budget->settleFailure($lost, (new CourseAiException('Délai dépassé.'))->withoutReply());
+        self::assertSame([1.0, CourseAiUsage::STATUS_UNANSWERED], [$budget->spent($simple), $lost->getStatus()]);
+
+        // Des echanges deja rendus, puis plus rien: leurs jetons sont notes, le maximum reste compte (pas la somme des
+        // deux).
+        $half = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRODUCTS, CourseAiUsage::TRIGGER_MANUAL, 0.5);
+        $budget->settleFailure($half, (new CourseAiException('Délai dépassé.'))->withoutReply()->withSpent(['model' => 'claude-opus-5-5', 'inputTokens' => 20000, 'outputTokens' => 100]));
+        self::assertSame([1.5, 20000], [$budget->spent($simple), $half->getInputTokens()]);
+
+        // Un refus ne coute rien et n'est pas liste.
+        $refused = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_LINES, CourseAiUsage::TRIGGER_MANUAL, 0.3);
+        $budget->settleFailure($refused, new CourseAiException('Clé refusée.'));
+        self::assertSame([1.5, CourseAiUsage::STATUS_ERROR], [$budget->spent($simple), $refused->getStatus()]);
+
+        // La lecture d'un ticket suit la meme regle.
+        FakeReceiptAiClient::$response = [];
+        FakeReceiptAiClient::$failure = (new CourseAiException('Délai dépassé.'))->withoutReply();
+        try {
+            static::getContainer()->get(CourseAiReader::class)->read($simple, null, self::ticket('PAIN 1,00'), null, '', '', CourseAiUsage::TRIGGER_MANUAL);
+            self::fail('L\'échec doit remonter.');
+        } catch (CourseAiException $exception) {
+            self::assertTrue($exception->isUnanswered());
+        } finally {
+            FakeReceiptAiClient::$failure = null;
+        }
+        self::assertGreaterThan(1.5, $budget->spent($simple));
+
+        $this->client->loginUser($simple);
+        $page = $this->client->request('GET', '/courses/settings');
+        self::assertResponseIsSuccessful();
+        $text = $page->filter('#budget-claude')->text();
+        self::assertSame(3, substr_count($text, 'sans réponse : coût réel inconnu'));
+        self::assertStringContainsString('Prix du jour', $text);
+        self::assertStringContainsString('0,92 € coût maximal compté', $text);
+        self::assertStringNotContainsString('Lignes de ticket non reconnues', $text);
+        // Le masquage suit une liste de mots: les reglages le disent, et menent a la page qui la donne.
+        $reading = $page->filter('#lecture-tickets');
+        self::assertStringContainsString('un nom ou une adresse qu\'aucun d\'eux n\'annonce peut partir, sans que l\'application vous le demande avant', $reading->text());
+        self::assertCount(1, $reading->filter('a[href="/privacy-policy#services"]'));
     }
 
     /**
@@ -240,7 +329,7 @@ final class CourseAiBudgetTest extends WebTestCase
         $usage = $budget->reserve($simple, 'claude-opus-5-5', CourseAiUsage::PURPOSE_PRODUCTS, CourseAiUsage::TRIGGER_MANUAL, 0.93, 8);
         self::assertSame(0.93, $budget->spent($simple));
         $spent = ['model' => 'claude-opus-5-5', 'inputTokens' => 20000, 'cachedTokens' => 0, 'cacheWriteTokens' => 0, 'outputTokens' => 2000, 'webSearches' => 3, 'openSearches' => 1, 'turns' => 2];
-        $budget->settleFailure($usage, (new CourseAiException('Le service Claude n\'a pas pu être joint (réseau, délai dépassé).'))->withSpent($spent));
+        $budget->settleFailure($usage, (new CourseAiException('Claude est momentanément saturé.'))->withSpent($spent));
         $cost = CourseAiPricing::cost($spent);
         self::assertGreaterThan(0.05, $cost);
         self::assertSame($cost, $budget->spent($simple));
@@ -257,7 +346,7 @@ final class CourseAiBudgetTest extends WebTestCase
             $budget->assertOpen($simple);
             self::fail('Un budget epuise ne laisse rien preparer.');
         } catch (CourseAiBudgetException $exception) {
-            self::assertStringContainsString('il ne reste rien sur 4,60 €', $exception->getMessage());
+            self::assertStringContainsString('il ne reste rien sur 4,60 €', $exception->getMessage());
         }
     }
 
@@ -290,19 +379,25 @@ final class CourseAiBudgetTest extends WebTestCase
         // Opus 5.5 peut etre servi par Opus 4.8 (5 $ et 25 $ le million): c'est ce prix qui sert au cout maximal.
         // 10 000 jetons envoyes au prix d'une ecriture en cache (x 1,25) et 16 000 recus: 0,0625 + 0,40.
         self::assertSame(0.4625, CourseAiPricing::ceiling('claude-opus-5-5', 10_000, 16_000));
-        // Deux recherches (0,01 $ et 10 000 jetons lus chacune) et une page ouverte (6 000 jetons): + 0,02 + 0,13.
-        self::assertSame(0.6125, CourseAiPricing::ceiling('claude-opus-5-5', 10_000, 16_000, 2, 1));
+        // Deux recherches (0,01 $ et 10 000 jetons lus chacune) et une page ouverte (6 000 jetons), mis en cache par
+        // Anthropic: + 0,02 + 0,1625. Et trois allers-retours internes, qui relisent la demande et ce qui est deja lu
+        // (56 000 jetons a 0,50 $ le million): + 0,028.
+        self::assertSame(0.673, CourseAiPricing::ceiling('claude-opus-5-5', 10_000, 16_000, 2, 1));
+        // Au-dela de dix allers-retours, Anthropic rend la main: 12 recherches en comptent dix (0,02 de relecture de la
+        // demande, 0,27 des resultats).
+        self::assertSame(round(0.0625 + 0.40 + 0.12 + 0.75 + 0.05 + 0.27, 4), CourseAiPricing::ceiling('claude-opus-5-5', 10_000, 16_000, 12));
         // Haiku 5.5 au-dela de 100 000 jetons envoyes passe au tarif haut.
         self::assertSame(0.115, CourseAiPricing::ceiling('claude-haiku-5-5', 120_000, 16_000));
         self::assertSame(3, CourseAiPricing::tokens('abcde'));
 
-        // Un tour de plus ne recoit que la longueur de reponse que la somme reservee permet encore.
-        // Reserve 1 $, 0,30 $ depenses, 20 000 jetons a relire (0,125 $): il reste 0,575 $, soit 23 000 jetons recus, plafonnes a 16 000.
+        // Un tour de plus ne recoit que la longueur de reponse que la somme reservee permet encore. Reserve 1 $, 0,30 $
+        // depenses, 20 000 jetons a relire (0,125 $): il reste 0,575 $, soit 23 000 jetons recus, plafonnes a 16 000.
         self::assertSame(16_000, AnthropicProductClient::turnTokens(1.0, 0.30, 'claude-opus-5-5', 20_000, 0, 0, 16_000));
         // 0,80 $ depenses: 0,075 $ de reste, 3 000 jetons.
         self::assertSame(3_000, AnthropicProductClient::turnTokens(1.0, 0.80, 'claude-opus-5-5', 20_000, 0, 0, 16_000));
-        // Une recherche encore permise retire 0,01 $ + 10 000 jetons lus (0,05 $): 600 jetons, trop peu pour continuer.
-        self::assertSame(600, AnthropicProductClient::turnTokens(1.0, 0.80, 'claude-opus-5-5', 20_000, 1, 0, 16_000));
+        // Une recherche encore permise retire 0,01 $, 10 000 jetons lus et mis en cache (0,0625 $) et une relecture
+        // (0,01 $): 100 jetons, trop peu pour continuer.
+        self::assertSame(100, AnthropicProductClient::turnTokens(1.0, 0.79, 'claude-opus-5-5', 20_000, 1, 0, 16_000));
         self::assertSame(0, AnthropicProductClient::turnTokens(1.0, 0.95, 'claude-opus-5-5', 20_000, 0, 0, 16_000));
     }
 
@@ -334,5 +429,11 @@ final class CourseAiBudgetTest extends WebTestCase
         $this->client->submit($crawler->filter('input[name="_username"]')->closest('form')->form(['_username' => $username, '_password' => 'mot-de-passe-invente']));
         self::assertResponseRedirects();
         self::assertStringNotContainsString('/login', (string) $this->client->getResponse()->headers->get('Location'));
+    }
+
+    /** Texte d'un ticket invente: sans les mots d'un ticket, rien ne partirait. */
+    private static function ticket(string $line): string
+    {
+        return "MAGASIN EXEMPLE\n" . $line . "\nTOTAL A PAYER EUR\nMerci de votre visite";
     }
 }

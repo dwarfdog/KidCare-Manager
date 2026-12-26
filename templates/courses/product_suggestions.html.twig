@@ -4,34 +4,36 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-{{ include('components/_page_header.html.twig', {title: 'Rapprochements proposés', back: {url: path('app_courses_products'), label: 'Produits'}, subtitle: 'Deux fiches qui semblent être le même article, sans que ce soit assez sûr pour les réunir d\'office. Accepter : les achats, les libellés et les offres de la première passent à la seconde, et la première est archivée. Refuser : elles restent séparées et ne sont plus proposées. Rien ne change dans la Banque.'}) }}
-<div class="mx-auto max-w-4xl space-y-5">
-    {% for suggestion in suggestions %}
-        <div class="card p-5 text-sm">
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {% for side in [{product: suggestion.product, title: 'Fiche reprise'}, {product: suggestion.target, title: 'Fiche gardée'}] %}
-                    <div>
-                        <p class="text-xs font-semibold uppercase text-slate-500">{{ side.title }}</p>
-                        <p class="font-semibold">{{ productManager.name(side.product) }}</p>
-                        <p class="text-slate-500">{{ organizer.usualName(side.product) ?? 'Sans nom usuel' }}{% if organizer.brand(side.product) %} · {{ organizer.brand(side.product) }}{% endif %}{% if course_content(side.product.packageQuantity, side.product.contentUnit) %} · {{ course_content(side.product.packageQuantity, side.product.contentUnit) }}{% endif %}</p>
-                        <p class="text-xs text-slate-500">{{ purchases[side.product.id] ?? 0 }} achat{{ (purchases[side.product.id] ?? 0) > 1 ? 's' }} · <a href="{{ course_card_url(side.product) }}" data-card-url="{{ course_card_url(side.product) }}" class="text-brand-700 hover:underline">voir ses achats</a></p>
-                    </div>
-                {% endfor %}
-            </div>
-            <p class="mt-3 text-slate-600">{{ organizer.reason(suggestion) }}</p>
-            <div class="mt-4 flex flex-wrap gap-3">
-                <form method="post" action="{{ path('app_courses_product_suggestion_decide', {publicId: suggestion.publicId, decision: 'accept'}) }}">
-                    <input type="hidden" name="_token" value="{{ csrf_token('courses_suggestion_' ~ suggestion.publicId) }}">
-                    <button class="btn btn-primary"><i class="fa-solid fa-code-merge" aria-hidden="true"></i> C'est le même article : réunir</button>
-                </form>
-                <form method="post" action="{{ path('app_courses_product_suggestion_decide', {publicId: suggestion.publicId, decision: 'refuse'}) }}">
-                    <input type="hidden" name="_token" value="{{ csrf_token('courses_suggestion_' ~ suggestion.publicId) }}">
-                    <button class="btn btn-secondary">Ce sont deux articles : garder séparés</button>
-                </form>
-            </div>
-        </div>
+{{ include('components/_page_header.html.twig', {title: 'Rapprochements proposés', back: {url: path('app_courses_products'), label: 'Catalogue'}, subtitle: 'Deux fiches qui se ressemblent : comparez ce qui diffère, corrigez un contenu s\'il est faux, puis répondez. Rien n\'est réuni d\'office.'}) }}
+<div class="mx-auto max-w-5xl space-y-4">
+    {% if suggestion %}
+        {# Ce que fait chaque reponse, dit une fois: ouvert a la premiere visite, replie ensuite. Le navigateur retient
+           l'etat laisse par le dernier appui; le script de la page le relit aussitot, sans attendre les autres scripts.
+           Sans script, il reste ouvert. Les boutons de la paire y renvoient (aria-describedby). #}
+        <details class="card text-sm" open data-suggestion-help>
+            <summary class="cursor-pointer px-4 py-3 font-semibold text-slate-900 touch:min-h-[2.75rem]">Que fait chaque réponse ?</summary>
+            <dl class="grid grid-cols-1 gap-x-6 gap-y-2 px-4 pb-3 sm:grid-cols-2">
+                <div><dt class="font-semibold text-slate-900">Même article : réunir</dt><dd id="suggestion-help-accept" class="text-slate-600">C'est une seule et même chose, écrite de deux façons. Les achats, les libellés de ticket, les offres et les lignes de liste de la fiche reprise passent à la fiche gardée, qui conserve son type de produit, sa marque, sa précision et son contenu. La fiche reprise est archivée (elle reste consultable dans les Archives). La réunion ne s'annule pas d'un clic.</dd></div>
+                <div><dt class="font-semibold text-slate-900">Déclinaison différente</dt><dd id="suggestion-help-variant" class="text-slate-600">Même produit, autre goût, parfum ou taille. Les deux articles restent, chacun avec ses prix et ses promotions ; ils sont notés déclinaisons l'un de l'autre et la paire n'est plus proposée.</dd></div>
+                <div><dt class="font-semibold text-slate-900">Format différent</dt><dd id="suggestion-help-format" class="text-slate-600">Même produit, autre contenu de paquet (100 g et 2 × 100 g). Les deux articles restent et se comparent par leur prix au kilo, au litre ou à l'unité ; la paire n'est plus proposée.</dd></div>
+                <div><dt class="font-semibold text-slate-900">Rien à voir</dt><dd id="suggestion-help-refuse" class="text-slate-600">Ce sont deux produits différents. Les deux articles restent séparés et la paire n'est plus proposée.</dd></div>
+                <div><dt class="font-semibold text-slate-900">Passer</dt><dd id="suggestion-help-skip" class="text-slate-600">Rien n'est enregistré : la paire revient après les autres.</dd></div>
+                <div><dt class="font-semibold text-slate-900">Dans tous les cas</dt><dd class="text-slate-600">Rien ne change dans la Banque ni dans les montants des tickets.</dd></div>
+            </dl>
+        </details>
+        <script>
+            (() => {
+                const help = document.querySelector('[data-suggestion-help]');
+                const key = 'courses.rapprochements.aide';
+                if (localStorage.getItem(key) === 'vue') help.open = false;
+                else if (localStorage.getItem(key) === null) localStorage.setItem(key, 'vue');
+                // L'appui, pas « toggle »: cet evenement part aussi, en retard, a l'affichage d'un bloc deja ouvert.
+                help.querySelector('summary').addEventListener('click', () => localStorage.setItem(key, help.open ? 'vue' : 'ouverte'));
+            })();
+        </script>
+        {{ include('courses/_suggestion_pair.html.twig', {suggestion: suggestion, view: view, position: position, total: total, next: next, saved: ''}) }}
     {% else %}
         <p class="card px-5 py-10 text-center text-sm text-slate-500">Aucun rapprochement à examiner.</p>
-    {% endfor %}
+    {% endif %}
 </div>
 {% endblock %}

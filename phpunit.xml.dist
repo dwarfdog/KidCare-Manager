@@ -15,6 +15,8 @@
         <!-- La suite complete depasse 512 Mo (les objets de chaque test restent en memoire jusqu'a la fin): marge pour ne pas echouer au hasard. -->
         <ini name="memory_limit" value="1024M" />
         <server name="APP_ENV" value="test" force="true" />
+        <!-- Langue de lecture des tickets de la mise en service (docs/courses-module-setup.md), quel que soit le reglage du poste. -->
+        <server name="TESSERACT_LANGUAGES" value="fra" force="true" />
         <server name="SHELL_VERBOSITY" value="-1" />
         <server name="SYMFONY_PHPUNIT_REMOVE" value="" />
         <server name="SYMFONY_PHPUNIT_VERSION" value="9.5" />

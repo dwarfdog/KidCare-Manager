@@ -5,6 +5,8 @@ namespace App\Service\Course\External;
 use App\Entity\CourseChain;
 use App\Entity\CoursePicture;
 use App\Entity\User;
+use App\Repository\CourseStoreRepository;
+use App\Service\Course\Ai\CourseReceiptRedactor;
 use App\Service\Course\CourseChainRegistry;
 use App\Service\Course\CourseChains;
 use App\Service\Course\CoursePictureService;
@@ -12,9 +14,12 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 /**
- * Logo d'une enseigne, cherche sur Wikidata (propriete "logo", P154) puis telecharge depuis Wikimedia
- * Commons et garde reduit dans la base. Seul le nom de l'enseigne part vers ces services. Un logo est
- * une marque deposee: il n'est copie ici que pour l'affichage prive de l'application.
+ * Logo d'une enseigne, cherche sur Wikidata (propriete "logo", P154) puis telecharge depuis Wikimedia Commons et garde
+ * reduit dans la base.
+ *
+ * Seul le nom de l'enseigne part vers ces services: celui ecrit dans « Enseigne » sur un magasin, jamais le nom d'un
+ * magasin qui n'en a pas. Un logo est une marque deposee: il n'est copie ici que pour
+ * l'affichage prive de l'application.
  */
 final class CourseChainLogoService
 {
@@ -25,7 +30,11 @@ final class CourseChainLogoService
     /** Mots qui disent, dans la description Wikidata, qu'il s'agit bien d'une enseigne de magasins. */
     private const SHOPS = '/supermarch|hypermarch|grande distribution|distributeur|magasin|discount|d[ée]tail|drogu|bazar|retail|einzelhandel|handelskette|drogerie|supermarket|grocery/iu';
 
-    /** A defaut: une entreprise, sans plus de precision. Elle ne compte que si elle porte exactement le nom de l'enseigne. */
+    /**
+     * A defaut: une entreprise, sans plus de precision.
+     *
+     * Elle ne compte que si elle porte exactement le nom de l'enseigne.
+     */
     private const COMPANY = '/enseigne|entreprise|soci[ée]t[ée]|company|unternehmen|coop[ée]rative|cha[iî]ne|commerce/iu';
 
     /** Attente entre deux enseignes, en microsecondes. */
@@ -36,6 +45,8 @@ final class CourseChainLogoService
         private readonly CoursePictureService $pictures,
         private readonly CourseChainRegistry $registry,
         private readonly EntityManagerInterface $entityManager,
+        private readonly CourseStoreRepository $stores,
+        private readonly CourseReceiptRedactor $redactor,
         #[Autowire('%kernel.environment%')] string $environment = 'prod',
     ) {
         // Pas d'attente pendant les tests.
@@ -54,8 +65,18 @@ final class CourseChainLogoService
         $found = [];
         $missing = [];
         $asked = 0;
+        // La fiche d'une enseigne peut porter le nom d'un magasin sans enseigne: celle-la n'est pas cherchee.
+        $declared = [];
+        foreach ($this->stores->findActiveForUser($user) as $store) {
+            $declared[CourseChains::key($store->getChain())] = true;
+        }
+        unset($declared['']);
         foreach ($this->registry->sync($user) as $chain) {
             if ($chain->getPictureRef() !== null || (!$retry && $chain->getLogoCheckedAt() !== null)) {
+                continue;
+            }
+            if (!isset($declared[CourseChains::fold($chain->getName())]) || $this->redactor->hidesLabel($chain->getName())) {
+                $missing[] = $chain->getName();
                 continue;
             }
             // Wikimedia limite le rythme des demandes sans compte: une enseigne par seconde.
@@ -116,7 +137,8 @@ final class CourseChainLogoService
         }
         $entities = $this->http->getJson(self::SERVICE, self::API, ['action' => 'wbgetentities', 'ids' => implode('|', array_keys($candidates)), 'props' => 'claims', 'format' => 'json']);
         $key = CourseChains::fold($chainName);
-        // Du plus sûr au moins sûr: une enseigne de magasins; une entreprise de ce nom exact; une fiche de ce nom exact.
+        // Du plus sur au moins sur: une enseigne de magasins; une entreprise de ce nom exact; une fiche de ce nom
+        // exact.
         $ranked = [null, null, null];
         foreach ($candidates as $id => $candidate) {
             $file = $entities['entities'][$id]['claims']['P154'][0]['mainsnak']['datavalue']['value'] ?? null;

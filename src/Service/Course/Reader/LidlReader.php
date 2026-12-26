@@ -31,11 +31,11 @@ final class LidlReader extends AbstractReceiptReader
         $items = [];
         for ($index = $start; $index < $end; ++$index) {
             $line = $lines[$index];
-            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+-\s?(?<amount>' . self::M . ')' . self::VAT_CODE . '$/u', $line, $m) === 1) {
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+(?<unit>' . self::M . ')\s+(?<qty>\d{1,3}(?:[.,]\d{1,3})?)\s+(?<total>' . self::M . ')\s*(?:[A-Z]{1,2})?$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<unit>' . self::M . ')\s+(?<qty>\d{1,3}(?:[.,]\d{1,3})?)\s+(?<total>' . self::M . ')(?:\s*[A-Z]{1,2}|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 $quantity = $this->money($m['qty']);
                 $weighed = preg_match('/[.,]/', $m['qty']) === 1;
                 $items[] = $this->product($this->label($m['label']), $quantity, $weighed ? CourseProduct::UNIT_KG : CourseProduct::UNIT_PIECE, $this->money($m['unit']), $this->money($m['total']));
@@ -48,14 +48,15 @@ final class LidlReader extends AbstractReceiptReader
                     $item = $items[$last];
                     $weight = $this->money($m['weight']);
                     $unitPrice = $this->money($m['unit']);
-                    // Le detail n'est garde que s'il redonne le montant de la ligne, a un centime pres.
-                    if ($weight > 0 && abs(round($weight * $unitPrice, 2) - $item->lineTotal) < 0.02) {
-                        $items[$last] = new CourseParsedLine($item->rawLabel, $weight, CourseProduct::UNIT_KG, $unitPrice, $item->lineTotal, CourseReceiptLine::CONFIDENCE_HIGH, $item->discount, $item->kind, $item->barcode);
+                    // Le detail imprime est garde tel quel; la ligne n'est sure que s'il redonne son montant, a un centime pres.
+                    if ($weight > 0) {
+                        $fits = abs(round($weight * $unitPrice, 2) - $item->lineTotal) < 0.02;
+                        $items[$last] = new CourseParsedLine($item->rawLabel, $weight, CourseProduct::UNIT_KG, $unitPrice, $item->lineTotal, $fits ? CourseReceiptLine::CONFIDENCE_HIGH : CourseReceiptLine::CONFIDENCE_LOW, $item->discount, $item->kind, $item->barcode);
                     }
                 }
                 continue;
             }
-            if (preg_match('/^(?<label>.+?)\s+(?<total>' . self::M . ')\s*(?:[A-Z]{1,2})?$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.+?)\s+(?<total>' . self::M . ')(?:\s*[A-Z]{1,2}|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 $items[] = $this->piece($this->label($m['label']), $this->money($m['total']), CourseReceiptLine::CONFIDENCE_LOW);
                 continue;
             }

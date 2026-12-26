@@ -7,6 +7,7 @@ use App\Repository\BankHouseholdMemberRepository;
 use App\Repository\BankReportingRepository;
 use App\Service\BankHouseholdService;
 use App\Service\BankRequestResolver;
+use App\Service\FrenchNumber;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -32,8 +33,9 @@ final class HouseholdController extends AbstractController
     ) {
     }
 
+    /** @param array<string, string> $typed saisie d'un formulaire refuse */
     #[Route('', name: '', methods: ['GET'])]
-    public function index(Request $request, BankReportingRepository $reporting): Response
+    public function index(Request $request, BankReportingRepository $reporting, array $typed = []): Response
     {
         $user = $this->currentUser();
         $today = new \DateTimeImmutable('today');
@@ -56,6 +58,7 @@ final class HouseholdController extends AbstractController
             'period' => $period,
             'from' => $from,
             'to' => $to,
+            'typed' => $typed,
         ]);
     }
 
@@ -67,20 +70,25 @@ final class HouseholdController extends AbstractController
         $publicId = (string) $request->request->get('member', '');
         $member = $publicId !== '' ? $this->memberRepository->findOneForUser($user, $publicId) : null;
         $name = trim((string) $request->request->get('name'));
-        $share = BankRequestResolver::parseAmount($request->request->get('share'));
-        if ($name === '') {
-            $this->addFlash('error', 'Le prénom est obligatoire.');
-        } elseif ($share !== null && ($share < 0 || $share > 100)) {
-            $this->addFlash('error', 'La part attendue est un pourcentage entre 0 et 100.');
-        } else {
-            if ($member === null) {
-                $member = (new BankHouseholdMember())->setUser($user);
-                $this->entityManager->persist($member);
-            }
-            $member->setName($name)->setColor((string) $request->request->get('color', '#0f766e'))->setSharePercent($share)->setIsCaredChild($request->request->getBoolean('cared_child'));
-            $this->entityManager->flush();
-            $this->addFlash('success', sprintf('%s enregistré(e).', $member->getName()));
+        try {
+            $share = FrenchNumber::typed($request->request->get('share'), true);
+        } catch (\InvalidArgumentException $refusal) {
+            $this->addFlash('error', 'Part attendue : ' . $refusal->getMessage());
+
+            return $this->refusedForm($request, 'index', 'app_bank_household');
         }
+        if ($name === '' || ($share !== null && ($share < 0 || $share > 100))) {
+            $this->addFlash('error', $name === '' ? 'Le prénom est obligatoire.' : 'La part attendue est un pourcentage entre 0 et 100.');
+
+            return $this->refusedForm($request, 'index', 'app_bank_household');
+        }
+        if ($member === null) {
+            $member = (new BankHouseholdMember())->setUser($user);
+            $this->entityManager->persist($member);
+        }
+        $member->setName($name)->setColor((string) $request->request->get('color', '#0f766e'))->setSharePercent($share)->setIsCaredChild($request->request->getBoolean('cared_child'));
+        $this->entityManager->flush();
+        $this->addFlash('success', sprintf('%s enregistré(e).', $member->getName()));
 
         return $this->redirectToRoute('app_bank_household');
     }

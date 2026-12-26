@@ -6,7 +6,9 @@ use App\Entity\CourseReceipt;
 use App\Entity\CourseShoppingList;
 use App\Message\Course\FindDayPrices;
 use App\Message\Course\ReadReceipt;
+use App\Message\Course\ReadReceiptWithClaude;
 use App\Service\Course\CourseQueue;
+use App\Service\Course\CourseReceiptImportService;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
@@ -15,7 +17,7 @@ use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 /**
  * La file des Courses, cote ouvrier: l'ouvrier lance a la demande (app:courses:work) s'arrete quand la
  * file est vide, et un travail abandonne apres ses essais laisse une trace lisible a l'ecran (ticket
- * au statut « Echec de l'analyse », recherche des prix refermee) au lieu de rester « en cours » pour toujours.
+ * au statut « Échec de l'analyse », recherche des prix refermee) au lieu de rester « en cours » pour toujours.
  */
 final class CourseQueueSubscriber implements EventSubscriberInterface
 {
@@ -50,7 +52,7 @@ final class CourseQueueSubscriber implements EventSubscriberInterface
             return;
         }
         $message = $event->getEnvelope()->getMessage();
-        if (!$message instanceof ReadReceipt && !$message instanceof FindDayPrices) {
+        if (!$message instanceof ReadReceipt && !$message instanceof ReadReceiptWithClaude && !$message instanceof FindDayPrices) {
             return;
         }
         try {
@@ -65,6 +67,11 @@ final class CourseQueueSubscriber implements EventSubscriberInterface
                 $receipt = $manager->getRepository(CourseReceipt::class)->findOneBy(['publicId' => $message->receiptPublicId]);
                 if ($receipt instanceof CourseReceipt && $receipt->getStatus() === CourseReceipt::STATUS_PROCESSING) {
                     $receipt->setStatus(CourseReceipt::STATUS_FAILED)->setProcessingErrors(['La lecture de ce ticket s\'est arrêtée sur une erreur inattendue, après plusieurs essais. Vous pouvez saisir ses lignes à la main, ou renvoyer le fichier.']);
+                }
+            } elseif ($message instanceof ReadReceiptWithClaude) {
+                $receipt = $manager->getRepository(CourseReceipt::class)->findOneBy(['publicId' => $message->receiptPublicId]);
+                if ($receipt instanceof CourseReceipt && !$receipt->isConfirmed() && !$receipt->isArchived()) {
+                    CourseReceiptImportService::noteFailedReading($receipt, 'erreur inattendue');
                 }
             } else {
                 $list = $manager->getRepository(CourseShoppingList::class)->findOneBy(['publicId' => $message->listPublicId]);

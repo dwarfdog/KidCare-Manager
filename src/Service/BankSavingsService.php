@@ -38,7 +38,7 @@ final class BankSavingsService
         $from = $today->modify('first day of this month')->modify('-' . self::WINDOW_MONTHS . ' months');
         $firstData = $this->reporting->firstRealMonth($user);
         if ($firstData !== null && $firstData > $from->format('Y-m')) {
-            // Le premier mois de suivi est rarement complet: on demarre au mois suivant.
+            // Le premier mois de suivi est rarement complet: le calcul commence au mois suivant.
             $from = (new \DateTimeImmutable($firstData . '-01'))->modify('+1 month');
         }
 
@@ -87,7 +87,7 @@ final class BankSavingsService
         $count = max(1, count($months));
         $averageExpense = round($expense / $count, 2);
 
-        // Matelas: ce qui dort sur les comptes d'epargne.
+        // Matelas: somme des soldes des comptes d'epargne.
         $sums = $this->reporting->realSumsByAccount($user);
         $savingsBalance = 0.0;
         $savingsAccounts = 0;

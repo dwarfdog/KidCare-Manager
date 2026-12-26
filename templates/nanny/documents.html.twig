@@ -32,7 +32,7 @@
                 <article class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div class="min-w-0">
                         <p class="truncate font-medium text-slate-900">{{ row.name }}</p>
-                        <p class="text-sm text-slate-600">{{ labels[row.document.type] }} · {{ (row.document.sizeBytes / 1024)|number_format(0, ',', ' ') }} Ko{% if row.document.expiresAt %} · échéance {{ row.document.expiresAt|date('d/m/Y') }}{% endif %}</p>
+                        <p class="text-sm text-slate-600">{{ labels[row.document.type] }} · {{ (row.document.sizeBytes / 1024)|decimal(0) }} Ko{% if row.document.expiresAt %} · échéance {{ row.document.expiresAt|date('d/m/Y') }}{% endif %}</p>
                     </div>
                     <div class="flex items-center gap-1">
                         <a href="{{ path('app_nanny_document_download', {documentId: row.document.publicId}) }}" class="btn-icon h-11 w-11 text-brand-700 hover:bg-brand-50 md:h-9 md:w-9" aria-label="Télécharger {{ row.name }}" data-tippy-content="Télécharger"><i class="fa-solid fa-download" aria-hidden="true"></i></a>

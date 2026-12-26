@@ -23,11 +23,11 @@
 
     <nav class="flex flex-wrap gap-1 border-b border-slate-200 text-sm" aria-label="Type d'analyse">
         {% for key, label in views %}
-            <a href="{{ path('app_bank_analytics', {view: key}) }}" {{ view == key ? 'aria-current="page"' : '' }} class="inline-flex min-h-[40px] items-center px-3 py-2 font-medium {{ view == key ? 'border-b-2 border-brand-600 text-brand-700' : 'text-slate-600 hover:text-slate-950' }}">{{ label }}</a>
+            <a href="{{ path('app_bank_analytics', {view: key}) }}" {{ view == key ? 'aria-current="page"' : '' }} class="tap-box inline-flex min-h-[40px] items-center px-3 py-2 font-medium {{ view == key ? 'border-b-2 border-brand-600 text-brand-700' : 'text-slate-600 hover:text-slate-950' }}">{{ label }}</a>
         {% endfor %}
     </nav>
 
-    {# Filtres: une seule rangée, au-dessus des graphiques #}
+    {# Filtres: une seule rangee, au-dessus des graphiques. #}
     {% if view != 'budgets' %}
         <div x-data="{ filters: false }">
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm">
@@ -95,7 +95,7 @@
             {{ ui.stat('Revenus', ui.eur(data.totals.income), average_hint ? ui.eur(data.totals.average_income) ~ average_hint : 'aucune période terminée pour une moyenne', 'text-emerald-700', 'Entrées de nature « revenu ». Moyenne hors opérations exceptionnelles.') }}
             {{ ui.stat('Dépenses', ui.eur(data.totals.expense), average_hint ? ui.eur(data.totals.average_expense) ~ average_hint : 'aucune période terminée pour une moyenne', 'text-rose-700', 'Remboursements déduits. Moyenne hors opérations exceptionnelles.') }}
             {{ ui.stat('Résultat', ui.eur(data.totals.net, true), 'revenus moins dépenses, du ' ~ from|date('d/m/Y') ~ ' au ' ~ to|date('d/m/Y'), data.totals.net < 0 ? 'text-rose-700' : 'text-emerald-700') }}
-            {{ ui.stat('Taux d\'épargne', data.totals.saving_rate is not null ? data.totals.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—', data.totals.funding > 0 ? 'hors ' ~ ui.eur(data.totals.funding) ~ ' d\'emprunts reçus et de retraits d\'épargne' : 'part des revenus non dépensée') }}
+            {{ ui.stat('Taux d\'épargne', data.totals.saving_rate is not null ? data.totals.saving_rate|decimal(1) ~ ' %' : '—', data.totals.funding > 0 ? 'hors ' ~ ui.eur(data.totals.funding) ~ ' d\'emprunts reçus et de retraits d\'épargne' : 'part des revenus non dépensée') }}
         </div>
         <section class="rounded-lg border border-slate-200 bg-white p-5">
             <h2 class="text-lg font-semibold">Revenus et dépenses par {{ period_word }}</h2>
@@ -113,11 +113,11 @@
                     <tbody class="divide-y divide-slate-100">
                         {% for row in data.rows|reverse %}
                             <tr>
-                                <td class="whitespace-nowrap px-5 py-2 font-medium">{% if grain == 'month' %}<a href="{{ path('app_bank_report', {month: row.month}) }}" class="hover:text-brand-700">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}{% if row.exceptional > 0 %} <i class="fa-solid fa-star text-xs text-slate-400" data-tippy-content="Comprend {{ ui.eur(row.exceptional) }} d'opérations exceptionnelles, écartées des moyennes"></i>{% endif %}{% if row.partial %} <span class="text-xs font-normal text-slate-500">(en cours)</span>{% endif %}{% if row.tracking_start|default(false) %} <span class="text-xs font-normal text-slate-500">(début du suivi, hors moyennes)</span>{% endif %}</td>
+                                <td class="whitespace-nowrap px-5 py-2 font-medium">{% if grain == 'month' %}<a href="{{ path('app_bank_report', {month: row.month}) }}" class="tap-line hover:text-brand-700">{{ row.label }}</a>{% else %}{{ row.label }}{% endif %}{% if row.exceptional > 0 %} <i class="fa-solid fa-star text-xs text-slate-400" data-tippy-content="Comprend {{ ui.eur(row.exceptional) }} d'opérations exceptionnelles, écartées des moyennes"></i>{% endif %}{% if row.partial %} <span class="text-xs font-normal text-slate-500">(en cours)</span>{% endif %}{% if row.tracking_start|default(false) %} <span class="text-xs font-normal text-slate-500">(début du suivi, hors moyennes)</span>{% endif %}</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-emerald-700">{{ ui.eur(row.income) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-rose-700">{{ ui.eur(row.expense) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(row.net) }}">{{ ui.eur(row.net, true) }}</td>{% if data.totals.funding > 0 %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.funding > 0 ? ui.eur(row.funding) : '' }}</td>{% endif %}
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.saving_rate is not null ? row.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ row.saving_rate is not null ? row.saving_rate|decimal(1) ~ ' %' : '—' }}</td>
                                 <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.cumulative, true) }}</td>
                             </tr>
                         {% endfor %}
@@ -149,14 +149,14 @@
                             {% for serie in data.series %}
                                 <tr>
                                     <td class="whitespace-nowrap px-5 py-2 font-medium"><span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background-color: {{ serie.color }}"></span>{{ serie.label }}</td>
-                                    {% for value in serie.data %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ value == 0 ? 'text-slate-300' : 'text-slate-700' }}">{{ value|number_format(0, ',', ' ') }}</td>{% endfor %}
+                                    {% for value in serie.data %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ value == 0 ? 'text-slate-300' : 'text-slate-700' }}">{{ value|decimal(0) }}</td>{% endfor %}
                                     <td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums">{{ ui.eur(serie.total) }}</td>
-                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-500">{{ data.total > 0 ? (serie.total / data.total * 100)|number_format(1, ',', ' ') : '0' }} %</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-500">{{ data.total > 0 ? (serie.total / data.total * 100)|decimal(1) : '0' }} %</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
                         <tfoot class="border-t-2 border-slate-200 bg-slate-50 font-semibold">
-                            <tr><td class="px-5 py-2">Total</td>{% for row in data.rows %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.total|number_format(0, ',', ' ') }}</td>{% endfor %}<td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ ui.eur(data.total) }}</td><td></td></tr>
+                            <tr><td class="px-5 py-2">Total</td>{% for row in data.rows %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ row.total|decimal(0) }}</td>{% endfor %}<td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ ui.eur(data.total) }}</td><td></td></tr>
                         </tfoot>
                     </table>
                 </div>
@@ -168,7 +168,7 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
             {{ ui.stat('Période étudiée', ui.eur(data.totals.current), compare.current[0]|date('m/Y') == compare.current[1]|date('m/Y') ? compare.current[0]|format_date('none', 'MMMM yyyy', locale='fr') : 'de ' ~ compare.current[0]|date('m/Y') ~ ' à ' ~ compare.current[1]|date('m/Y')) }}
             {{ ui.stat('Période de référence', ui.eur(data.totals.previous), compare.previous[0]|date('m/Y') == compare.previous[1]|date('m/Y') ? compare.previous[0]|format_date('none', 'MMMM yyyy', locale='fr') : 'de ' ~ compare.previous[0]|date('m/Y') ~ ' à ' ~ compare.previous[1]|date('m/Y')) }}
-            {{ ui.stat('Écart', ui.eur(data.totals.delta, true), data.totals.delta_rate is not null ? (data.totals.delta_rate > 0 ? '+' : '') ~ data.totals.delta_rate|number_format(1, ',', ' ') ~ ' % par rapport à la référence' : 'référence vide', direction == 'expense' ? (data.totals.delta > 0 ? 'text-rose-700' : 'text-emerald-700') : (data.totals.delta < 0 ? 'text-rose-700' : 'text-emerald-700')) }}
+            {{ ui.stat('Écart', ui.eur(data.totals.delta, true), data.totals.delta_rate is not null ? (data.totals.delta_rate > 0 ? '+' : '') ~ data.totals.delta_rate|decimal(1) ~ ' % par rapport à la référence' : 'référence vide', direction == 'expense' ? (data.totals.delta > 0 ? 'text-rose-700' : 'text-emerald-700') : (data.totals.delta < 0 ? 'text-rose-700' : 'text-emerald-700')) }}
         </div>
         {% if compare.current[1]|date('Y-m') >= 'now'|date('Y-m') %}<p class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> La période étudiée contient le mois en cours, qui n'est pas terminé : la comparaison est provisoire.</p>{% endif %}
         {% if data.rows|length == 0 %}
@@ -190,7 +190,7 @@
                                     <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.previous) }}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ ui.eur(row.current) }}</td>
                                     <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ row.delta == 0 ? 'text-slate-500' : (bad ? 'text-rose-700' : 'text-emerald-700') }}">{{ ui.eur(row.delta, true) }}</td>
-                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-600">{% if row.delta_rate is not null %}<i class="fa-solid fa-arrow-{{ row.delta > 0 ? 'up' : (row.delta < 0 ? 'down' : 'right') }} text-xs {{ row.delta == 0 ? 'text-slate-400' : (bad ? 'text-rose-600' : 'text-emerald-600') }}"></i> {{ row.delta_rate|abs|number_format(1, ',', ' ') }} %{% else %}nouveau{% endif %}</td>
+                                    <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums text-slate-600">{% if row.delta_rate is not null %}<i class="fa-solid fa-arrow-{{ row.delta > 0 ? 'up' : (row.delta < 0 ? 'down' : 'right') }} text-xs {{ row.delta == 0 ? 'text-slate-400' : (bad ? 'text-rose-600' : 'text-emerald-600') }}"></i> {{ row.delta_rate|abs|decimal(1) }} %{% else %}nouveau{% endif %}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -217,7 +217,7 @@
                                 <span class="font-medium"><span class="mr-2 inline-block h-2.5 w-2.5 rounded-sm" style="background-color: {{ row.budget.category.color }}"></span>{{ row.budget.category.name }} <span class="ml-2 text-xs font-medium {{ tones[row.status] }}"><i class="fa-solid fa-{{ icons[row.status] }}"></i> {{ labels[row.status] }}</span></span>
                                 <span class="tabular-nums text-slate-700"><span class="font-semibold">{{ ui.eur(row.spent) }}</span> sur {{ ui.eur(amount) }}{% if row.planned > 0 %} · {{ ui.eur(row.planned) }} prévus{% endif %}{% if row.projected is not null %} · estimé en fin de période {{ ui.eur(row.projected) }}{% endif %}</span>
                             </div>
-                            <div class="relative mt-2 flex h-3 gap-0.5 rounded-full bg-slate-100" role="img" aria-label="{{ row.budget.category.name }} : {{ row.spent|number_format(2, ',', ' ') }} € dépensés sur {{ amount|number_format(2, ',', ' ') }} €">
+                            <div class="relative mt-2 flex h-3 gap-0.5 rounded-full bg-slate-100" role="img" aria-label="{{ row.budget.category.name }} : {{ row.spent|money }} dépensés sur {{ amount|money }}">
                                 <div class="h-3 rounded-l-full {{ row.status == 'over' ? 'bg-rose-600' : 'bg-brand-700' }}" style="width: {{ (row.spent / scale * 100)|round(2) }}%"></div>
                                 {% if row.planned > 0 %}<div class="h-3 {{ row.status == 'over' ? 'bg-rose-200' : 'bg-brand-200' }}" style="width: {{ (row.planned / scale * 100)|round(2) }}%"></div>{% endif %}
                                 <div class="absolute -top-1 h-5 w-0.5 bg-slate-800" style="left: {{ (amount / scale * 100)|round(2) }}%"></div>
@@ -237,7 +237,7 @@
                                     <tr>
                                         <td class="whitespace-nowrap px-5 py-2 font-medium">{{ row.budget.category.name }}</td>
                                         <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.budget.amount) }}</td>
-                                        {% for cell in row.cells %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ cell.over ? 'font-semibold text-rose-700' : 'text-slate-700' }}">{{ cell.spent|number_format(0, ',', ' ') }}{% if cell.over %} <i class="fa-solid fa-triangle-exclamation text-xs"></i>{% endif %}</td>{% endfor %}
+                                        {% for cell in row.cells %}<td class="whitespace-nowrap px-3 py-2 text-right tabular-nums {{ cell.over ? 'font-semibold text-rose-700' : 'text-slate-700' }}">{{ cell.spent|decimal(0) }}{% if cell.over %} <i class="fa-solid fa-triangle-exclamation text-xs"></i>{% endif %}</td>{% endfor %}
                                         <td class="whitespace-nowrap px-5 py-2 text-right tabular-nums">{{ row.over_count }} / {{ row.cells|length }}</td>
                                     </tr>
                                 {% endfor %}
@@ -250,6 +250,6 @@
         {% endif %}
     {% endif %}
 
-    {# Vues enregistrées #}
+    {# Vues enregistrees. #}
 </div>
 {% endblock %}

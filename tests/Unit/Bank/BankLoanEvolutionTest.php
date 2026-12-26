@@ -11,8 +11,8 @@ use App\Service\BankLoanEvolution;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Evolution des prets mois par mois (fenetre « Evolution »): passe reconstitue a partir du capital constate,
- * avenir tire de l'echeancier, decoupage de la mensualite, taux d'endettement et reste a vivre, fins de pret.
+ * Evolution des prets mois par mois (fenetre « Évolution »): passe reconstitue a partir du capital constate, avenir
+ * tire de l'echeancier, decoupage de la mensualite, taux d'endettement et reste a vivre, fins de pret.
  */
 final class BankLoanEvolutionTest extends TestCase
 {
@@ -50,7 +50,7 @@ final class BankLoanEvolutionTest extends TestCase
         $row = $this->row('Immo', 1000.0, '2026-11-15', [], 100.0, 2);
         $row['insurance'] = 10.0;
         foreach ($row['schedule'] as $index => $item) {
-            $row['schedule'][$index]['interest'] = 15.0; // interets 5 + assurance 10
+            $row['schedule'][$index]['interest'] = 15.0; // Interets 5 + assurance 10.
         }
         $result = $this->evolution()->build(new User(), $this->overview([$row]), self::INDICATORS, null, new \DateTimeImmutable('2026-12-01'));
         $index = array_search('2026-12', $result['months'], true);

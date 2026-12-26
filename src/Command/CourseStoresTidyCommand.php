@@ -33,7 +33,7 @@ final class CourseStoresTidyCommand extends Command
             ->addOption('list', null, InputOption::VALUE_NONE, 'Liste d\'abord tous les magasins actifs')
             ->addOption('apply', null, InputOption::VALUE_NONE, 'Réunit les doubles sûrs (sans cette option, la commande ne fait que les montrer)')
             ->addOption('rename', null, InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Renomme un magasin : numéro=nouveau nom (le numéro est celui de --list)')
-            ->addOption('logos', null, InputOption::VALUE_NONE, 'Cherche sur Wikimedia le logo des enseignes qui n\'en ont pas')
+            ->addOption('logos', null, InputOption::VALUE_NONE, 'Cherche sur Wikimedia le logo des enseignes qui n\'en ont pas : leur nom y est envoyé, même sans --apply')
             ->addOption('retry', null, InputOption::VALUE_NONE, 'Avec --logos : cherche aussi les logos déjà cherchés sans succès');
     }
 

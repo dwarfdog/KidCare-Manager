@@ -1,11 +1,11 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS } from '../lib/money-text';
 
 /*
- * Aide a la saisie d'une operation: en tapant le libelle, propose les libelles deja utilises.
- * Choisir une proposition reprend la categorie, le sens, la nature et la personne de la derniere fois,
- * et le compte tant que l'utilisateur ne l'a pas choisi lui-meme. Le montant n'est jamais repris:
- * il est seulement rappele dans la proposition.
+ * Aide a la saisie d'une operation: en tapant le libelle, propose les libelles deja utilises. Choisir une proposition
+ * reprend la categorie, le sens, la nature et la personne de la derniere fois, et le compte tant qu'il n'a pas ete
+ * choisi a la main. Le montant n'est jamais repris: il est seulement rappele dans la proposition.
  */
 export default class extends Controller {
     static targets = ['label', 'list', 'type', 'category', 'account', 'nature', 'member', 'amount'];
@@ -60,7 +60,7 @@ export default class extends Controller {
     }
 
     pick(event) {
-        // mousedown plutot que click: le champ ne doit pas perdre le focus avant le choix.
+        // Mousedown plutot que click: le champ ne doit pas perdre le focus avant le choix.
         event.preventDefault();
         this.apply(this.matches[Number(event.currentTarget.dataset.index)]);
     }
@@ -78,8 +78,12 @@ export default class extends Controller {
             this.typeTarget.value = suggestion.type;
             this.typeTarget.dispatchEvent(new Event('change', { bubbles: true }));
         }
-        this.select(this.hasCategoryTarget ? this.categoryTarget : null, suggestion.category);
+        // La nature passe avant la categorie: elle decide des categories proposees pour une entree.
         this.select(this.hasNatureTarget ? this.natureTarget : null, suggestion.nature);
+        if (this.hasNatureTarget) {
+            this.natureTarget.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        this.select(this.hasCategoryTarget ? this.categoryTarget : null, suggestion.category);
         this.select(this.hasMemberTarget ? this.memberTarget : null, suggestion.member);
         if (!this.accountTouched && this.hasAccountTarget) {
             this.select(this.accountTarget, suggestion.account);
@@ -109,7 +113,7 @@ export default class extends Controller {
             this.hide();
             return;
         }
-        const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+        const money = EUROS;
         this.listTarget.replaceChildren(...this.matches.map((suggestion, index) => {
             const item = document.createElement('li');
             item.setAttribute('role', 'option');

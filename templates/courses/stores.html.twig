@@ -17,21 +17,25 @@
 {% if duplicates.sure|length or duplicates.proposed|length %}
     <div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800">
         <p class="font-semibold"><i class="fa-solid fa-clone" aria-hidden="true"></i> Des magasins semblent enregistrés deux fois</p>
-        <ul class="mt-1 list-disc space-y-0.5 pl-5">
+        <ul class="mt-1 space-y-2">
             {% for group in duplicates.sure %}
-                <li>« {{ group.keepName }} » et {{ group.drops|map(d => '« ' ~ d.name ~ ' »')|join(', ') }} : le même magasin, écrit autrement.</li>
+                {% set dropped = group.drops|map(d => '« ' ~ d.name ~ ' »')|join(', ') %}
+                {% set several = group.drops|length > 1 %}
+                {% set kept = '« ' ~ group.keepName ~ ' »' ~ (group.name != group.keepName ? ' (renommé « ' ~ group.name ~ ' »)' : '') %}
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-1" data-store-duplicate>
+                    <p class="min-w-0">« {{ group.keepName }} » et {{ dropped }} : le même magasin, écrit autrement.<br>Magasin gardé : {{ kept }}. Tickets, prix et libellés appris de {{ dropped }} le suivent.</p>
+                    <form method="post" action="{{ path('app_courses_stores_tidy') }}" data-controller="confirm" data-action="confirm#submit" data-confirm-title-value="Fusionner ces {{ several ? group.drops|length + 1 : 'deux' }} magasins ?" data-confirm-text-value="{{ dropped }} {{ several ? 'seront archivés et leurs' : 'sera archivé et ses' }} tickets repris par {{ kept }}. Cette fusion ne se défait pas d'un clic." data-confirm-confirm-text-value="Fusionner"><input type="hidden" name="_form_start" value="1">
+                        <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
+                        <input type="hidden" name="stores[]" value="{{ group.keep.publicId }}">
+                        {% for drop in group.drops %}<input type="hidden" name="stores[]" value="{{ drop.store.publicId }}">{% endfor %}
+                        <button type="submit" class="btn btn-primary btn-sm">Réunir {{ several ? 'ces ' ~ (group.drops|length + 1) ~ ' magasins' : 'ces deux magasins' }}<span class="sr-only"> : « {{ group.keepName }} » et {{ dropped }}</span></button>
+                    <input type="hidden" name="_form_end" value="1"></form>
+                </li>
             {% endfor %}
             {% for pair in duplicates.proposed %}
-                <li>« {{ pair.aName }} » et « {{ pair.bName }} » se ressemblent : si c'est le même magasin, réunissez-les depuis la fiche de l'un des deux (Modifier, puis « Fusionner dans ce magasin »).</li>
+                <li data-store-lookalike>« {{ pair.aName }} » et « {{ pair.bName }} » se ressemblent. Si c'est le même magasin, ouvrez celui à archiver, puis choisissez l'autre : <a href="{{ path('app_courses_store_edit', {publicId: pair.a.publicId}) }}#fusion" class="tap-box font-semibold underline">« {{ pair.aName }} »</a> ou <a href="{{ path('app_courses_store_edit', {publicId: pair.b.publicId}) }}#fusion" class="tap-box font-semibold underline">« {{ pair.bName }} »</a>.</li>
             {% endfor %}
         </ul>
-        {% if duplicates.sure|length %}
-            <form method="post" action="{{ path('app_courses_stores_tidy') }}" class="mt-2 flex flex-wrap items-center gap-2">
-                <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
-                <button type="submit" class="btn btn-primary btn-sm">Réunir {{ duplicates.sure|length > 1 ? 'ces magasins' : 'ces deux magasins' }}</button>
-                <span class="text-sm">Tickets, prix et libellés appris suivent le magasin gardé.</span>
-            </form>
-        {% endif %}
     </div>
 {% endif %}
 
@@ -40,10 +44,18 @@
 {% for store in stores %}{% if storeManager.address(store) %}{% set has_address = true %}{% endif %}{% endfor %}
 {% set colspan = has_address ? 6 : 5 %}
 
-<section class="card mb-5" aria-label="Liste des magasins">
-    <div class="overflow-x-auto">
-        <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200">
-            <thead class="bg-slate-50">
+<section class="card mb-5" aria-label="Liste des magasins" data-controller="row-search" data-row-search-place-value="magasins" data-row-search-one-value="magasin" data-row-search-many-value="magasins">
+    {% if stores|length > 5 %}
+    <form role="search" data-action="submit->row-search#now" class="flex flex-wrap items-center gap-3 border-b border-slate-200 px-5 py-4">
+        <label class="field-label w-full sm:w-96">Chercher un magasin
+            <input type="search" data-row-search-target="input" data-action="input->row-search#typed" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="Nom, enseigne, adresse" class="field mt-1 w-full">
+        </label>
+        <p class="hidden text-sm text-slate-600" role="status" data-row-search-target="count"></p>
+    </form>
+    {% else %}<input type="hidden" data-row-search-target="input">{% endif %}
+    <div class="md:overflow-x-auto">
+        <table data-controller="table-sort" class="block min-w-full divide-y divide-slate-200 md:table">
+            <thead class="hidden bg-slate-50 md:table-header-group">
                 <tr>
                     <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Magasin</th>
                     <th data-table-sort-target="header" data-sort="text" scope="col" class="px-5 py-3 text-left text-xs font-semibold uppercase text-slate-500">Enseigne</th>
@@ -53,45 +65,51 @@
                     <th scope="col" class="px-5 py-3 text-right text-xs font-semibold uppercase text-slate-500">Actions</th>
                 </tr>
             </thead>
-            <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
+            <tbody data-table-sort-target="body" class="block divide-y divide-slate-100 md:table-row-group">
                 {% for store in stores %}
-                    <tr class="hover:bg-slate-50">
-                        <td class="px-5 py-3 text-sm font-medium"><a href="{{ path('app_courses_store_show', {publicId: store.publicId}) }}" class="text-brand-700 hover:underline" data-tippy-content="Voir les produits achetés dans ce magasin et leurs prix">{{ storeManager.name(store) }}</a>{{ marks.pin(store) }}</td>
-                        <td class="px-5 py-3 text-sm text-slate-600">{% set chain = storeChains[store.id] %}<span class="inline-flex items-center gap-2">{% if chain and chain.pictureRef %}<img src="{{ path('app_courses_picture', {publicId: chain.pictureRef}) }}" alt="" class="course-logo h-5 w-5 rounded-sm object-contain">{% endif %}{{ chain ? chain.name : (store.chain ?? '—') }}{% if chain and store.chain and store.chain != chain.name %} <span class="text-xs">({{ store.chain }})</span>{% endif %}</span></td>
-                        {% if has_address %}<td class="px-5 py-3 text-sm text-slate-600">{{ storeManager.address(store) ?? '—' }}</td>{% endif %}
-                        <td class="px-5 py-3 text-sm text-slate-600">{{ {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'}[store.country] ?? store.country }}</td>
-                        <td class="px-5 py-3 text-sm" data-sort-value="{{ store.usual ? 1 : 0 }}">
+                    <tr class="flex items-center gap-2 px-4 py-1.5 hover:bg-slate-50 md:table-row md:[&.hidden]:hidden" data-row-search-target="row" data-row-key="{{ store.publicId }}" data-search-name="{{ storeManager.name(store) }}" data-search="{{ [store.chain, storeChains[store.id] ? storeChains[store.id].name : '', storeManager.address(store)]|filter(v => v)|join(' ') }}">
+                        <td class="order-2 min-w-0 flex-1 text-sm font-medium md:px-5 md:py-3"><a href="{{ path('app_courses_store_show', {publicId: store.publicId}) }}" class="tap-box text-brand-700 hover:underline touch:inline-flex touch:min-h-[2.75rem] touch:items-center" data-tippy-content="Voir les articles dont le prix est connu dans ce magasin">{{ storeManager.name(store) }}</a>{{ marks.pin(store) }}</td>
+                        <td class="order-1 shrink-0 text-sm text-slate-600 md:px-5 md:py-3">{% set chain = storeChains[store.id] %}<span class="inline-flex items-center gap-2">{% if chain and course_picture(chain.pictureRef) %}<img src="{{ course_picture(chain.pictureRef) }}" alt="" class="course-logo h-8 w-8 rounded-sm object-contain md:h-5 md:w-5">{% else %}<span class="inline-flex h-8 w-8 items-center justify-center rounded-sm bg-slate-200 text-xs font-bold text-slate-700 md:hidden" aria-hidden="true">{{ (chain ? chain.name : (store.chain ?? storeManager.name(store)))|slice(0, 2)|upper }}</span>{% endif %}<span class="max-md:sr-only">{{ chain ? chain.name : (store.chain ?? '—') }}{% if chain and store.chain and store.chain != chain.name %} <span class="text-xs">({{ store.chain }})</span>{% endif %}</span></span></td>
+                        {% if has_address %}<td class="hidden md:table-cell px-5 py-3 text-sm text-slate-600">{{ storeManager.address(store) ?? '—' }}</td>{% endif %}
+                        <td class="hidden md:table-cell px-5 py-3 text-sm text-slate-600">{{ {FR: 'France', DE: 'Allemagne', BE: 'Belgique', LU: 'Luxembourg', CH: 'Suisse', ES: 'Espagne', IT: 'Italie'}[store.country] ?? store.country }}</td>
+                        <td class="order-3 shrink-0 text-sm md:px-5 md:py-3" data-sort-value="{{ store.usual ? 1 : 0 }}">
                             <form method="post" action="{{ path('app_courses_store_usual', {publicId: store.publicId}) }}">
                                 <input type="hidden" name="_token" value="{{ csrf_token('courses_store_usual_' ~ store.publicId) }}">
-                                <button class="inline-flex h-8 w-8 items-center justify-center rounded-full {{ store.usual ? 'bg-brand-50 text-brand-800 hover:bg-brand-100' : 'bg-slate-100 text-slate-500 hover:bg-slate-200' }}" aria-pressed="{{ store.usual ? 'true' : 'false' }}" aria-label="{{ storeManager.name(store) }} : magasin d'habitude, {{ store.usual ? 'oui' : 'non' }}" data-tippy-content="{{ store.usual ? 'Magasin d\'habitude : cliquez pour le retirer des calculs' : 'Pas un magasin d\'habitude : cliquez pour l\'ajouter aux calculs' }}"><i class="fa-solid fa-{{ store.usual ? 'star' : 'minus' }}" aria-hidden="true"></i></button>
+                                <button class="inline-flex h-11 w-11 items-center justify-center rounded-full md:h-8 md:w-8 {{ store.usual ? 'bg-brand-50 text-brand-800 hover:bg-brand-100' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}" aria-pressed="{{ store.usual ? 'true' : 'false' }}" aria-label="{{ storeManager.name(store) }} : magasin d'habitude, {{ store.usual ? 'oui' : 'non' }}" data-tippy-content="{{ store.usual ? 'Magasin d\'habitude : cliquez pour le retirer des calculs' : 'Pas un magasin d\'habitude : cliquez pour l\'ajouter aux calculs' }}"><i class="{{ store.usual ? 'fa-solid' : 'fa-regular' }} fa-star" aria-hidden="true"></i></button>
                             </form>
                         </td>
-                        <td class="px-5 py-3 text-right text-sm">
-                            <span class="inline-flex items-center gap-1">
-                                {% if store.osmRef %}
-                                    {{ marks.map(store) }}
-                                {% else %}
-                                    <a href="{{ path('app_courses_stores_nearby', {magasin: store.publicId}) }}" class="inline-flex min-h-[2.75rem] items-center gap-1 rounded-md px-2 text-sm font-medium text-brand-700 hover:bg-brand-50 hover:text-brand-800 sm:min-h-[2rem]" aria-label="Rattacher {{ storeManager.name(store) }} à un magasin du secteur" data-tippy-content="Chercher ce magasin dans les magasins du secteur pour le rattacher"><i class="fa-solid fa-link" aria-hidden="true"></i> Rattacher</a>
-                                {% endif %}
-                                {{ icons.link('pen', 'Modifier ' ~ storeManager.name(store), path('app_courses_store_edit', {publicId: store.publicId}), 'default', {}) }}
-                                <form method="post" action="{{ path('app_courses_store_archive', {publicId: store.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce magasin ?" data-confirm-text-value="Il restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
-                                    <input type="hidden" name="_token" value="{{ csrf_token('courses_store_archive_' ~ store.publicId) }}">
-                                    {{ icons.button('box-archive', 'Archiver ' ~ storeManager.name(store), 'danger', {}) }}
-                                </form>
-                            </span>
+                        <td class="order-4 shrink-0 text-right text-sm md:px-5 md:py-3">
+                            {# Telephone: les actions sont dans le menu « … »; ordinateur: les memes, en icones sur
+                               la ligne. #}
+                            <div class="relative" x-data="{ menu: false }" @click.outside="menu = false" @keydown.escape.window="if (menu) { menu = false; $refs.more.focus(); }">
+                                <button type="button" x-ref="more" @click="menu = !menu" :aria-expanded="menu.toString()" aria-expanded="false" aria-label="Actions pour {{ storeManager.name(store) }}" class="inline-flex h-11 w-11 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 md:hidden"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i></button>
+                                <div :class="{ 'hidden': !menu }" class="hidden text-left max-md:absolute max-md:right-0 max-md:top-full max-md:z-30 max-md:w-72 max-md:rounded-lg max-md:border max-md:border-slate-200 max-md:bg-white max-md:p-1 max-md:shadow-pop md:inline-flex md:items-center md:gap-1">
+                                    {% if store.osmRef %}
+                                        {% if course_store_map_url(store) %}<a href="{{ course_store_map_url(store) }}" target="_blank" rel="noopener noreferrer" aria-label="Voir sur Google Maps" data-tippy-content="Voir sur Google Maps" class="tap-box max-md:flex touch:min-h-[2.75rem] max-md:w-full max-md:items-center max-md:gap-3 max-md:rounded-md max-md:px-3 md:inline-flex md:h-8 md:w-8 md:items-center md:justify-center md:rounded-md md:transition-colors text-brand-700 hover:bg-brand-50 hover:text-brand-800"><i class="fa-solid fa-map-location-dot max-md:w-4" aria-hidden="true"></i><span class="md:hidden">Voir sur Google Maps</span></a>{% endif %}
+                                    {% else %}
+                                        <a href="{{ path('app_courses_stores_nearby', {magasin: store.publicId}) }}" class="tap-box max-md:flex touch:min-h-[2.75rem] max-md:w-full max-md:items-center max-md:gap-3 max-md:rounded-md max-md:px-3 md:inline-flex md:min-h-[2rem] md:items-center md:gap-1 md:rounded-md md:px-2 md:font-medium text-brand-700 hover:bg-brand-50 hover:text-brand-800" aria-label="Rattacher {{ storeManager.name(store) }} à un magasin du secteur" data-tippy-content="Chercher ce magasin dans les magasins du secteur pour le rattacher"><i class="fa-solid fa-link max-md:w-4" aria-hidden="true"></i><span>Rattacher<span class="md:hidden"> à un magasin du secteur</span></span></a>
+                                    {% endif %}
+                                    <a href="{{ path('app_courses_store_edit', {publicId: store.publicId}) }}" aria-label="Modifier {{ storeManager.name(store) }}" data-tippy-content="Modifier {{ storeManager.name(store) }}" class="tap-box max-md:flex touch:min-h-[2.75rem] max-md:w-full max-md:items-center max-md:gap-3 max-md:rounded-md max-md:px-3 md:inline-flex md:h-8 md:w-8 md:items-center md:justify-center md:rounded-md md:transition-colors text-slate-600 hover:bg-slate-100 hover:text-slate-900"><i class="fa-solid fa-pen max-md:w-4" aria-hidden="true"></i><span class="md:hidden">Modifier</span></a>
+                                    <form method="post" action="{{ path('app_courses_store_archive', {publicId: store.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver ce magasin ?" data-confirm-text-value="Il restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
+                                        <input type="hidden" name="_token" value="{{ csrf_token('courses_store_archive_' ~ store.publicId) }}">
+                                        <button type="submit" aria-label="Archiver {{ storeManager.name(store) }}" data-tippy-content="Archiver {{ storeManager.name(store) }}" class="max-md:flex touch:min-h-[2.75rem] max-md:w-full max-md:items-center max-md:gap-3 max-md:rounded-md max-md:px-3 md:inline-flex md:h-8 md:w-8 md:items-center md:justify-center md:rounded-md md:transition-colors text-rose-700 hover:bg-rose-50 hover:text-rose-800"><i class="fa-solid fa-box-archive max-md:w-4" aria-hidden="true"></i><span class="md:hidden">Archiver</span></button>
+                                    </form>
+                                </div>
+                            </div>
                         </td>
                     </tr>
                 {% else %}
-                    <tr><td colspan="{{ colspan }}" class="px-5 py-8 text-center text-sm text-slate-500">Aucun magasin.</td></tr>
+                    <tr class="block md:table-row"><td colspan="{{ colspan }}" class="block md:table-cell px-5 py-8 text-center text-sm text-slate-500">Aucun magasin.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    <p class="hidden px-5 py-8 text-center text-sm text-slate-600" data-row-search-target="empty">Aucun magasin ne correspond à cette recherche.</p>
 </section>
 
 {# Les enseignes et leurs logos: une enseigne regroupe ses magasins dans les comparaisons de prix. #}
 <section class="card" aria-labelledby="chains-title">
-    <div class="card-header">
+    <div class="card-header flex-wrap">
         <div>
             <h2 id="chains-title" class="card-title">Enseignes</h2>
             <p class="text-sm text-slate-500">Le logo s'affiche à côté des prix. Un Drive compte avec son enseigne (« Auchan Drive » avec « Auchan »), tout en restant un magasin à part.</p>
@@ -101,15 +119,15 @@
             <button type="submit" class="btn btn-secondary" data-tippy-content="Cherche le logo de chaque enseigne sans logo sur Wikimedia Commons. Seul le nom de l'enseigne est envoyé."><i class="fa-solid fa-images" aria-hidden="true"></i> Chercher les logos manquants</button>
         </form>
     </div>
-    <ul class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+    <ul class="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {% for key, chain in chains %}
             <li class="flex items-center gap-3 rounded-lg border border-slate-200 p-3">
                 <div class="course-logo flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-slate-200 bg-white">
-                    {% if chain.pictureRef %}<img src="{{ path('app_courses_picture', {publicId: chain.pictureRef}) }}" alt="Logo {{ chain.name }}" class="h-full w-full object-contain p-1">{% else %}<span class="course-logo-initials text-sm font-bold text-slate-600" aria-hidden="true">{{ chain.name|slice(0, 2)|upper }}</span>{% endif %}
+                    {% if course_picture(chain.pictureRef) %}<img src="{{ course_picture(chain.pictureRef) }}" alt="Logo {{ chain.name }}" class="h-full w-full object-contain p-1">{% else %}<span class="course-logo-initials text-sm font-bold text-slate-600" aria-hidden="true">{{ chain.name|slice(0, 2)|upper }}</span>{% endif %}
                 </div>
                 <div class="min-w-0 flex-1">
                     <p class="truncate text-sm font-semibold">{{ chain.name }}</p>
-                    <p class="text-sm text-slate-500">{{ chainStores[key] }} magasin{{ chainStores[key] > 1 ? 's' : '' }}{% if not chain.pictureRef %} · sans logo{% endif %}</p>
+                    <p class="text-sm text-slate-500">{{ chainStores[key] }} magasin{{ chainStores[key] > 1 ? 's' : '' }}{% if not course_picture(chain.pictureRef) %} · sans logo{% endif %}</p>
                     <form method="post" action="{{ path('app_courses_chain_logo', {publicId: chain.publicId}) }}" enctype="multipart/form-data" class="mt-1 flex items-center gap-3 text-sm">
                         <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
                         <label class="inline-flex min-h-[2rem] cursor-pointer items-center font-medium text-brand-700 hover:underline">{{ chain.pictureRef ? 'Remplacer' : 'Envoyer un logo' }}<input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif" class="sr-only" onchange="this.form.requestSubmit()"></label>

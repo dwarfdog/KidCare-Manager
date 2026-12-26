@@ -9,9 +9,9 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * Garde une heure un fichier de ticket dont l'envoi attend une decision: le meme fichier a deja ete
- * envoye, et l'utilisateur doit dire s'il l'envoie quand meme. Sans cela il devrait le choisir a nouveau,
- * ce qui est penible sur un telephone. Le fichier est garde chiffre, hors de la base, et ce qui l'accompagne
- * (nom d'origine, compte, contexte de l'envoi) l'est aussi.
+ * envoye, et l'utilisateur doit dire s'il l'envoie quand meme. Le fichier n'a ainsi pas a etre choisi une seconde fois.
+ * Il est garde chiffre, hors de la base, et ce qui l'accompagne (nom d'origine, compte, contexte de l'envoi) l'est
+ * aussi.
  */
 final class CoursePendingUploadStore
 {
@@ -19,7 +19,7 @@ final class CoursePendingUploadStore
 
     public function __construct(
         private readonly DocumentEncryptionService $encryption,
-        #[Autowire('%kernel.project_dir%/var/course-pending-uploads')]
+        #[Autowire('%app.courses.pending_uploads_dir%')]
         private readonly string $directory,
     ) {
     }
@@ -96,6 +96,24 @@ final class CoursePendingUploadStore
         foreach (glob($this->directory . '/*.{bin,json}', GLOB_BRACE) ?: [] as $path) {
             if ((int) @filemtime($path) < time() - self::LIFETIME_SECONDS) {
                 @unlink($path);
+            }
+        }
+    }
+
+    /** Suppression du compte: ses envois en attente partent avec lui. */
+    public function discardAllFor(int $userId): void
+    {
+        foreach (glob($this->directory . '/*.json') ?: [] as $path) {
+            try {
+                $raw = (string) file_get_contents($path);
+                $meta = json_decode(str_starts_with(ltrim($raw), '{') ? $raw : $this->encryption->decrypt($raw), true, 8, JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                // Illisible: son compte est inconnu; purge() l'efface au plus tard une heure apres l'envoi.
+                continue;
+            }
+            if (is_array($meta) && ($meta['user'] ?? null) === $userId) {
+                @unlink($path);
+                @unlink(substr($path, 0, -4) . 'bin');
             }
         }
     }

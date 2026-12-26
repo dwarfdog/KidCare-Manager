@@ -21,9 +21,11 @@ class CourseChainRepository extends ServiceEntityRepository
     public function mapForUser(User $user): array
     {
         $map = [];
-        foreach ($this->findBy(['user' => $user], ['name' => 'ASC']) as $chain) {
+        foreach ($this->findBy(['user' => $user]) as $chain) {
             $map[$chain->getChainKey()] = $chain;
         }
+        // Le nom est chiffre: le tri se fait ici.
+        uasort($map, static fn (CourseChain $a, CourseChain $b): int => \App\Service\Course\CourseOrder::compare($a->getName(), $b->getName()));
 
         return $map;
     }

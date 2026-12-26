@@ -21,6 +21,8 @@ class NannyRateType extends AbstractType
         $builder
             ->add('hourlyRate', MoneyType::class, [
                 'label' => 'Prix de l\'heure',
+                // Vide: le message de la contrainte, sans toucher au prix deja porte.
+                'setter' => static fn (NannyRate $rate, ?float $value): ?NannyRate => $value !== null ? $rate->setHourlyRate($value) : null,
                 'currency' => $this->settings->currency(),
                 'constraints' => [
                     new NotBlank(['message' => 'Veuillez entrer le prix de l\'heure']),
@@ -29,6 +31,7 @@ class NannyRateType extends AbstractType
             ])
             ->add('mealRate', MoneyType::class, [
                 'label' => 'Prix du repas',
+                'setter' => static fn (NannyRate $rate, ?float $value): ?NannyRate => $value !== null ? $rate->setMealRate($value) : null,
                 'currency' => $this->settings->currency(),
                 'constraints' => [
                     new NotBlank(['message' => 'Veuillez entrer le prix du repas']),
@@ -38,6 +41,7 @@ class NannyRateType extends AbstractType
             ->add('effectiveFrom', DateType::class, [
                 'label' => 'Date d\'effet',
                 'widget' => 'single_text',
+                'setter' => static fn (NannyRate $rate, ?\DateTimeInterface $value): ?NannyRate => $value !== null ? $rate->setEffectiveFrom($value) : null,
                 'constraints' => [new NotBlank(['message' => 'Veuillez choisir une date d\'effet'])],
             ]);
     }

@@ -1,7 +1,7 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
 import { sessionExpired, showSessionExpired } from '../lib/session';
-import { unitPriceText } from '../lib/money-text';
+import { euros, roundTo, unitPriceText } from '../lib/money-text';
 
 // Reglage d'un format de ticket (App\Controller\CourseFormatController): a chaque changement du
 // formulaire, le serveur relit le texte du ticket avec le reglage en cours et renvoie les lignes
@@ -31,22 +31,22 @@ export default class extends Controller {
             return;
         }
 
-        const euros = (value) => (value === null || value === undefined ? '—' : Number(value).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €');
+        const amount = (value) => (value === null || value === undefined ? '—' : euros(value));
         const number = (value) => Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-        this.totalTarget.textContent = result.total === null ? 'Non lu' : euros(result.total);
-        this.sumTarget.textContent = euros(result.sum);
+        this.totalTarget.textContent = result.total === null ? 'Non lu' : amount(result.total);
+        this.sumTarget.textContent = amount(result.sum);
         if (result.total === null) {
             this.gapTarget.textContent = 'Sans objet';
             this.gapTarget.className = 'font-semibold tabular-nums';
         } else {
-            const gap = Math.round((result.total - result.sum) * 100) / 100;
-            this.gapTarget.textContent = gap === 0 ? 'Aucun : les lignes tombent juste' : euros(gap);
+            const gap = roundTo(result.total - result.sum);
+            this.gapTarget.textContent = gap === 0 ? 'Aucun : les lignes tombent juste' : amount(gap);
             this.gapTarget.className = 'font-semibold tabular-nums ' + (gap === 0 ? 'text-emerald-700' : 'text-amber-700');
         }
 
         const meta = [`${result.lines.length} ligne${result.lines.length > 1 ? 's' : ''} lue${result.lines.length > 1 ? 's' : ''}`];
         meta.push(result.date ? `date : ${result.date}` : 'date non lue');
-        if (result.payments.length > 0) meta.push('paiement : ' + result.payments.map((p) => `${p.label} ${euros(p.amount)}`).join(', '));
+        if (result.payments.length > 0) meta.push('paiement : ' + result.payments.map((p) => `${p.label} ${amount(p.amount)}`).join(', '));
         this.metaTarget.textContent = meta.join(' · ');
 
         this.recognisedTarget.textContent = result.recognised
@@ -66,8 +66,8 @@ export default class extends Controller {
                 cell(line.label + (line.barcode ? ` (${line.barcode})` : '')),
                 cell(number(line.quantity) + (line.unit !== 'piece' ? ' ' + line.unit : ''), true),
                 cell(unitPriceText(line.unitPrice, line.unit), true),
-                cell(line.discount > 0 ? '−' + euros(line.discount) : '', true),
-                cell(euros(line.total), true),
+                cell(line.discount > 0 ? '-' + amount(line.discount) : '', true),
+                cell(amount(line.total), true),
             );
             return row;
         }));

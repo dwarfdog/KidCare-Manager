@@ -198,8 +198,8 @@ final class CareManager
     }
 
     /**
-     * Un mois solde reste modifiable, mais l'utilisateur doit savoir ce que cela entraine: l'ecart de
-     * montant part en reliquat sur le prochain mois non solde.
+     * Un mois solde reste modifiable apres confirmation: l'ecart de montant part en reliquat sur le prochain mois non
+     * solde.
      *
      * @param Care[]       $before gardes telles qu'elles sont aujourd'hui
      * @param Care[]       $after  gardes telles qu'elles seront
@@ -236,10 +236,10 @@ final class CareManager
         }
         ksort($months);
         throw new CareConfirmationRequired(CareConfirmationRequired::SETTLED, sprintf(
-            'Le mois de %s est déjà soldé. Cette modification crée un reliquat de %s%s € : il sera %s le prochain mois non soldé.',
+            'Le mois de %s est déjà soldé. Cette modification crée un reliquat de %s%s : il sera %s le prochain mois non soldé.',
             implode(' et de ', $months),
-            $delta > 0 ? '+' : '−',
-            number_format(abs($delta), 2, ',', ' '),
+            $delta > 0 ? '+' : '-',
+            FrenchNumber::money(abs($delta)),
             $delta > 0 ? 'ajouté sur' : 'déduit sur',
         ));
     }

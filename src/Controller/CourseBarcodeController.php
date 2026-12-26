@@ -6,8 +6,10 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseProductRepository;
 use App\Service\Course\CourseBarcodeLookup;
 use App\Service\Course\CourseCatalog;
+use App\Service\Course\CourseNumbers;
 use App\Service\Course\CoursePictureService;
 use App\Service\Course\CoursePriceBook;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -25,7 +27,11 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 final class CourseBarcodeController extends AbstractController
 {
+    use FreesSession;
+
     private const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
+    /** Au-dela, un contenu est une faute de frappe (CourseShelfPrices::content() a la meme limite). */
+    private const MAX_SIZE = 99999.0;
 
     public function __construct(
         private readonly CourseBarcodeLookup $lookup,
@@ -35,11 +41,20 @@ final class CourseBarcodeController extends AbstractController
     ) {
     }
 
-    /** La fiche d'un code-barres. Lecture seule: ouvrir le lecteur ne change rien en base. */
+    /**
+     * La fiche d'un code-barres. Lecture seule: ouvrir le lecteur ne change rien en base. Le code peut partir vers Open
+     * Food Facts: seule une page de l'application peut le demander (en-tete qu'un lien ou une image venus d'ailleurs ne
+     * posent pas).
+     */
     #[Route('/barcode/{code}', name: 'barcode_lookup', requirements: ['code' => '\\d{8,14}'], methods: ['GET'])]
-    public function find(string $code): JsonResponse
+    public function find(string $code, Request $request): JsonResponse
     {
-        $result = $this->lookup->lookup($this->getUser(), $code);
+        if (!$request->isXmlHttpRequest()) {
+            throw $this->createAccessDeniedException('Un code-barres se cherche depuis le lecteur de l\'application.');
+        }
+        $user = $this->getUser();
+        $this->freeSession($request);
+        $result = $this->lookup->lookup($user, $code);
         if (!$result['valid'] && !$result['found']) {
             return $this->json(['error' => 'Ce code-barres n\'est pas valide : vérifiez les chiffres (8, 12, 13 ou 14 chiffres, le dernier est une clé de contrôle).', 'invalid' => true], 422, ['Cache-Control' => 'no-store']);
         }
@@ -53,44 +68,48 @@ final class CourseBarcodeController extends AbstractController
     {
         $product = $this->guarded($publicId, $request);
         $data = $this->body($request);
-        $code = preg_replace('/\D/', '', (string) ($data['barcode'] ?? '')) ?? '';
+        $code = preg_replace('/\D/', '', RequestText::of($data['barcode'] ?? null)) ?? '';
         if (!CourseBarcodeLookup::valid($code)) {
             return $this->json(['error' => 'Ce code-barres n\'est pas valide : vérifiez les chiffres.'], 422);
         }
         $other = $this->lookup->holder($this->getUser(), $product, $code);
         if ($other !== null) {
-            // Deux fiches pour un meme code ne sont jamais reunies d'office: a l'utilisateur de voir.
+            // Deux fiches pour un meme code ne sont jamais reunies d'office: le conflit est signale.
             $conflict = $this->lookup->describe($this->getUser(), $other);
 
-            return $this->json(['error' => sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même produit, réunissez les deux fiches dans le catalogue.', $conflict['label']), 'conflict' => $conflict], 422);
+            return $this->json(['error' => sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même article, réunissez les deux fiches dans le catalogue.', $conflict['label']), 'conflict' => $conflict], 422);
         }
         $current = (string) $product->getBarcode();
         if ($current !== '' && !CourseBarcodeLookup::same($current, $code) && !filter_var($data['replace'] ?? false, FILTER_VALIDATE_BOOL)) {
             return $this->json(['error' => sprintf('Cette fiche porte déjà un autre code-barres (%s).', $current), 'current' => $current, 'canReplace' => true], 422);
         }
-        // Pose par l'utilisateur lui-meme: aux lectures suivantes, ce code ouvre directement cette fiche.
+        // Saisie manuelle: aux lectures suivantes, ce code ouvre directement cette fiche.
         $product->setBarcode($code)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
         $this->entityManager->flush();
 
         return $this->done($product);
     }
 
-    /** Contenance d'une fiche qui n'en a pas, acceptee par l'utilisateur (celle d'Open Food Facts, proposee par l'ecran). */
+    /**
+     * Contenance d'une fiche qui n'en a pas, acceptee par l'utilisateur (celle d'Open Food Facts, proposee par
+     * l'ecran).
+     */
     #[Route('/products/{publicId}/size-set', name: 'product_size_set', requirements: ['publicId' => self::ULID], methods: ['POST'])]
     public function sizeSet(string $publicId, Request $request): JsonResponse
     {
         $product = $this->guarded($publicId, $request);
         $data = $this->body($request);
-        $quantity = (float) str_replace(',', '.', (string) ($data['quantity'] ?? ''));
-        $unit = (string) ($data['unit'] ?? '');
-        if ($quantity <= 0 || !in_array($unit, [CourseProduct::UNIT_G, CourseProduct::UNIT_KG, CourseProduct::UNIT_ML, CourseProduct::UNIT_L], true)) {
-            return $this->json(['error' => 'Contenance non reconnue : un nombre et une unité (g, kg, ml ou l).'], 422);
+        $quantity = is_scalar($data['quantity'] ?? null) ? round(CourseNumbers::tryParse((string) $data['quantity']) ?? 0.0, 3) : 0.0;
+        $unit = RequestText::of($data['unit'] ?? null);
+        if ($quantity <= 0 || $quantity > self::MAX_SIZE || !in_array($unit, [CourseProduct::UNIT_G, CourseProduct::UNIT_KG, CourseProduct::UNIT_ML, CourseProduct::UNIT_L], true)) {
+            return $this->json(['error' => 'Contenu non reconnu : un nombre plus grand que zéro (99 999 au plus) et une unité (g, kg, ml ou l). Rien n\'a été enregistré.'], 422);
         }
         if (CoursePriceBook::productContent($product) !== null) {
-            return $this->json(['error' => 'Cette fiche a déjà une contenance : corrigez-la dans la fiche du produit.'], 422);
+            return $this->json(['error' => 'Cette fiche a déjà un contenu : corrigez-le dans la fiche de l\'article.'], 422);
         }
-        // Meme effet que la page « Articles a completer »: contenance confirmee par l'utilisateur, la proposition de Claude s'efface.
-        $product->setPackageQuantity($quantity)->setContentUnit($unit)->setContentSource('user')->proposeContent(null, null);
+        // Meme effet que la page « Articles à compléter »: contenance confirmee par l'utilisateur, la proposition de
+        // Claude s'efface.
+        $product->setPackageQuantity($quantity)->setContentUnit($unit)->setContentSource('user')->proposeContent(null, null)->proposeCount(null);
         $this->entityManager->flush();
 
         return $this->done($product);
@@ -124,7 +143,7 @@ final class CourseBarcodeController extends AbstractController
         }
         $product = $this->products->findOneForUserByPublicId($this->getUser(), $publicId);
         if (!$product instanceof CourseProduct || $product->isArchived()) {
-            throw $this->createNotFoundException('Produit introuvable.');
+            throw $this->createNotFoundException('Article introuvable.');
         }
 
         return $product;

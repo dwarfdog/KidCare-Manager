@@ -19,17 +19,17 @@
         <div class="divide-y divide-slate-100">
             {% for row in rows %}
                 <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                    <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="flex min-w-0 items-center gap-3 hover:text-brand-700">
+                    <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="tap-box flex min-w-0 items-center gap-3 hover:text-brand-700">
                         {{ include('bank/_account_type_badge.html.twig', {type: row.account.type, label: row.type_label}) }}
                         <span class="min-w-0">
                             <span class="block truncate font-medium">{{ row.name }}</span>
                             <span class="block text-xs text-slate-500">{{ row.type_label }}</span>
                         </span>
                     </a>
-                    <div class="flex items-center gap-4">
+                    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <span class="text-lg font-semibold tabular-nums {{ row.balance < 0 ? 'text-rose-700' : '' }}">{{ ui.eur(row.balance) }}</span>
                         <a href="{{ path('app_bank_account_show', {publicId: row.account.publicId}) }}" class="btn btn-secondary">Opérations</a>
-                        <a href="{{ path('app_bank_account_edit', {publicId: row.account.publicId}) }}" class="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.name }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
+                        <a href="{{ path('app_bank_account_edit', {publicId: row.account.publicId}) }}" class="icon-action inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50" aria-label="Modifier {{ row.name }}" data-tippy-content="Modifier"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></a>
                         {{ ui.confirm_button(
                             path('app_bank_account_archive', {publicId: row.account.publicId}),
                             csrf_token('bank_account_archive_' ~ row.account.publicId),
@@ -59,8 +59,8 @@
             {{ include('bank/_loan_monthly_note.html.twig', {totals: loans.totals, class: 'text-xs text-amber-900'}) }}
         </div>
         <div class="flex flex-wrap gap-2">
-            <a href="{{ path('app_bank_loans') }}" class="rounded-md bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800">Voir les prêts</a>
-            <a href="{{ path('app_bank_account_new', {type: 'loan'}) }}" class="rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"><i class="fa-solid fa-plus"></i> Prêt</a>
+            <a href="{{ path('app_bank_loans') }}" class="tap-box rounded-md bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800">Voir les prêts</a>
+            <a href="{{ path('app_bank_account_new', {type: 'loan'}) }}" class="tap-box gap-1 rounded-md border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-900 hover:bg-amber-50"><i class="fa-solid fa-plus"></i> Prêt</a>
         </div>
     </section>
 </div>

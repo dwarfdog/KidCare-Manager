@@ -9,8 +9,8 @@ use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Messenger\Exception\UnrecoverableMessageHandlingException;
 
 /**
- * Lance, dans le processus de l'ouvrier, une commande de la partie Courses: la recherche des produits et
- * les prix du jour gardent ainsi une seule ecriture, la meme a la main et dans la file.
+ * Lance, dans le processus de l'ouvrier, une commande de la partie Courses: la recherche des produits et les prix du
+ * jour gardent ainsi une seule ecriture, la meme pour un lancement manuel et dans la file.
  */
 final class CourseCommandRunner
 {

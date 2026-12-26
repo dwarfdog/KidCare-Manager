@@ -1,0 +1,83 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Aperçu du relevé de prix{% endblock %}
+
+{% block body %}
+{% include 'courses/_tabs.html.twig' %}
+{{ include('components/_page_header.html.twig', {title: 'Aperçu du relevé de prix', subtitle: 'Fichier « ' ~ fileName ~ ' ». Rien n\'est encore enregistré : décochez ce que vous ne voulez pas garder, puis confirmez.', back: {url: path('app_courses_price_survey'), label: 'Relevé de prix'}}) }}
+{% set groups = [
+    {state: 'check', title: 'À vérifier', help: 'Décochés d\'office. Cochez ceux qui sont justes. Un écart est signalé au-delà de ' ~ variation ~ ' % avec l\'ancien prix, en plus ou en moins.'},
+    {state: 'ok', title: 'Prêts à enregistrer', help: ''},
+    {state: 'blocked', title: 'Impossibles à enregistrer', help: 'Corrigez le fichier puis envoyez-le de nouveau : les prix déjà enregistrés ne seront pas doublés.'},
+    {state: 'same', title: 'Déjà enregistrés', help: 'Même article, même magasin, même jour, même prix : rien à refaire.'},
+] %}
+{% set units = {piece: 'la pièce', kg: 'le kg', l: 'le litre'} %}
+<div class="space-y-5 text-sm" data-controller="course-price-survey-preview">
+    {% for warning in preview.warnings %}
+        <p role="alert" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ warning }}</p>
+    {% endfor %}
+    <div class="card px-5 py-4">
+        <h2 class="card-title">Date du relevé dans chaque magasin</h2>
+        <ul class="mt-2 space-y-1">
+            {% for one in preview.dates %}<li><span class="font-medium">{{ one.store }}</span> : {% if one.date %}{{ one.date|date('d/m/Y') }}{{ one.given ? '' : ' (choisie à l\'import : la case était vide)' }}{% else %}{{ one.given ? 'illisible' : 'non indiquée' }}{% endif %}</li>{% endfor %}
+        </ul>
+        {% if datesChosen %}
+            <form method="post" action="{{ path('app_courses_price_survey_preview') }}" class="mt-3">
+                <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
+                <input type="hidden" name="file" value="{{ token }}">
+                <button type="submit" class="btn btn-secondary min-h-[2.75rem]"><i class="fa-solid fa-calendar-day" aria-hidden="true"></i> Changer la date</button>
+            </form>
+        {% endif %}
+    </div>
+
+    {% for group in groups %}
+        {% set lines = preview.lines|filter(line => line.state == group.state) %}
+        {% if lines is not empty %}
+            {% set open = group.state in ['check', 'ok'] %}
+            <section class="card" data-survey-group="{{ group.state }}">
+                <div class="card-header flex-wrap">
+                    <div><h2 class="card-title">{{ group.title }} ({{ lines|length }})</h2>{% if group.help %}<p class="mt-1 text-slate-600">{{ group.help }}</p>{% endif %}</div>
+                    {% if open %}<label class="flex min-h-[2.75rem] items-center gap-3 font-medium"><input type="checkbox" class="h-5 w-5" {{ group.state == 'ok' ? 'checked' }} data-action="course-price-survey-preview#all" data-group="{{ group.state }}"> Tout cocher</label>{% endif %}
+                </div>
+                <ul class="divide-y divide-slate-100">
+                    {% for line in lines %}
+                        <li>
+                            <label class="flex items-start gap-3 px-5 py-3 {{ open ? 'cursor-pointer hover:bg-slate-50' }}">
+                                {% if open %}<span class="flex h-11 w-8 shrink-0 items-center"><input type="checkbox" class="h-5 w-5" value="{{ line.key }}" {{ group.state == 'ok' ? 'checked' }} data-group="{{ group.state }}" data-course-price-survey-preview-target="line" data-action="course-price-survey-preview#refresh"></span>{% endif %}
+                                <span class="grid min-w-0 flex-1 gap-x-4 gap-y-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)_6rem]">
+                                    <span><span class="font-semibold text-slate-900">{{ line.type }}</span>{% if line.article %}<span class="block text-slate-600">{{ line.article }}</span>{% endif %}</span>
+                                    <span>{{ line.store }}{% if line.date %}<span class="block text-slate-500">{{ line.date|date('d/m/Y') }}</span>{% endif %}</span>
+                                    <span class="tabular-nums">
+                                        <span class="font-semibold text-slate-900">{% if line.price is not null %}{{ line.price|money }}{% if line.unit in units|keys %} {{ units[line.unit] }}{% endif %}{% else %}« {{ line.raw }} »{% endif %}</span>
+                                        <span class="block text-slate-600">{% if line.old %}Ancien prix : {{ line.old.price|course_amount(line.old.unit) }} {{ units[line.old.unit] }} · {{ line.old.lines|join(' · ') }}{% else %}Aucun ancien prix dans ce magasin{% endif %}</span>
+                                    </span>
+                                    <span class="tabular-nums lg:text-right">{% if line.variation is not null %}<span class="sr-only">Variation avec l'ancien prix hors promotion : </span><span data-tippy-content="Variation avec l'ancien prix hors promotion">{{ line.variation > 0 ? '+' }}{{ (line.variation * 100)|decimal(1) }} %</span>{% endif %}</span>
+                                    {% if line.reasons is not empty or line.notes is not empty %}
+                                        <span class="lg:col-span-4">
+                                            {% for reason in line.reasons %}<span class="block text-amber-900"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{ reason }}</span>{% endfor %}
+                                            {% for note in line.notes %}<span class="block text-slate-600"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> {{ note }}</span>{% endfor %}
+                                        </span>
+                                    {% endif %}
+                                </span>
+                            </label>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </section>
+        {% endif %}
+    {% endfor %}
+
+    <form method="post" action="{{ path('app_courses_price_survey_import') }}" class="card flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <input type="hidden" name="_token" value="{{ csrf_token(csrf) }}">
+        <input type="hidden" name="file" value="{{ token }}">
+        {# Une seule valeur (cases separees par des virgules): un grand releve depasserait le nombre de champs admis
+           par PHP. #}
+        <input type="hidden" name="keep" value="" data-course-price-survey-preview-target="keep">
+        <p class="font-medium text-slate-900" role="status" data-course-price-survey-preview-target="count"></p>
+        <div class="flex flex-wrap gap-2 max-sm:w-full">
+            <a href="{{ path('app_courses_price_survey') }}" class="btn btn-secondary min-h-[2.75rem] max-sm:w-full">Annuler</a>
+            <button type="submit" disabled class="btn btn-primary min-h-[2.75rem] max-sm:w-full" data-course-price-survey-preview-target="submit"><i class="fa-solid fa-check" aria-hidden="true"></i> Enregistrer les prix cochés</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

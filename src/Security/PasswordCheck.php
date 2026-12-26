@@ -8,13 +8,13 @@ use Symfony\Component\RateLimiter\LimiterInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactory;
 
 /**
- * Mot de passe redemande a un utilisateur deja connecte, avant un geste sensible (changer de mot de passe,
- * supprimer le compte, activer ou retirer la seconde etape, changer les codes de secours).
+ * Mot de passe redemande a un utilisateur deja connecte, avant un geste sensible (changer de mot de passe, supprimer le
+ * compte, activer ou retirer la seconde etape, changer les codes de secours).
  *
- * Les essais faux sont comptes par compte: au-dela de la limite (framework.rate_limiter.password_check),
- * plus aucun mot de passe n'est examine jusqu'a la fin du delai. Sans cela, une session ou un cookie
- * « se souvenir de moi » tombe en d'autres mains permettait d'essayer des mots de passe sans fin. Ce compteur
- * est distinct de celui de la connexion et de celui des codes de la seconde etape.
+ * Les essais faux sont comptes par compte: au-dela de la limite (framework.rate_limiter.password_check), plus aucun mot
+ * de passe n'est examine jusqu'a la fin du delai. Sans cela, une session ou un cookie « se souvenir de moi » compromis
+ * permettrait d'essayer des mots de passe sans fin. Ce compteur est distinct de celui de la connexion et de celui des
+ * codes de la seconde etape.
  */
 final class PasswordCheck
 {

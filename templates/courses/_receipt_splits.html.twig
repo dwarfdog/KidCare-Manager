@@ -1,0 +1,29 @@
+{# Tickets confirmes dont la repartition par categorie dans la Banque est concernee par un changement de famille ou
+   de categorie. #}
+
+{# Un lien vers chaque ticket (20 au plus). end: ponctuation de fin de phrase, qui reste avec le dernier lien comme
+   chaque virgule avec le sien. #}
+{% macro receipts(list, end = '') %}
+    <span>{% for receipt in list|slice(0, 20) %}<span class="whitespace-nowrap"><a href="{{ path('app_courses_receipt_show', {publicId: receipt.publicId}) }}" class="inline-flex min-h-[2.75rem] items-center whitespace-nowrap font-semibold underline">{{ receipt.purchaseDate ? receipt.purchaseDate|date('d/m/Y') : 'sans date' }} ({{ receipt.totalAmount|money }})</a>{{ loop.last ? (list|length > 20 ? '' : end) : ',' }}</span>{{ loop.last ? '' : ' ' }}{% endfor %}{% if list|length > 20 %} et {{ accord('%d autre(s)', list|length - 20) }}{{ end }}{% endif %}</span>
+{% endmacro %}
+
+{# La question posee dans un formulaire avant d'enregistrer: champ « splits », redo ou keep, sans reponse cochee
+   d'avance. #}
+{% macro question(legend, body, redo, keep) %}
+    <fieldset class="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" tabindex="-1" autofocus data-family-question>
+        <legend class="px-1 font-semibold">{{ legend }}</legend>
+        {{ body }}
+        <label class="flex min-h-[2.75rem] items-center gap-2"><input type="radio" name="splits" value="{{ constant('App\\Service\\Course\\CourseReceiptReviewService::SPLIT_REDO') }}" required> {{ redo }}</label>
+        <label class="flex min-h-[2.75rem] items-center gap-2"><input type="radio" name="splits" value="{{ constant('App\\Service\\Course\\CourseReceiptReviewService::SPLIT_KEEP') }}" required> {{ keep }}</label>
+    </fieldset>
+{% endmacro %}
+
+{# Changement de famille d'un ou plusieurs articles: seules les operations verifiees font l'objet de la question.
+   concerned: CourseProductCategoryFollower::verifiedReceipts(). #}
+{% macro verified(concerned, unsaved) %}
+    {% set body %}
+        <p>{{ unsaved }} {{ accord('%d ticket(s) confirmé(s) {a|ont} des lignes qui prendraient la nouvelle famille. %d opération(s) vérifiée(s) de la Banque {aurait|auraient} alors une autre répartition par catégorie :', concerned.receipts, concerned.operations) }} {{ _self.receipts(concerned.verified, '.') }}</p>
+        <p class="mt-1">Le montant, la date et la vérification de ces opérations ne changent pas. Une répartition modifiée dans la Banque reste telle quelle dans tous les cas.</p>
+    {% endset %}
+    {{ _self.question('Refaire aussi la répartition des opérations vérifiées ?', body, accord('Refaire la répartition de %d opération(s) vérifiée(s) avec la nouvelle famille', concerned.operations), (concerned.operations > 1 ? 'Garder leur' : 'Garder sa') ~ ' répartition actuelle dans la Banque') }}
+{% endmacro %}

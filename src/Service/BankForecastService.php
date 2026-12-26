@@ -85,8 +85,8 @@ final class BankForecastService
         }
 
         // 1 bis. Charges anticipees: reservations encore en attente avant le premier jour affiche (dernier jour de leur
-        //        periode, ou date avancee a la main), placees ce jour-la; puis reservations des periodes au-dela de celles
-        //        deja enregistrees.
+        // periode, ou date avancee manuellement), placees ce jour-la; puis reservations des periodes au-dela de celles
+        // deja enregistrees.
         $today = new \DateTimeImmutable('today');
         if ($from <= $today->modify('+1 day')) {
             foreach ($this->anticipated->pendingReservations($user, $today) as $transaction) {
@@ -126,7 +126,8 @@ final class BankForecastService
         // 2. Occurrences de recurrence pas encore generees.
         $known = $this->transactionRepository->occurrenceDatesByRule($user);
         foreach ($this->ruleRepository->findActiveForUser($user) as $rule) {
-            // Une recurrence "virement" a deux jambes: la sortie du compte source et l'entree sur le compte de destination.
+            // Une recurrence "virement" a deux jambes: la sortie du compte source et l'entree sur le compte de
+            // destination.
             $legs = [];
             if ($rule->getAccount() !== null && isset($accountIds[(int) $rule->getAccount()->getId()])) {
                 $legs[] = [$rule->getAccount(), $rule->getAmount()];

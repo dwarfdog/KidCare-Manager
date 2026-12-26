@@ -23,7 +23,7 @@ class CourseImportProfile
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
 
     #[ORM\Column(length: 8)]
@@ -32,7 +32,7 @@ class CourseImportProfile
     #[ORM\Column(length: 30)]
     private string $dateFormat = 'd/m/Y';
 
-    #[ORM\Column(type: Types::JSON)]
+    #[ORM\Column(name: 'encrypted_mapping', type: 'encrypted_json', nullable: true)]
     private array $mapping = [];
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE)]

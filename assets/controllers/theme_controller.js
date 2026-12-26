@@ -7,7 +7,7 @@ import { Controller } from '@hotwired/stimulus';
  * Plusieurs boutons peuvent coexister (barre du haut, menu du telephone): ils restent synchronises.
  */
 const KEY = 'app-theme';
-const LEGACY_KEY = 'bank-theme'; // cle de stockage du theme des pages Bank, lue a defaut de la cle courante
+const LEGACY_KEY = 'bank-theme'; // Cle de stockage du theme des pages Bank, lue a defaut de la cle courante.
 const ORDER = ['system', 'light', 'dark'];
 const LABELS = { system: 'Thème : celui de l\'appareil', light: 'Thème : clair', dark: 'Thème : sombre' };
 const ICONS = { system: 'fa-circle-half-stroke', light: 'fa-sun', dark: 'fa-moon' };

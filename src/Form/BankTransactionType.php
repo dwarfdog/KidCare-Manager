@@ -6,6 +6,7 @@ use App\Entity\BankAccount;
 use App\Entity\BankAnticipatedCharge;
 use App\Entity\BankCategory;
 use App\Entity\BankTransaction;
+use App\Service\BankChoiceProvider;
 use App\Service\BankTransactionManager;
 use Symfony\Component\Form\AbstractType;
 use Symfony\Component\Form\Extension\Core\Type\CheckboxType;
@@ -14,6 +15,8 @@ use Symfony\Component\Form\Extension\Core\Type\DateType;
 use Symfony\Component\Form\Extension\Core\Type\NumberType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
+use Symfony\Component\Form\FormInterface;
+use Symfony\Component\Form\FormView;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 use Symfony\Component\Validator\Constraints\GreaterThan;
 use Symfony\Component\Validator\Constraints\NotBlank;
@@ -24,6 +27,7 @@ final class BankTransactionType extends AbstractType
 {
     public function buildForm(FormBuilderInterface $builder, array $options): void
     {
+        BankCategoryDirection::check($builder, $options['keeps_initial_category']);
         $typeChoices = BankTransactionManager::TYPES;
         if (!$options['allow_internal_transfer']) {
             unset($typeChoices[BankTransactionManager::TYPE_INTERNAL_TRANSFER]);
@@ -63,8 +67,7 @@ final class BankTransactionType extends AbstractType
             ->add('amount', NumberType::class, [
                 'label' => 'Montant',
                 'scale' => 2,
-                'html5' => true,
-                'constraints' => [new GreaterThan(0)],
+                'constraints' => [new NotBlank(['message' => 'Indiquez le montant.']), new GreaterThan(0)],
             ])
             ->add('status', ChoiceType::class, [
                 'label' => 'Statut',
@@ -102,12 +105,18 @@ final class BankTransactionType extends AbstractType
         }
     }
 
+    public function finishView(FormView $view, FormInterface $form, array $options): void
+    {
+        $view->vars['category_groups'] = BankChoiceProvider::categoryGroupsByDirection();
+    }
+
     public function configureOptions(OptionsResolver $resolver): void
     {
         $resolver->setDefaults([
             'data_class' => null,
             'account_choices' => [],
             'category_choices' => [],
+            'keeps_initial_category' => false,
             'allow_internal_transfer' => false,
             'member_choices' => [],
             'anticipated_choices' => [],

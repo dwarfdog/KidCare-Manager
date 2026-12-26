@@ -1,11 +1,15 @@
 {# Barre du haut d'un utilisateur connecte. Ordinateur: fil d'Ariane, recherche (Ctrl+K), « Nouveau », cloche, theme
    et menu personnel. Telephone: espace courant, recherche, cloche et menu personnel (les espaces sont en bas). #}
 {% set current_route = app.request.attributes.get('_route')|default('') %}
-{% set personal_active = current_route starts with 'app_account_' or current_route starts with 'app_archives' or current_route starts with 'app_admin' %}
-<header class="app-topbar sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75 print:hidden">
+{% set personal_active = current_route starts with 'app_account_' or current_route starts with 'app_archives' or current_route starts with 'app_admin' or current_route starts with 'app_offline_' %}
+<header class="app-topbar sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/75 print:hidden">
     <div class="flex h-14 items-center gap-3 px-4 sm:px-6 lg:px-8">
+        {# Telephone: fleche « Retour » (ecran precedent, sinon ecran parent, sinon accueil de l'espace:
+           assets/controllers/back_controller.js). En mode « en magasin », la liste a sa propre fleche de retour a la
+           preparation: celle-ci s'efface. #}
+        <a href="{{ nav.current ? nav.current.url : path('app_home') }}" data-controller="back" data-back-home-value="{{ path('app_home') }}" data-action="back#go" aria-label="Retour à l'écran précédent" class="app-back -ml-2 -mr-1.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 hover:text-slate-900 lg:hidden [body.course-shopping_&]:hidden"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></a>
         {# Telephone: logo et espace courant. #}
-        <a href="{{ path('app_home') }}" class="flex min-w-0 items-center gap-2.5 lg:hidden">
+        <a href="{{ path('app_home') }}" class="tap flex min-w-0 items-center gap-2.5 lg:hidden">
             <span class="app-logo-mark flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-700 text-sm text-white" aria-hidden="true"><i class="fa-solid fa-house-chimney-user"></i></span>
             <span class="truncate text-[15px] font-semibold text-slate-900">{{ nav.current ? nav.current.label : app_name }}</span>
         </a>
@@ -13,7 +17,7 @@
         {# Ordinateur: fil d'Ariane. #}
         <nav class="hidden min-w-0 flex-1 items-center gap-2 text-sm lg:flex" aria-label="Fil d'Ariane">
             {% if nav.current %}
-                <a href="{{ nav.current.url }}" class="font-medium text-slate-500 hover:text-slate-900">{{ nav.current.label }}</a>
+                <a href="{{ nav.current.url }}" class="font-medium text-slate-500 hover:text-slate-900 touch:inline-flex touch:min-h-[2.75rem] touch:items-center">{{ nav.current.label }}</a>
                 {% if nav.page %}
                     <i class="fa-solid fa-chevron-right text-[10px] text-slate-400" aria-hidden="true"></i>
                     <span class="truncate font-semibold text-slate-900" aria-current="page">{{ nav.page.label }}</span>
@@ -25,7 +29,7 @@
 
         <div class="ml-auto flex items-center gap-1 sm:gap-2">
             <button type="button" onclick="window.dispatchEvent(new CustomEvent('palette:open'))" class="app-search hidden h-9 w-64 items-center gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 xl:flex" aria-keyshortcuts="Control+K" title="Rechercher une page, une action ou un élément (Ctrl+K)">
-                {# Nom lu = texte affiché (WCAG 2.5.3), la précision vient après. #}
+                {# Nom lu = texte affiche (WCAG 2.5.3), la precision vient apres. #}
                 <i class="fa-solid fa-magnifying-glass text-xs" aria-hidden="true"></i>
                 <span class="flex-1 text-left">Rechercher…<span class="sr-only"> une page, une action ou un élément</span></span>
                 <kbd class="rounded border border-slate-200 bg-white px-1.5 py-0.5 font-sans text-xs font-medium text-slate-500">Ctrl K</kbd>
@@ -34,11 +38,13 @@
                 <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
             </button>
 
-            <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="menu" aria-label="Nouveau : opération, virement, garde, liste, ticket" class="btn btn-primary btn-sm h-9 w-9 px-0 sm:w-auto sm:px-3">
+            {# Sur telephone, ce menu se cale sur la barre et non sur son bouton (deux boutons le suivent): il
+               sortirait de l'ecran a gauche. #}
+            <div class="sm:relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="if (open) { open = false; $refs.create.focus(); }">
+                <button type="button" x-ref="create" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="menu" aria-label="Nouveau : opération, virement, garde, liste, ticket" class="btn btn-primary btn-sm h-9 w-9 px-0 sm:w-auto sm:px-3">
                     <i class="fa-solid fa-plus" aria-hidden="true"></i><span class="hidden sm:inline">Nouveau</span>
                 </button>
-                <div x-show="open" x-cloak x-transition.origin.top.right role="menu" class="app-popover absolute right-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white p-1.5 shadow-pop">
+                <div x-show="open" x-cloak x-transition.origin.top.right role="menu" class="app-popover absolute right-4 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] sm:right-0 rounded-lg border border-slate-200 bg-white p-1.5 shadow-pop">
                     {% for action in quick_actions %}
                         <a href="{{ action.url }}" role="menuitem" class="flex items-start gap-3 rounded-md px-3 py-2 hover:bg-slate-50">
                             <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-50 text-xs text-brand-700" aria-hidden="true"><i class="fa-solid fa-{{ action.icon }}"></i></span>
@@ -62,8 +68,8 @@
                 <i class="fa-solid fa-circle-half-stroke" data-theme-target="icon" aria-hidden="true"></i>
             </button>
 
-            <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false">
-                <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="menu" aria-label="Menu personnel de {{ app.user.username }}" class="flex items-center gap-2 rounded-md p-1 hover:bg-slate-100 {{ personal_active ? 'bg-slate-100' : '' }}">
+            <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="if (open) { open = false; $refs.personal.focus(); }">
+                <button type="button" x-ref="personal" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="menu" aria-label="Menu personnel de {{ app.user.username }}" class="tap flex items-center gap-2 rounded-md p-1 hover:bg-slate-100 {{ personal_active ? 'bg-slate-100' : '' }}">
                     <span class="flex h-7 w-7 items-center justify-center rounded-full bg-brand-600 text-xs font-semibold uppercase text-white" aria-hidden="true">{{ app.user.username|first }}</span>
                     <span class="hidden text-sm font-medium text-slate-700 2xl:inline">{{ app.user.username }}</span>
                     <i class="fa-solid fa-chevron-down hidden text-[10px] text-slate-500 lg:inline" aria-hidden="true"></i>
@@ -73,6 +79,7 @@
                     {% set personal = [
                         {label: 'Compte', icon: 'user-gear', url: path('app_account_profile'), active: current_route starts with 'app_account_'},
                         {label: 'Archives', icon: 'box-archive', url: path('app_archives'), active: current_route starts with 'app_archives'},
+                        {label: 'Hors ligne', icon: 'cloud-arrow-down', url: path('app_offline_index'), active: current_route starts with 'app_offline_'},
                     ] %}
                     {% if is_granted('ROLE_ADMIN') %}{% set personal = personal|merge([{label: 'Administration', icon: 'shield-halved', url: path('app_admin'), active: current_route starts with 'app_admin'}]) %}{% endif %}
                     {% for link in personal %}
@@ -88,5 +95,21 @@
                 </div>
             </div>
         </div>
+    </div>
+    {# Etat du reseau, sur toutes les pages: hors ligne, retour en ligne et envoi, actions en attente, session
+       expiree, rappel de la synchronisation de l'appareil (assets/controllers/network_controller.js). Hors des
+       Courses, l'application se lit sans reseau mais ne se modifie pas. Le lien « Voir » du rappel repond sur tout le
+       bandeau. #}
+    <div data-controller="network"
+         data-network-ping-url-value="{{ path('app_offline_ping') }}"
+         data-network-token-url-value="{{ path('app_courses_shop_token') }}"
+         data-network-list-url-value="{{ path('app_courses_shopping_list_show', {publicId: '00000000000000000000000000'}) }}"
+         data-network-read-only-value="{{ nav.current and nav.current.key == 'courses' ? 'false' : 'true' }}"
+         role="status" aria-live="polite"
+         class="app-network relative hidden flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-1.5 text-sm font-medium sm:px-6 lg:px-8">
+        <i class="fa-solid shrink-0" data-network-target="icon" aria-hidden="true"></i>
+        <span class="min-w-0 flex-1" data-network-target="text"></span>
+        <button type="button" data-network-target="action" data-action="network#run" class="btn btn-secondary btn-sm hidden min-h-[36px]"></button>
+        <a href="{{ path('app_offline_index') }}" data-network-target="link" class="hidden shrink-0 font-semibold underline after:absolute after:inset-0 after:content-['']">Voir</a>
     </div>
 </header>

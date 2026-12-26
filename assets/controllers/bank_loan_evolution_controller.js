@@ -1,31 +1,32 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { COMPACT_EUROS, EUROS, WHOLE_EUROS } from '../lib/money-text';
 
 /*
- * Fenêtre « Évolution » (templates/bank/_loan_evolution.html.twig) : page Prêts (scope 'all'), fiche d'un prêt
- * (scope 'loan'), données de BankLoanEvolution ; accueil Banque (scope 'budget'), données de BankBudgetEvolution.
+ * Fenetre « Évolution » (templates/bank/_loan_evolution.html.twig): page Prets (scope 'all'), fiche d'un pret
+ * (scope 'loan'), donnees de BankLoanEvolution; accueil Banque (scope 'budget'), donnees de BankBudgetEvolution.
  *
- * Panneaux superposés sur le même axe du temps, un axe par panneau, tous à gauche :
- *   - en haut (pages Prêts seulement), le capital restant dû en fin de mois (€) : une aire, empilée par prêt dans
- *     la vue « Par prêt » ;
- *   - au milieu, en €/mois, les barres empilées (mensualités ; sur l'accueil, mensualités des prêts et charges
- *     fixes, récurrences et autres) et le reste à vivre : ligne verte pleine et épaisse, sur un liseré de la couleur
- *     du fond pour rester lisible quand elle traverse les barres ;
- *   - en bas, le taux d'endettement (%), avec le repère de 35 % (pas sur la fiche d'un prêt : sa part du taux).
- * Repères : trait « Aujourd'hui » ; triangles pointe en haut aux débuts de prêt (première échéance d'un prêt qui
- * commence plus tard ; fonds versés et début du remboursement d'un prêt avec différé ; rien pour un prêt saisi
- * déjà en cours), pointe en bas aux fins de prêt ; liste « Débuts et fins de prêt » sous le graphique.
- * Taux d'endettement et reste à vivre : partout ceux de BankBudgetEvolution (mêmes valeurs sur l'accueil et sur
- * les pages Prêts), absents des mois où l'historique des comptes courants n'est pas complet.
- * Vue « Total » : mensualités découpées par nature (capital remboursé, intérêts, assurance ; les deux dernières
- * n'apparaissent que si un taux ou une assurance est renseigné). Vue « Par prêt » : une couleur par prêt, fixée
- * une fois pour toutes sur l'ensemble des données, pour qu'un prêt garde sa couleur quand la période change : les
- * prêts en cours ou à venir d'abord, puis les terminés et clôturés, chaque groupe par plus grosse mensualité ; les 7
+ * Panneaux superposes sur le meme axe du temps, un axe par panneau, tous a gauche:
+ *   - en haut (pages Prets seulement), le capital restant du en fin de mois (€): une aire, empilee par pret dans
+ *     la vue « Par prêt »;
+ *   - au milieu, en €/mois, les barres empilees (mensualites; sur l'accueil, mensualites des prets et charges
+ *     fixes, recurrences et autres) et le reste a vivre: ligne verte pleine et epaisse, sur un lisere de la couleur
+ *     du fond pour rester lisible quand elle traverse les barres;
+ *   - en bas, le taux d'endettement (%), avec le repere de 35 % (pas sur la fiche d'un pret: sa part du taux).
+ * Reperes: trait « Aujourd'hui »; triangles pointe en haut aux debuts de pret (premiere echeance d'un pret qui
+ * commence plus tard; fonds verses et debut du remboursement d'un pret avec differe; rien pour un pret saisi
+ * deja en cours), pointe en bas aux fins de pret; liste « Débuts et fins de prêt » sous le graphique.
+ * Taux d'endettement et reste a vivre: partout ceux de BankBudgetEvolution (memes valeurs sur l'accueil et sur
+ * les pages Prets), absents des mois ou l'historique des comptes courants n'est pas complet.
+ * Vue « Total »: mensualites decoupees par nature (capital rembourse, interets, assurance; les deux dernieres
+ * n'apparaissent que si un taux ou une assurance est renseigne). Vue « Par prêt »: une couleur par pret, fixee
+ * une fois pour toutes sur l'ensemble des donnees, pour qu'un pret garde sa couleur quand la periode change: les
+ * prets en cours ou a venir d'abord, puis les termines et clotures, chaque groupe par plus grosse mensualite; les 7
  * premiers ont leur couleur, les autres vont dans « Autres prêts ».
  *
- * Couleurs : palette catégorielle contrôlée (bande de luminosité, daltonisme, écart entre voisines) en clair et sur
- * la surface sombre #131c2e. Le vert est réservé au reste à vivre, le gris aux « Autres prêts », l'encre neutre au
- * taux d'endettement et aux repères. Les valeurs exactes restent lisibles dans le tableau sous le graphique.
+ * Couleurs: palette categorielle controlee (bande de luminosite, daltonisme, ecart entre voisines) en clair et sur
+ * la surface sombre #131c2e. Le vert est reserve au reste a vivre, le gris aux « Autres prêts », l'encre neutre au
+ * taux d'endettement et aux reperes. Les valeurs exactes restent lisibles dans le tableau sous le graphique.
  */
 const PALETTE = {
     light: { blue: '#257de0', orange: '#f47230', aqua: '#00b894', yellow: '#f2a600', magenta: '#ee7fac', green: '#008a17', violet: '#6a4ce2', red: '#ec4647', other: '#94a3b8' },
@@ -39,9 +40,9 @@ const INK = {
 const PERIOD_MONTHS = { '1y': 12, '5y': 60 };
 const NBSP = String.fromCharCode(160);
 
-const euro = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
-const euroWhole = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
-const euroCompact = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 1, notation: 'compact' });
+const euro = EUROS;
+const euroWhole = WHOLE_EUROS;
+const euroCompact = COMPACT_EUROS;
 const decimal = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const monthShort = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: 'numeric' });
 const monthLong = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
@@ -53,7 +54,7 @@ const zero = (value) => (value === null || value === undefined ? 0 : value);
 const toDate = (key) => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1);
 const dayText = (value) => dayFormat.format(new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10))));
 const money = (value) => (value === null || value === undefined ? '—' : eur(value));
-// « Jusqu'à la fin » : prêts en cours sans date de fin, laissés de côté.
+// « Jusqu'à la fin »: prets en cours sans date de fin, laisses de cote.
 const openEndedText = (count) => count + (count > 1 ? ' prêts en cours sans date de fin, non pris en compte' : ' prêt en cours sans date de fin, non pris en compte');
 
 export default class extends Controller {
@@ -110,7 +111,7 @@ export default class extends Controller {
         this.dialogTarget.close();
     }
 
-    /* Un clic sur le fond assombri (hors de la fenêtre) la ferme. */
+    /* Un clic sur le fond assombri (hors de la fenetre) la ferme. */
     backdrop(event) {
         if (event.target !== this.dialogTarget) {
             return;
@@ -132,7 +133,7 @@ export default class extends Controller {
         this.render();
     }
 
-    /* Calculs faits une fois au chargement : plage utile, natures présentes, groupes de la vue « Par prêt ». */
+    /* Calculs faits une fois au chargement: plage utile, natures presentes, groupes de la vue « Par prêt ». */
     prepare() {
         const data = this.payload;
         const last = data.months.length - 1;
@@ -157,7 +158,7 @@ export default class extends Controller {
             while (end > first && !used(end)) {
                 end -= 1;
             }
-            // Un mois de plus pour montrer le capital tombé à zéro.
+            // Un mois de plus pour montrer le capital tombe a zero.
             this.range = [first, Math.min(last, end + 1)];
         }
         const source = this.focus || data.total;
@@ -180,7 +181,7 @@ export default class extends Controller {
             group.payment = data.months.map((month, index) => group.loans.reduce((sum, loan) => sum + loan.payment[index], 0));
         });
         this.statusById = Object.fromEntries(data.loans.map((loan) => [loan.id, loan.status]));
-        // Prêt déjà terminé : rien après aujourd'hui, la fenêtre s'ouvre sur toute sa durée.
+        // Pret deja termine: rien apres aujourd'hui, la fenetre s'ouvre sur toute sa duree.
         if (data.today_index > this.range[1]) {
             this.periodKey = 'all';
         }
@@ -193,7 +194,7 @@ export default class extends Controller {
         }
         const start = Math.min(Math.max(first, this.payload.today_index), last);
         if (this.periodKey === 'end') {
-            // Accueil : jusqu'à la fin du dernier prêt en cours (les récurrences, elles, n'ont pas de fin).
+            // Accueil: jusqu'a la fin du dernier pret en cours (les recurrences, elles, n'ont pas de fin).
             const end = this.budget() && this.payload.end_index !== null ? this.payload.end_index : last;
             return [start, Math.max(start, end)];
         }
@@ -241,9 +242,11 @@ export default class extends Controller {
         this.renderEnds();
         this.renderTable(indexes);
 
+        const turn = this.turn = (this.turn || 0) + 1;
         const { default: Chart } = await import('chart.js/auto');
-        // Fenêtre retirée de la page pendant le chargement de Chart.js : aucun graphique à créer (il ne serait jamais détruit).
-        if (!this.connected) {
+        // Fenetre retiree de la page pendant le chargement de Chart.js: aucun graphique a creer (il ne serait jamais
+        // detruit). Un autre dessin a pu etre demande entre-temps: seul le dernier aboutit.
+        if (!this.connected || turn !== this.turn) {
             return;
         }
         if (this.chart) {
@@ -252,7 +255,7 @@ export default class extends Controller {
         }
         this.setStatus(null);
 
-        const narrow = window.matchMedia('(max-width: 639px)').matches;
+        const narrow = window.matchMedia('(max-width: 39.99em)').matches;
         const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const todayPosition = indexes.indexOf(data.today_index);
         const ratioValues = specs.filter((spec) => spec.unit === 'pct').flatMap((spec) => spec.data).filter((value) => value !== null);
@@ -261,11 +264,11 @@ export default class extends Controller {
         const ratioTop = Math.ceil(Math.max(limit === null ? 0 : limit + 5, 5, ...ratioValues) / 5) * 5;
         const tickFont = { size: narrow ? 10 : 12 };
         const axisTitle = (text) => ({ display: !narrow, text, color: ink.tick, font: { size: 11 } });
-        // Panneau des €/mois : barres empilées, reste à vivre et repères, avec un peu de place pour les triangles.
+        // Panneau des €/mois: barres empilees, reste a vivre et reperes, avec un peu de place pour les triangles.
         const monthlyTop = Math.max(1, ...indexes.map((index, position) => specs.filter((spec) => spec.axis === 'y1' && spec.kind === 'bar').reduce((sum, spec) => sum + zero(spec.data[position]), 0)), ...specs.filter((spec) => spec.axis === 'y1' && spec.kind === 'line').flatMap((spec) => spec.data.map(zero)));
         const euroTick = (value, index, ticks) => (ticks.some((tick) => Math.abs(tick.value) >= 10000) ? euroCompact.format(value) : euroWhole.format(value));
         const percentTick = (value) => String(value).replace('.', ',') + NBSP + '%';
-        // Panneau du dessous : sa graduation du haut tomberait sur le « 0 » du panneau du dessus, elle n'est pas écrite.
+        // Panneau du dessous: sa graduation du haut tomberait sur le « 0 » du panneau du dessus, elle n'est pas ecrite.
         const belowPanel = (format) => (value, index, ticks) => (index === ticks.length - 1 ? '' : format(value, index, ticks));
         const self = this;
 
@@ -287,7 +290,7 @@ export default class extends Controller {
                     ctx.fillStyle = ink.legend;
                     ctx.fillText(text, x, y + (baseline === 'top' ? 1 : -1));
                 };
-                // Séparation des panneaux : un trait plein au-dessus de chaque panneau, sauf le premier.
+                // Separation des panneaux: un trait plein au-dessus de chaque panneau, sauf le premier.
                 ctx.strokeStyle = ink.axis;
                 ['y1', 'y2'].filter((id) => scales[id] && scales[id].top > area.top + 1).forEach((id) => {
                     ctx.beginPath();
@@ -321,8 +324,8 @@ export default class extends Controller {
             },
         };
 
-        // Panneaux superposés sur le même axe du temps : un axe par panneau, tous à gauche ;
-        // capital restant dû en haut (pages Prêts), €/mois au milieu, taux d'endettement en bas.
+        // Panneaux superposes sur le meme axe du temps: un axe par panneau, tous a gauche;
+        // capital restant du en haut (pages Prets), €/mois au milieu, taux d'endettement en bas.
         const panel = (weight) => ({ position: 'left', stack: 'panels', stackWeight: weight, grid: { color: ink.grid }, border: { display: false } });
         const scales = {
             x: { stacked: true, grid: { display: false }, border: { color: ink.axis }, ticks: { color: ink.tick, font: tickFont, maxRotation: 0, autoSkip: true, autoSkipPadding: 12 } },
@@ -378,7 +381,7 @@ export default class extends Controller {
         this.canvasTarget.setAttribute('aria-label', 'Graphique. ' + this.summaryTarget.textContent + ' Valeurs détaillées dans le tableau « Valeurs mois par mois ».');
     }
 
-    /* Séries du graphique, décrites une fois pour le graphique, la légende et l'info-bulle. */
+    /* Series du graphique, decrites une fois pour le graphique, la legende et l'info-bulle. */
     specs(indexes, colors) {
         const data = this.payload;
         const take = (values) => indexes.map((index) => values[index]);
@@ -422,7 +425,8 @@ export default class extends Controller {
         return list;
     }
 
-    /* Reste à vivre : ligne pleine et épaisse, posée sur un liseré de la couleur du fond (série sans légende ni info-bulle). */
+    /* Reste a vivre: ligne pleine et epaisse, posee sur un lisere de la couleur du fond (serie sans legende ni
+       info-bulle). */
     livingSpecs(label, values, colors) {
         if (!values.some((value) => value !== null && value !== undefined)) {
             return [];
@@ -434,8 +438,8 @@ export default class extends Controller {
         ];
     }
 
-    /* Triangles des débuts (pointe en haut) et des fins de prêt (pointe en bas), au sommet des barres du mois
-       (heights : une valeur par mois affiché). Détail au survol et dans la liste « Débuts et fins de prêt ». */
+    /* Triangles des debuts (pointe en haut) et des fins de pret (pointe en bas), au sommet des barres du mois
+       (heights: une valeur par mois affiche). Detail au survol et dans la liste « Débuts et fins de prêt ». */
     markers(indexes, heights, colors) {
         const byPosition = (items) => {
             const map = new Map();
@@ -460,7 +464,7 @@ export default class extends Controller {
         return list;
     }
 
-    /* Début d'un prêt, en une phrase (info-bulle). */
+    /* Debut d'un pret, en une phrase (info-bulle). */
     startText(start) {
         const name = '« ' + start.name + ' »';
         if (start.kind === 'funds') {
@@ -595,7 +599,7 @@ export default class extends Controller {
             return spec.label + ' : ' + pct(value);
         }
         if (spec.unit === 'month') {
-            // Mois passés : sans les courses ni les autres dépenses ponctuelles.
+            // Mois passes: sans les courses ni les autres depenses ponctuelles.
             const past = spec.living && this.currentIndexes[item.dataIndex] < this.payload.today_index;
             return (past ? spec.label.replace('Reste à vivre', 'Reste à vivre réalisé, hors courses') : spec.label) + ' : ' + eur(value) + '/mois';
         }
@@ -785,7 +789,7 @@ export default class extends Controller {
         return svg;
     }
 
-    /* Liste « Débuts et fins de prêt », dans l'ordre des dates ; triangles comme sur le graphique. */
+    /* Liste « Débuts et fins de prêt », dans l'ordre des dates; triangles comme sur le graphique. */
     renderEnds() {
         const data = this.payload;
         const list = this.endsTarget;
@@ -839,13 +843,13 @@ export default class extends Controller {
         const today = data.today_index;
         const columns = [];
         const ratio = (value) => (value === null ? '—' : pct(value));
-        // Mois passés : la ligne dit déjà « réalisé » ; le reste à vivre n'y déduit pas les courses.
+        // Mois passes: la ligne dit deja « réalisé »; le reste a vivre n'y deduit pas les courses.
         const livingCell = (index) => (index < today && total.living[index] !== null && total.living[index] !== undefined ? [money(total.living[index]), 'hors courses'] : money(total.living[index]));
         if (this.budget()) {
             columns.push(['Revenus (€/mois)', (index) => eur(total.income[index])]);
             columns.push(['Mensualités des prêts (€/mois)', (index) => eur(total.loans[index])]);
             columns.push(['Charges fixes, récurrences et autres (€/mois)', (index) => eur(total.charges[index])]);
-            // Mois passés : la ligne dit déjà « réalisé » ; le reste à vivre n'y déduit pas les courses.
+            // Mois passes: la ligne dit deja « réalisé »; le reste a vivre n'y deduit pas les courses.
             columns.push(['Reste à vivre (€/mois)', (index) => (index < today ? [eur(total.living[index]), 'hors courses'] : eur(total.living[index]))]);
             columns.push(["Taux d'endettement", (index) => ratio(total.ratio[index])]);
         } else if (this.focus) {
@@ -943,9 +947,9 @@ export default class extends Controller {
         const finished = this.payload.today_index > this.range[1];
         this.periodTargets.forEach((button) => {
             this.press(button, button.dataset.period === this.periodKey);
-            // Prêt terminé : plus rien à venir, seule « Depuis le début » a un sens.
+            // Pret termine: plus rien a venir, seule « Depuis le début » a un sens.
             if (this.budget()) {
-                // Accueil : « Jusqu'à la fin » suit la fin du dernier prêt en cours, s'il y en a une.
+                // Accueil: « Jusqu'à la fin » suit la fin du dernier pret en cours, s'il y en a une.
                 button.disabled = button.dataset.period === 'end' && this.payload.end_index === null;
                 button.title = button.disabled ? 'Aucun prêt en cours n\'a de date de fin connue'
                     : (button.dataset.period === 'end' && this.payload.open_ended > 0 ? openEndedText(this.payload.open_ended) : '');
@@ -957,7 +961,7 @@ export default class extends Controller {
         this.viewTargets.forEach((button) => this.press(button, button.dataset.view === this.viewKey));
     }
 
-    /* Bouton enfoncé : couleur de marque, sans le survol gris (que le thème sombre ferait passer devant). */
+    /* Bouton enfonce: couleur de marque, sans le survol gris (que le theme sombre ferait passer devant). */
     press(button, pressed) {
         button.setAttribute('aria-pressed', String(pressed));
         button.classList.toggle('bg-brand-700', pressed);

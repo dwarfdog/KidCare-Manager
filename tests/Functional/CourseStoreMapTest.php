@@ -11,8 +11,10 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * Magasins rattaches a un magasin du secteur: icone de position et lien Google Maps (page Magasins, fiche du
- * magasin, mode magasin); « Rattacher » pour les autres. Tout est invente.
+ * Magasins rattaches a un magasin du secteur: icone de position et lien Google Maps (page Magasins, fiche du magasin,
+ * mode magasin); « Rattacher » pour les autres.
+ *
+ * Tout est invente.
  */
 final class CourseStoreMapTest extends WebTestCase
 {

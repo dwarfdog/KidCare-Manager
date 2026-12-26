@@ -6,8 +6,10 @@ use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 
 /**
- * Remplace les services ouverts (Open Food Facts...) dans les tests: aucune demande ne sort. Une adresse
- * qui contient une des cles de $responses recoit la reponse posee par le test; les autres, une reponse vide.
+ * Remplace les services ouverts (Open Food Facts...) dans les tests: aucune demande ne sort.
+ *
+ * Une adresse qui contient une des cles de $responses recoit la reponse posee par le test; les autres, une reponse
+ * vide.
  */
 final class FakeOpenServicesHttpClient extends MockHttpClient
 {

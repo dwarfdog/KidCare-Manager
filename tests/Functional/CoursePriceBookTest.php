@@ -24,10 +24,13 @@ use App\Service\Course\CourseStoreManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use App\Tests\Support\Readable;
 
 /**
- * Releve unique des prix: il suit seul les tickets et les offres, quel que soit le changement, et tous
- * les ecrans y lisent le meme dernier prix. Tout est invente: aucun extrait d'un vrai ticket.
+ * Releve unique des prix: il suit seul les tickets et les offres, quel que soit le changement, et tous les ecrans y
+ * lisent le meme dernier prix.
+ *
+ * Tout est invente: aucun extrait d'un vrai ticket.
  */
 final class CoursePriceBookTest extends KernelTestCase
 {
@@ -138,13 +141,14 @@ final class CoursePriceBookTest extends KernelTestCase
         $this->receipt($user, $lidl, '2026-10-03', [['LAIT 1L', $milk, 1.00]]);
         $this->receipt($user, $twin, '2026-10-10', [['MILCH 1L', $double, 1.10]]);
         $public = (new CoursePriceObservation())->setUser($user)->setProduct($double)->setStore($twin)->setSource(CoursePriceObservation::SOURCE_PUBLIC)->setOrigin(CoursePriceObservation::ORIGIN_OPEN_PRICES, '42')->setUnitPrice(1.30)->setObservedOn(new \DateTime('2026-10-01'));
-        $web = (new CoursePriceObservation())->setUser($user)->setProduct($double)->setStore($twin)->setSource(CoursePriceObservation::SOURCE_WEB)->setUnitPrice(1.15)->setObservedOn(new \DateTime('2026-10-11'));
+        $web = (new CoursePriceObservation())->setUser($user)->setProduct($double)->setStore($twin)->setSource(CoursePriceObservation::SOURCE_WEB)->setUnitPrice(1.15)->setObservedOn(new \DateTime('today'));
         $this->entityManager->persist($public);
         $this->entityManager->persist($web);
         $this->entityManager->flush();
         self::assertCount(1, $this->book->points($user, [$milk]));
 
-        // Fusion des deux fiches: les achats et le prix du web suivent la fiche gardee; la copie des prix publics de l'autre est laissee.
+        // Fusion des deux fiches: les achats et le prix du web suivent la fiche gardee; la copie des prix publics de
+        // l'autre est laissee.
         static::getContainer()->get(CourseProductManager::class)->merge($user, $double, $milk);
         $this->entityManager->flush();
         self::assertSame([], $this->writer->drift());
@@ -207,16 +211,45 @@ final class CoursePriceBookTest extends KernelTestCase
         $public->setDiscounted(true);
         $this->entityManager->flush();
         self::assertSame(['ticket', 1.0], $everywhere());
-        // Le web, le meme jour que le ticket, passe devant lui.
-        $web = $observe(CoursePriceObservation::SOURCE_WEB, 1.05, $day(20));
+        // Le web ne compte que le jour ou il a ete trouve; en attente ou refuse, il ne compte pas.
+        $web = $observe(CoursePriceObservation::SOURCE_WEB, 1.05, $day(1));
+        self::assertSame(['ticket', 1.0], $everywhere());
+        $web->setObservedOn(new \DateTime($day(0)));
+        $this->entityManager->flush();
         self::assertSame(['web', 1.05], $everywhere());
-        // Un ticket plus recent reprend la main.
-        $this->receipt($user, $lidl, $day(3), [['LAIT', $milk, 1.08]]);
+        foreach ([CoursePriceObservation::SOURCE_WEB_WAITING, CoursePriceObservation::SOURCE_WEB_REFUSED, CoursePriceObservation::SOURCE_WEB_NONE] as $notCounted) {
+            $web->setSource($notCounted);
+            $this->entityManager->flush();
+            self::assertSame(['ticket', 1.0], $everywhere());
+        }
+        // Le meme jour, il passe devant un ticket; le lendemain, le ticket revient.
+        $this->receipt($user, $lidl, $day(0), [['LAIT', $milk, 1.08]]);
+        $web->setSource(CoursePriceObservation::SOURCE_WEB);
+        $this->entityManager->flush();
+        self::assertSame(['web', 1.05], $everywhere());
+        $web->setObservedOn(new \DateTime($day(1)));
         $this->entityManager->flush();
         self::assertSame(['ticket', 1.08], $everywhere());
         // Une offre valable aujourd'hui passe devant tout; a venir ou finie, elle ne compte pas.
         $offer = (new CourseOffer())->setUser($user)->setProduct($milk)->setStore($lidl)->setUnitPrice(0.85)->setUnit('piece')->setStartsOn(new \DateTime($day(1)))->setEndsOn(new \DateTime($day(-2)));
         $this->entityManager->persist($offer);
+        $this->entityManager->flush();
+        self::assertSame(['offer', 0.85], $everywhere());
+        // De plusieurs offres valables le meme jour, la moins chere compte, quel que soit l'ordre de saisie.
+        $more = [];
+        foreach ([0.95, 0.80, 0.90] as $price) {
+            $more[] = $other = (new CourseOffer())->setUser($user)->setProduct($milk)->setStore($lidl)->setUnitPrice($price)->setUnit('piece')->setStartsOn(new \DateTime($day(1)))->setEndsOn(new \DateTime($day(-9)));
+            $this->entityManager->persist($other);
+        }
+        $this->entityManager->flush();
+        self::assertSame(['offer', 0.8], $everywhere());
+        // Un bidon de 2 l a 1,50 € revient moins cher au litre que la brique d'un litre a 0,80 €.
+        $more[0]->setUnitPrice(1.5)->setContent(2, 'l', 1);
+        $this->entityManager->flush();
+        self::assertSame(['offer', 1.5], $everywhere());
+        foreach ($more as $other) {
+            $other->archive();
+        }
         $this->entityManager->flush();
         self::assertSame(['offer', 0.85], $everywhere());
         $offer->setStartsOn(new \DateTime($day(-1)));
@@ -276,13 +309,16 @@ final class CoursePriceBookTest extends KernelTestCase
         // Chez Auchan: les pommes n'y ont jamais ete achetees, leur prix vu en rayon y figure quand meme.
         self::assertSame(['Pommes' => ['shelf', 2.5, 0, null], 'Riz' => ['ticket', 1.8, 1, ['Lidl Exempleville', 2.0, 'kg', -10.0]]], $page($auchan));
 
-        // Le panier type: le riz seul (les pommes ne sont a la piece que dans un magasin), au dernier prix connu.
+        // Le panier type: le riz seul (les pommes ne sont a la piece que dans un magasin), au dernier prix connu. 500 g
+        // et 1 kg comptent pour 500 g; Kaufland, au contenu inconnu, ne s'y compare pas.
         $basket = $analytics->basketByStore($user);
-        self::assertSame(['Lidl Exempleville' => 1.0, 'Kaufland Exempelstadt' => 1.4, 'Auchan Exempleville' => 1.8], array_column($basket['stores'], 'total', 'storeName'));
+        self::assertEquals(['Lidl Exempleville' => 1.0, 'Auchan Exempleville' => 0.9], array_column($basket['stores'], 'total', 'storeName'));
         self::assertSame(['Riz'], array_column($basket['products'], 'name'));
     }
 
-    /** @return list<array{0: string, 1: string, 2: float, 3: string}> produit, libelle, prix et date de chaque achat du releve */
+    /**
+     * @return list<array{0: string, 1: string, 2: float, 3: string}> produit, libelle, prix et date de chaque achat du releve
+     */
     private function read(User $user): array
     {
         return array_map(fn (array $point): array => [$this->encryption->decrypt($point['product']->getEncryptedName()), $point['label'], $point['unitPrice'], $point['date']->format('Y-m-d')], $this->book->points($user));
@@ -299,7 +335,7 @@ final class CoursePriceBookTest extends KernelTestCase
         }
         $this->entityManager->flush();
         static::getContainer()->get(CourseCategorySeeder::class)->ensureForUser($user);
-        $category = static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée']);
+        $category = Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user]);
         self::assertNotNull($category);
 
         return [$user, $category];

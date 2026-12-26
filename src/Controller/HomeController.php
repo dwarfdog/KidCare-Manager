@@ -2,6 +2,7 @@
 
 namespace App\Controller;
 
+use App\Service\Course\Ai\CourseReceiptLabels;
 use App\Service\HomeDashboardService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
@@ -23,7 +24,7 @@ class HomeController extends AbstractController
     #[Route('privacy-policy', name: 'privacy_policy', methods: ['GET'])]
     public function privacyPolicy(): Response
     {
-        return $this->render('home/privacy_policy.html.twig');
+        return $this->render('home/privacy_policy.html.twig', ['announcements' => CourseReceiptLabels::listed()]);
     }
 
     #[Route('terms-of-service', name: 'terms_of_service', methods: ['GET'])]

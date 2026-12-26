@@ -2,10 +2,8 @@
 
 {% block title %}Bienvenue{% endblock %}
 
-{#
-    Accueil visiteur: ce que fait {{ app_name }}, en trois espaces, et les deux portes d'entree.
-    Textes tires des fonctions reelles (gardes, banque, courses) : rien d'annonce qui n'existe pas.
-#}
+{# Accueil visiteur: ce que fait {{ app_name }}, en trois espaces, et les deux acces.
+   Les textes decrivent les fonctions existantes (gardes, banque, courses). #}
 {% block body %}
 <section class="grid items-center gap-10 py-6 sm:py-12 lg:grid-cols-[minmax(0,1fr)_30rem]">
     <div>
@@ -24,7 +22,7 @@
         {% for space in [
             {icon: 'children', tone: 'bg-brand-50 text-brand-700', title: 'Nounou', text: 'Planning des gardes, semaines types, tarifs datés, absences, jours fériés et vacances scolaires. Le montant de chaque mois est calculé, puis verrouillé une fois payé.'},
             {icon: 'building-columns', tone: 'bg-emerald-50 text-emerald-700', title: 'Banque', text: 'Comptes, opérations réelles et prévues, récurrences, budgets, objectifs d\'épargne, prêts et prévisions de solde. Import de relevés et synchronisation bancaire possible.'},
-            {icon: 'basket-shopping', tone: 'bg-amber-50 text-amber-800', title: 'Courses', text: 'Listes utilisables en magasin, même hors ligne, lecture des tickets de caisse, catalogue de vos produits et comparaison des prix entre magasins.'},
+            {icon: 'basket-shopping', tone: 'bg-amber-50 text-amber-800', title: 'Courses', text: 'Listes utilisables en magasin, même hors ligne, lecture des tickets de caisse, catalogue de vos articles et comparaison des prix entre magasins.'},
         ] %}
             <li class="card flex items-start gap-4 p-5">
                 <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg {{ space.tone }}" aria-hidden="true"><i class="fa-solid fa-{{ space.icon }}"></i></span>

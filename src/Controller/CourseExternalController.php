@@ -6,17 +6,22 @@ use App\Entity\CourseProduct;
 use App\Repository\CourseProductRepository;
 use App\Repository\CourseSettingsRepository;
 use App\Repository\CourseStoreRepository;
+use App\Service\BankEncryptionService;
+use App\Service\Course\CourseArticles;
 use App\Service\Course\CourseBarcodeLookup;
+use App\Service\Course\CourseOrder;
 use App\Service\Course\CourseProductManager;
 use App\Service\Course\CourseStoreManager;
 use App\Service\Course\External\CourseExternalException;
 use App\Service\Course\External\CourseExternalPriceService;
 use App\Service\Course\External\CourseNearbyStoreService;
 use App\Service\Course\External\CourseOsmClient;
+use App\Service\FrenchCount;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\SessionInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
 
@@ -29,9 +34,21 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 class CourseExternalController extends AbstractController
 {
+    use FreesSession;
+
+    /**
+     * Contenu lu dans Open Food Facts, garde en session le temps d'afficher la fiche
+     * (CourseProductController::productEdit()).
+     */
+    public const OFF_CONTENT = 'courses_off_content';
+
+    /** Derniere recherche de magasins du secteur: une seule, chiffree, gardee dix minutes. */
+    private const NEARBY = 'courses_nearby';
+
     #[Route('/stores/nearby', name: 'stores_nearby', methods: ['GET'])]
-    public function nearby(Request $request, CourseNearbyStoreService $nearby, CourseSettingsRepository $settingsRepository, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, EntityManagerInterface $entityManager): Response
+    public function nearby(Request $request, CourseNearbyStoreService $nearby, CourseSettingsRepository $settingsRepository, CourseStoreRepository $storeRepository, CourseStoreManager $storeManager, EntityManagerInterface $entityManager, BankEncryptionService $encryption): Response
     {
+        $kept = self::keptSearch($request->getSession(), $encryption);
         $settings = $settingsRepository->forUser($this->getUser());
         $query = trim((string) $request->query->get('place', ''));
         $radius = max(1, min(50, $request->query->getInt('radius', $settings->getSearchRadiusKm())));
@@ -63,13 +80,13 @@ class CourseExternalController extends AbstractController
             if ($lat !== null && $lon !== null && is_numeric($lat) && is_numeric($lon)) {
                 // Le resultat est garde dix minutes: revenir sur la page apres l'ajout d'un magasin ne
                 // relance pas la recherche, lente, dans OpenStreetMap.
-                $cacheKey = 'courses_nearby_' . md5(json_encode([round((float) $lat, 4), round((float) $lon, 4), $radius, $kinds]) ?: '');
-                $cached = $request->getSession()->get($cacheKey);
-                if (is_array($cached) && ($cached['at'] ?? 0) > time() - 600 && !$request->query->getBoolean('refresh')) {
-                    $shops = $nearby->withStores($this->getUser(), $cached['shops']);
+                $search = json_encode([round((float) $lat, 4), round((float) $lon, 4), $radius, $kinds], JSON_THROW_ON_ERROR);
+                if ($kept !== null && $kept['search'] === $search && !$request->query->getBoolean('refresh')) {
+                    $shops = $nearby->withStores($this->getUser(), $kept['shops']);
                 } else {
+                    $this->freeSession($request);
                     $shops = $nearby->search($this->getUser(), (float) $lat, (float) $lon, $radius, $kinds);
-                    $request->getSession()->set($cacheKey, ['at' => time(), 'shops' => array_map(static fn (array $shop): array => array_diff_key($shop, ['store' => true]), $shops)]);
+                    $request->getSession()->set(self::NEARBY, ['at' => time(), 'found' => $encryption->encrypt(json_encode(['search' => $search, 'shops' => array_map(static fn (array $shop): array => array_diff_key($shop, ['store' => true]), $shops)], JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION))]);
                 }
                 $nearby->rememberPlace($this->getUser(), $label !== '' ? $label : $query, (float) $lat, (float) $lon);
                 $settings->setSearchRadiusKm($radius);
@@ -85,7 +102,7 @@ class CourseExternalController extends AbstractController
                 $unlinked[$store->getPublicId()] = $storeManager->name($store);
             }
         }
-        asort($unlinked, SORT_NATURAL | SORT_FLAG_CASE);
+        uasort($unlinked, CourseOrder::compare(...));
         // Venu de « Rattacher » (page Magasins): le magasin a relier est deja choisi dans la liste.
         $preselect = (string) $request->query->get('magasin', '');
         $preselect = isset($unlinked[$preselect]) ? $preselect : '';
@@ -105,6 +122,28 @@ class CourseExternalController extends AbstractController
         ]);
     }
 
+    /**
+     * La recherche gardee, si elle a moins de dix minutes; sinon elle quitte la session. Les entrees
+     * « courses_nearby_... » (une par recherche, lisibles) sont aussi retirees de la session.
+     *
+     * @return array{search: string, shops: list<array<string, mixed>>}|null
+     */
+    private static function keptSearch(SessionInterface $session, BankEncryptionService $encryption): ?array
+    {
+        foreach (array_keys($session->all()) as $name) {
+            if (str_starts_with((string) $name, self::NEARBY . '_')) {
+                $session->remove((string) $name);
+            }
+        }
+        $kept = $session->get(self::NEARBY);
+        if ($kept === null || (int) ($kept['at'] ?? 0) > time() - 600) {
+            return $kept !== null ? json_decode($encryption->decrypt((string) $kept['found']), true, 512, JSON_THROW_ON_ERROR) : null;
+        }
+        $session->remove(self::NEARBY);
+
+        return null;
+    }
+
     #[Route('/stores/nearby/add', name: 'stores_nearby_add', methods: ['POST'])]
     public function nearbyAdd(Request $request, CourseNearbyStoreService $nearby, CourseStoreRepository $storeRepository, EntityManagerInterface $entityManager): Response
     {
@@ -119,7 +158,9 @@ class CourseExternalController extends AbstractController
         }
 
         $existing = $storeRepository->findOneForUserByPublicId($this->getUser(), (string) $request->request->get('store'));
-        if ($existing !== null) {
+        if ($existing !== null && $existing->isArchived()) {
+            $this->addFlash('error', 'Ce magasin est archivé : rétablissez-le depuis les Archives avant de le relier. Rien n\'a été enregistré.');
+        } elseif ($existing !== null) {
             $nearby->link($existing, $osmRef, $lat, $lon);
             $this->addFlash('success', 'Votre magasin est relié à ce magasin d\'OpenStreetMap : ses prix publics pourront être cherchés.');
         } else {
@@ -136,10 +177,11 @@ class CourseExternalController extends AbstractController
         }
         $entityManager->flush();
 
-        // Retour a la page d'ou l'on vient, seulement si c'est une adresse de cette application.
+        // Retour a la page d'origine, seulement si c'est une adresse de cette application.
         $back = (string) $request->request->get('back');
 
-        // (Ni espace ni caractere de controle ni barre inverse: « /<tabulation>/ailleurs » ne passe pas pour une adresse d'ici.)
+        // (Ni espace ni caractere de controle ni barre inverse: « /<tabulation>/ailleurs » ne passe pas pour une
+        // adresse d'ici.)
         return $this->redirect(preg_match('#^/courses/[^\x00-\x20\\\\]*$#', $back) === 1 && !str_contains($back, '//') ? $back : $this->generateUrl('app_courses_stores_nearby'));
     }
 
@@ -160,9 +202,10 @@ class CourseExternalController extends AbstractController
     {
         $product = $this->productOr404($publicId, $request, $productRepository);
         try {
+            $this->freeSession($request);
             $result = $external->refreshPrices($this->getUser(), $product);
             $this->addFlash($result['total'] > 0 ? 'success' : 'warning', $result['total'] > 0
-                ? sprintf('Prix publics mis à jour : %d nouveau(x) relevé(s), %d connus pour ce produit.', $result['added'], $result['total'])
+                ? FrenchCount::format('Prix publics mis à jour : %d nouveau(x) relevé(s), %d connu(s) pour cet article.', $result['added'], $result['total'])
                 : 'Aucun prix public n\'est connu d\'Open Prices pour ce code-barres.');
         } catch (CourseExternalException $exception) {
             $this->addFlash('error', $exception->getMessage());
@@ -176,18 +219,29 @@ class CourseExternalController extends AbstractController
     {
         $product = $this->productOr404($publicId, $request, $productRepository);
         try {
+            $this->freeSession($request);
             $result = $external->enrich($product);
             $entityManager->flush();
             if (!$result['found']) {
                 $this->addFlash('warning', 'Open Food Facts ne connaît pas ce code-barres.');
             } else {
+                $known = $result['content'] !== null || $result['count'] !== null;
+                if ($known) {
+                    // Montre une fois sur la fiche, a cote des champs: rien n'est enregistre sans « Reprendre » puis
+                    // « Enregistrer ».
+                    $request->getSession()->set(self::OFF_CONTENT, ['product' => $publicId, 'content' => $result['content'], 'count' => $result['count']]);
+                }
                 $parts = array_filter([
-                    $result['germanName'] !== null ? 'nom allemand « ' . $result['germanName'] . ' »' : null,
-                    $result['content'] !== null ? 'contenance ' . $result['content'] : null,
+                    $result['germanName'] !== null ? 'Nom allemand ajouté depuis Open Food Facts : « ' . $result['germanName'] . ' ».' : null,
+                    match (true) {
+                        $known => 'Contenu lu dans Open Food Facts : ' . $result['written'] . '. Il est écrit à côté des cases « Contenu du paquet » : rien n\'est enregistré sans « Reprendre », puis « Enregistrer ».',
+                        $result['written'] !== null => 'Open Food Facts écrit « ' . $result['written'] . ' » : ce texte ne se lit pas sans risque d\'erreur, indiquez vous-même le contenu du paquet.',
+                        default => null,
+                    },
                 ]);
                 $this->addFlash('success', $parts !== []
-                    ? 'Fiche complétée depuis Open Food Facts : ' . implode(', ', $parts) . '.'
-                    : sprintf('Open Food Facts connaît ce produit (« %s »), sans rien à ajouter à la fiche : pas de nom allemand, ou les champs sont déjà remplis.', $result['name'] ?? 'sans nom'));
+                    ? implode(' ', $parts)
+                    : sprintf('Open Food Facts connaît cet article (« %s »), sans rien à ajouter à la fiche : pas de nom allemand, ou les champs sont déjà remplis.', $result['name'] ?? 'sans nom'));
             }
         } catch (CourseExternalException $exception) {
             $this->addFlash('error', $exception->getMessage());
@@ -198,10 +252,10 @@ class CourseExternalController extends AbstractController
 
     /** Recherche d'un code-barres par le nom du produit, puis choix dans la liste trouvee. */
     #[Route('/products/{publicId}/barcode', name: 'product_barcode', methods: ['GET', 'POST'])]
-    public function barcode(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseExternalPriceService $external, CourseBarcodeLookup $lookup, EntityManagerInterface $entityManager): Response
+    public function barcode(string $publicId, Request $request, CourseProductRepository $productRepository, CourseProductManager $productManager, CourseArticles $articles, CourseExternalPriceService $external, CourseBarcodeLookup $lookup, EntityManagerInterface $entityManager): Response
     {
         $product = $productRepository->findOneForUserByPublicId($this->getUser(), $publicId);
-        if (!$product instanceof CourseProduct) {
+        if (!$product instanceof CourseProduct || $product->isArchived()) {
             throw $this->createNotFoundException();
         }
         if ($request->isMethod('POST')) {
@@ -215,11 +269,11 @@ class CourseExternalController extends AbstractController
             if (!CourseBarcodeLookup::valid($code)) {
                 $this->addFlash('error', 'Ce code-barres n\'est pas valide : la fiche n\'a pas été modifiée.');
             } elseif ($other !== null) {
-                $this->addFlash('error', sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même produit, réunissez les deux fiches dans le catalogue.', $productManager->name($other)));
+                $this->addFlash('error', sprintf('Ce code-barres est déjà sur la fiche « %s ». Si c\'est le même article, réunissez les deux fiches dans le catalogue.', $articles->label($other)));
             } else {
                 $product->setBarcode($code)->setBarcodeSource(CourseProduct::BARCODE_SOURCE_USER);
                 $entityManager->flush();
-                $this->addFlash('success', 'Code-barres enregistré sur la fiche du produit.');
+                $this->addFlash('success', 'Code-barres enregistré sur la fiche de l\'article.');
             }
 
             return $this->redirectToRoute('app_courses_product_edit', ['publicId' => $publicId]);
@@ -227,8 +281,13 @@ class CourseExternalController extends AbstractController
 
         $terms = trim((string) $request->query->get('q', ''));
         $candidates = null;
-        if ($terms !== '') {
+        // Les mots partent vers Open Food Facts: seulement si la demande vient de cette page (jeton). Un lien venu
+        // d'ailleurs ouvre la page avec les mots, rien de plus.
+        if ($terms !== '' && !$this->isCsrfTokenValid('courses_product_external_' . $publicId, (string) $request->query->get('_token'))) {
+            $this->addFlash('info', 'Lancez la recherche avec le bouton « Chercher » de cette page.');
+        } elseif ($terms !== '') {
             try {
+                $this->freeSession($request);
                 $candidates = $external->searchBarcode($terms);
             } catch (CourseExternalException $exception) {
                 $this->addFlash('error', $exception->getMessage());
@@ -237,8 +296,9 @@ class CourseExternalController extends AbstractController
 
         return $this->render('courses/product_barcode.html.twig', [
             'product' => $product,
-            'productName' => $productManager->name($product),
-            'terms' => $terms,
+            'productName' => $articles->label($product),
+            // Mots proposes a la recherche: le libelle de la fiche, sans le contenu ajoute au nom montre.
+            'terms' => $terms !== '' ? $terms : $productManager->name($product),
             'candidates' => $candidates,
         ]);
     }
@@ -249,7 +309,7 @@ class CourseExternalController extends AbstractController
             throw $this->createAccessDeniedException('Token CSRF invalide.');
         }
         $product = $repository->findOneForUserByPublicId($this->getUser(), $publicId);
-        if (!$product instanceof CourseProduct) {
+        if (!$product instanceof CourseProduct || $product->isArchived()) {
             throw $this->createNotFoundException();
         }
 

@@ -5,6 +5,6 @@
 .notyf-custom-warning { color: #1f2937; }
 .notyf__icon i { font-size: 1.05rem; color: inherit; }
 /* Sur telephone, au-dessus de la barre des espaces. */
-@media (max-width: 1023px) {
+@media (max-width: 63.99em) {
     body.has-shell .notyf { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }

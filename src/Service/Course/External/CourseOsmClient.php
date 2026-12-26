@@ -3,9 +3,9 @@
 namespace App\Service\Course\External;
 
 /**
- * OpenStreetMap: retrouver une commune (service Nominatim) et les magasins autour d'un point
- * (service Overpass). Ce qui part: le nom de commune saisi, puis les coordonnees de cette commune et
- * un rayon. Rien d'autre.
+ * OpenStreetMap: retrouver une commune (service Nominatim) et les magasins autour d'un point (service Overpass).
+ *
+ * Ce qui part: le nom de commune saisi, puis les coordonnees de cette commune et un rayon. Rien d'autre.
  */
 final class CourseOsmClient
 {

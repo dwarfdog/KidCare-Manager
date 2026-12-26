@@ -12,8 +12,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Mise en ligne: inscription fermee et comptes crees par commande, limite d'essais de mot de
- * passe, deconnexion a jeton, en-tetes de securite. Tout se joue en HTTP. Tout est invente.
+ * Mise en ligne: inscription fermee et comptes crees par commande, limite d'essais de mot de passe, deconnexion a
+ * jeton, en-tetes de securite.
+ *
+ * Tout se joue en HTTP. Tout est invente.
  */
 final class OnlineSecurityTest extends WebTestCase
 {

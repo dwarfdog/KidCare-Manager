@@ -11,7 +11,7 @@
         {% block actions %}
             {% if members %}
                 <div class="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-sm" role="group" aria-label="Période">
-                    {% for key, label in periods %}<a href="{{ path('app_bank_household', {period: key}) }}" aria-current="{{ period == key ? 'true' : 'false' }}" class="inline-flex min-h-[36px] items-center rounded px-3 font-medium {{ period == key ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ label }}</a>{% endfor %}
+                    {% for key, label in periods %}<a href="{{ path('app_bank_household', {period: key}) }}" aria-current="{{ period == key ? 'true' : 'false' }}" class="tap-box inline-flex min-h-[36px] items-center rounded px-3 font-medium {{ period == key ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ label }}</a>{% endfor %}
                 </div>
             {% endif %}
         {% endblock %}
@@ -44,7 +44,7 @@
                             <div class="px-5 py-3">
                                 <div class="flex items-baseline justify-between gap-3 text-sm">
                                     <span class="flex items-center gap-2 font-medium text-slate-900"><span class="h-2.5 w-2.5 rounded-full" style="background: {{ row.member ? row.member.color : '#64748b' }}"></span>{{ row.member ? row.member.name : 'Le foyer (charges communes)' }}</span>
-                                    <span class="tabular-nums text-slate-700"><strong>{{ ui.eur(row.personal_expense) }}</strong> · {{ share|number_format(1, ',', ' ') }} %</span>
+                                    <span class="tabular-nums text-slate-700"><strong>{{ ui.eur(row.personal_expense) }}</strong> · {{ share|decimal(1) }} %</span>
                                 </div>
                                 <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100"><div class="h-full rounded-full" style="width: {{ share|round(1) }}%; background: {{ row.member ? row.member.color : '#64748b' }}"></div></div>
                             </div>
@@ -70,8 +70,8 @@
                                         <td class="px-3 py-2.5 text-right tabular-nums">{{ ui.eur(row.transfers) }}</td>
                                         <td class="px-3 py-2.5 text-right tabular-nums">{{ ui.eur(row.income_on_common) }}</td>
                                         <td class="px-3 py-2.5 text-right font-semibold tabular-nums">{{ ui.eur(row.contribution) }}</td>
-                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ row.share is not null ? row.share|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
-                                        <td class="px-3 py-2.5 text-right tabular-nums text-slate-500">{{ row.expected_share is not null ? row.expected_share|number_format(1, ',', ' ') ~ ' %' : '—' }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums">{{ row.share is not null ? row.share|decimal(1) ~ ' %' : '—' }}</td>
+                                        <td class="px-3 py-2.5 text-right tabular-nums text-slate-500">{{ row.expected_share is not null ? row.expected_share|decimal(1) ~ ' %' : '—' }}</td>
                                         <td class="px-5 py-2.5 text-right font-semibold tabular-nums {{ row.gap is not null ? ui.tone(row.gap) : '' }}">{{ row.gap is not null ? ui.eur(row.gap, true) : '—' }}</td>
                                     </tr>
                                 {% endfor %}
@@ -92,10 +92,10 @@
                 <h2 class="border-b border-slate-200 px-5 py-4 text-base font-semibold">Personnes du foyer</h2>
                 <div class="divide-y divide-slate-100">
                     {% for member in members %}
-                        <details class="group">
-                            <summary class="flex cursor-pointer items-center justify-between gap-3 px-5 py-3 text-sm max-md:min-h-[2.75rem]">
+                        <details class="group"{{ typed.member|default('') == member.publicId ? ' open' }}>
+                            <summary class="flex cursor-pointer items-center justify-between gap-3 px-5 py-3 text-sm touch:min-h-[2.75rem]">
                                 <span class="flex items-center gap-2 font-medium text-slate-900"><span class="h-2.5 w-2.5 rounded-full" style="background: {{ member.color }}"></span>{{ member.name }}</span>
-                                <span class="text-xs text-slate-500">{{ member.sharePercent is not null ? 'part attendue ' ~ member.sharePercent|number_format(0, ',', ' ') ~ ' %' : 'part égale' }} · modifier</span>
+                                <span class="text-xs text-slate-500">{{ member.sharePercent is not null ? 'part attendue ' ~ member.sharePercent|decimal(0) ~ ' %' : 'part égale' }} · modifier</span>
                             </summary>
                             <div class="space-y-3 border-t border-slate-100 bg-slate-50 px-5 py-4">
                                 {{ include('bank/_member_form.html.twig', {member: member}) }}

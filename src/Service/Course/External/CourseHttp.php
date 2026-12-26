@@ -6,9 +6,10 @@ use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
 /**
- * Appels HTTP de la partie Courses vers les services ouverts. Un seul endroit pour l'en-tete
- * d'identification (un nom de logiciel generique: aucune donnee personnelle), le delai d'attente et
- * la transformation des erreurs en message lisible.
+ * Appels HTTP de la partie Courses vers les services ouverts.
+ *
+ * Un seul endroit pour l'en-tete d'identification (un nom de logiciel generique: aucune donnee personnelle), le delai
+ * d'attente et la transformation des erreurs en message lisible.
  */
 final class CourseHttp
 {

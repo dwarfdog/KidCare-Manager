@@ -23,11 +23,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Support\Readable;
 
 /**
- * Unite de comparaison d'un produit: le champ « Unite de comparaison » de « Modifier le produit » regle celle de
- * son nom usuel (ou, sans nom usuel, celle de l'article), « Vendu » garde son role, et un article qui porte sa
- * propre unite la passe a son nom usuel. Tout est invente.
+ * Unite de comparaison: elle se regle a un seul endroit, le bloc « Prix et unités » de la fiche du type de produit (ou,
+ * sans type, de la fiche de l'article), jamais sur « Modifier le produit »; « Vendu » garde son role, et un article qui
+ * porte sa propre unite la passe au type qu'il rejoint.
+ *
+ * Tout est invente.
  */
 final class CourseCompareUnitTest extends WebTestCase
 {
@@ -46,7 +49,7 @@ final class CourseCompareUnitTest extends WebTestCase
         $schemaTool->createSchema($metadata);
     }
 
-    public function testTheFieldDrivesTheUsualNameAndMarksItAsTheUsersChoice(): void
+    public function testTheProductFormNoLongerSetsTheComparison(): void
     {
         [$user, $category] = $this->fixture('champ');
         $group = $this->group($user, 'Sauce soja');
@@ -58,49 +61,36 @@ final class CourseCompareUnitTest extends WebTestCase
         $this->client->loginUser($user);
         $url = '/courses/products/' . $sauce->getPublicId() . '/edit';
 
-        // Automatique: sixieme choix affiche et choisi, avec le nombre d'articles (les archives ne comptent pas).
+        // Aucun champ de comparaison ici: une phrase dit le reglage du type et renvoie a sa fiche.
         $crawler = $this->client->request('GET', $url);
         self::assertResponseIsSuccessful();
-        self::assertSame(['À la pièce', 'Au kilo (kg)', 'Au gramme (g)', 'Au litre (l)', 'Au millilitre (ml)', 'Réglée sur la fiche : automatique'], $crawler->filter('#course_product_compareUnit option')->each(static fn ($o): string => $o->text()));
-        self::assertSame('keep', $crawler->filter('#course_product_compareUnit option[selected]')->attr('value'));
-        self::assertStringContainsString('S\'applique aux 2 articles de « Sauce soja ».', $crawler->text());
+        self::assertCount(0, $crawler->filter('#course_product_compareUnit'));
+        self::assertStringContainsString('Les prix du type « Sauce soja » se comparent d\'après le contenu de chaque paquet (aucun réglage choisi).', $crawler->filter('main')->text());
+        self::assertStringContainsString('Ce réglage n\'existe qu\'à un endroit, pour tous les articles du type', $crawler->filter('main')->text());
         self::assertStringStartsWith('Vendu', trim($crawler->filter('label[for=course_product_defaultUnit]')->text()));
 
-        // Enregistrer sans toucher: rien ne change, rien n'est verrouille.
-        $this->client->submit($crawler->selectButton('Enregistrer')->form());
+        // Enregistrer, meme en changeant « Vendu »: la comparaison du type ne bouge pas, rien n'est verrouille.
+        $form = $crawler->selectButton('Enregistrer')->form();
+        $form['course_product[defaultUnit]'] = 'l';
+        $this->client->submit($form);
         $group = $this->reload($group);
         self::assertSame([null, false], [$group->getCompareUnit(), $group->isCompareByUser()]);
+        self::assertSame('l', static::getContainer()->get(CourseProductRepository::class)->find($sauce->getId())->getDefaultUnit());
 
-        // Au millilitre: stocke au litre, et c'est le choix de l'utilisateur.
-        $crawler = $this->client->request('GET', $url);
-        $form = $crawler->selectButton('Enregistrer')->form();
-        $form['course_product[compareUnit]'] = 'ml';
-        $this->client->submit($form);
+        // Sur la fiche du type: le reglage vaut pour ses deux articles (les archives ne comptent pas).
+        $crawler = $this->client->request('GET', '/courses/card/g' . $group->getPublicId(), [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertStringContainsString('vaut pour les 2 articles de ce type', $crawler->text());
+        self::assertCount(0, $crawler->filter('input[name="compareUnit"][checked]'), 'Aucun réglage choisi : aucun n\'est coché d\'office.');
+        $token = (string) $crawler->filter('input[name="_token"]')->first()->attr('value');
+        $this->client->request('POST', '/courses/card/g' . $group->getPublicId() . '/settings', ['_token' => $token, 'compareUnit' => 'l'], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        self::assertResponseIsSuccessful();
         $group = $this->reload($group);
         self::assertSame(['l', true], [$group->getCompareUnit(), $group->isCompareByUser()]);
         $crawler = $this->client->request('GET', $url);
-        self::assertSame('l', $crawler->filter('#course_product_compareUnit option[selected]')->attr('value'));
-        self::assertCount(5, $crawler->filter('#course_product_compareUnit option'));
-
-        // Au gramme: stocke au kilo; « Vendu » (ml ici) ne touche pas a la comparaison.
-        $form = $crawler->selectButton('Enregistrer')->form();
-        $form['course_product[compareUnit]'] = 'g';
-        $form['course_product[defaultUnit]'] = 'ml';
-        $this->client->submit($form);
-        $group = $this->reload($group);
-        self::assertSame(['kg', true], [$group->getCompareUnit(), $group->isCompareByUser()]);
-        self::assertSame('ml', static::getContainer()->get(CourseProductRepository::class)->find($sauce->getId())->getDefaultUnit());
-
-        // « Vendu » seul: la comparaison reste ce qu'elle etait.
-        $crawler = $this->client->request('GET', $url);
-        self::assertSame('kg', $crawler->filter('#course_product_compareUnit option[selected]')->attr('value'));
-        $form = $crawler->selectButton('Enregistrer')->form();
-        $form['course_product[defaultUnit]'] = 'piece';
-        $this->client->submit($form);
-        self::assertSame('kg', $this->reload($group)->getCompareUnit());
+        self::assertStringContainsString('Les prix du type « Sauce soja » se comparent au litre.', $crawler->filter('main')->text());
     }
 
-    public function testAnUnchangedValueDoesNotLockTheChoiceMadeByClaude(): void
+    public function testSavingTheProductFormDoesNotLockTheChoiceMadeByClaude(): void
     {
         [$user, $category] = $this->fixture('claude');
         $group = $this->group($user, 'Lait')->setCompare('l');
@@ -111,22 +101,19 @@ final class CourseCompareUnitTest extends WebTestCase
         $this->client->loginUser($user);
 
         $crawler = $this->client->request('GET', '/courses/products/' . $milk->getPublicId() . '/edit');
-        self::assertStringContainsString('S\'applique au seul article de « Lait » pour l\'instant.', $crawler->text());
-        $form = $crawler->selectButton('Enregistrer')->form();
-        $form['course_product[compareUnit]'] = 'l';
-        $this->client->submit($form);
+        $this->client->submit($crawler->selectButton('Enregistrer')->form());
         $group = $this->reload($group);
-        self::assertSame(['l', false], [$group->getCompareUnit(), $group->isCompareByUser()], 'Une valeur identique a celle affichee ne verrouille pas le choix de Claude.');
+        self::assertSame(['l', false], [$group->getCompareUnit(), $group->isCompareByUser()], 'Enregistrer un article ne verrouille pas le choix de Claude pour son type.');
 
-        // Unite comptee: le sixieme choix porte le nom compte, et l'enregistrement ne change rien.
+        // A l'unite, avec le nom de l'unite: dit en clair, et l'enregistrement ne change rien.
         $crawler = $this->client->request('GET', '/courses/products/' . $egg->getPublicId() . '/edit');
-        self::assertSame('Réglée sur la fiche : à l\'unité comptée (œuf)', $crawler->filter('#course_product_compareUnit option[selected]')->text());
+        self::assertStringContainsString('Les prix du type « Oeufs » se comparent à l\'unité (par œuf).', $crawler->filter('main')->text());
         $this->client->submit($crawler->selectButton('Enregistrer')->form());
         $eggs = $this->reload($eggs);
         self::assertSame(['unit', 'œuf', false], [$eggs->getCompareUnit(), $eggs->getCompareLabel(), $eggs->isCompareByUser()]);
     }
 
-    public function testAnArticleWithoutUsualNameKeepsItsUnitAndTheCatalogueUsesIt(): void
+    public function testAnArticleWithoutTypeKeepsItsUnitAndTheCatalogueUsesIt(): void
     {
         [$user, $category] = $this->fixture('sans');
         $store = $this->store($user, 'Lidl Exempleville');
@@ -134,35 +121,39 @@ final class CourseCompareUnitTest extends WebTestCase
         $this->receipt($user, $store, '2026-10-03', [['SIROP 500ML', $article, 2.00]]);
         $this->entityManager->flush();
         $this->client->loginUser($user);
-        $url = '/courses/products/' . $article->getPublicId() . '/edit';
+        $key = 'p' . $article->getPublicId();
 
-        $crawler = $this->client->request('GET', $url);
-        self::assertSame('Automatique', $crawler->filter('#course_product_compareUnit option[selected]')->text());
-        self::assertStringContainsString('Gardée sur cet article ; elle passera à son nom usuel quand il en aura un.', $crawler->text());
+        // Le formulaire ne pose rien; le reglage se fait sur la fiche de l'article, dans le meme bloc que pour un type.
+        $crawler = $this->client->request('GET', '/courses/products/' . $article->getPublicId() . '/edit');
+        self::assertStringContainsString('Cet article n\'a pas de type de produit : il a son propre réglage', $crawler->filter('main')->text());
         $this->client->submit($crawler->selectButton('Enregistrer')->form());
         self::assertNull($this->product_($article)->getCompareUnit(), 'Enregistrer sans toucher ne pose rien.');
 
-        $form = $this->client->request('GET', $url)->selectButton('Enregistrer')->form();
-        $form['course_product[compareUnit]'] = 'ml';
-        $this->client->submit($form);
+        $crawler = $this->client->request('GET', '/courses/card/' . $key, [], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+        $token = (string) $crawler->filter('input[name="_token"]')->first()->attr('value');
+        $set = function (string $unit) use ($key, $token): void {
+            $this->client->request('POST', '/courses/card/' . $key . '/settings', ['_token' => $token, 'compareUnit' => $unit], [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']);
+            self::assertResponseIsSuccessful();
+        };
+        $set('l');
         self::assertSame('l', $this->product_($article)->getCompareUnit());
         $this->entityManager->clear();
         $catalog = static::getContainer()->get(CourseCatalog::class);
-        $entry = $catalog->entry($this->entityManager->getRepository(User::class)->find($user->getId()), 'p' . $article->getPublicId());
+        $catalog->reset();
+        $entry = $catalog->entry($this->entityManager->getRepository(User::class)->find($user->getId()), $key);
         self::assertSame(['l', 4.0], [$entry['unit'], round($entry['byStore'][(int) $store->getId()]['compare']['price'], 2)]);
 
         // Au kilo: le contenu en millilitres ne s'y ramene pas.
-        $form = $this->client->request('GET', $url)->selectButton('Enregistrer')->form();
-        $form['course_product[compareUnit]'] = 'kg';
-        $this->client->submit($form);
+        $set('kg');
         self::assertSame('kg', $this->product_($article)->getCompareUnit());
         $this->entityManager->clear();
+        $catalog = static::getContainer()->get(CourseCatalog::class);
         $catalog->reset();
-        $entry = $catalog->entry($this->entityManager->getRepository(User::class)->find($user->getId()), 'p' . $article->getPublicId());
+        $entry = $catalog->entry($this->entityManager->getRepository(User::class)->find($user->getId()), $key);
         self::assertSame(['kg', 1], [$entry['unit'], $entry['missing']]);
     }
 
-    public function testTheUnitPassesToTheUsualNameWithTheConflictRule(): void
+    public function testTheUnitPassesToTheTypeWithTheConflictRule(): void
     {
         [$user, $category] = $this->fixture('transfert');
         $organizer = static::getContainer()->get(CourseProductOrganizer::class);
@@ -173,17 +164,17 @@ final class CourseCompareUnitTest extends WebTestCase
         $third = $this->product($user, 'C', $category, null)->setCompareUnit('piece');
         $this->entityManager->flush();
 
-        // Nom usuel regle par Claude: le choix de l'utilisateur (porte par l'article) passe devant.
+        // Type regle par Claude: l'unite choisie a la main (portee par l'article) est prioritaire.
         $organizer->assign($user, $first, 'Sauce');
         self::assertSame(['l', true, null], [$byClaude->getCompareUnit(), $byClaude->isCompareByUser(), $first->getCompareUnit()]);
-        // Nom usuel regle par l'utilisateur: le sien reste, l'unite de l'article est effacee.
+        // Type regle a la main: son unite reste, celle de l'article est effacee.
         $organizer->assign($user, $second, 'Sirop');
         self::assertSame(['l', true, null], [$byUser->getCompareUnit(), $byUser->isCompareByUser(), $second->getCompareUnit()]);
-        // Nom usuel nouveau: il prend l'unite de l'article.
+        // Type nouveau: il prend l'unite de l'article (« à la pièce » se lit « à l'unité »).
         $group = $organizer->assign($user, $third, 'Pain');
-        self::assertSame(['piece', true, null], [$group->getCompareUnit(), $group->isCompareByUser(), $third->getCompareUnit()]);
+        self::assertSame(['unit', true, null], [$group->getCompareUnit(), $group->isCompareByUser(), $third->getCompareUnit()]);
 
-        // Fusion: la fiche gardee, sans nom usuel ni unite, reprend celle de l'autre.
+        // Fusion: la fiche gardee, sans type ni unite, reprend celle de l'autre.
         $manager = static::getContainer()->get(CourseProductManager::class);
         $target = $this->product($user, 'D', $category, null);
         $source = $this->product($user, 'E', $category, null)->setCompareUnit('kg');
@@ -192,7 +183,7 @@ final class CourseCompareUnitTest extends WebTestCase
         self::assertSame('kg', $target->getCompareUnit());
     }
 
-    public function testAnArticleLeavingItsUsualNameKeepsItsUnit(): void
+    public function testAnArticleLeavingItsTypeKeepsItsUnit(): void
     {
         [$user, $category] = $this->fixture('depart');
         $organizer = static::getContainer()->get(CourseProductOrganizer::class);
@@ -201,19 +192,20 @@ final class CourseCompareUnitTest extends WebTestCase
         $this->product($user, 'SAUCE B', $category, $byClaude);
         $this->entityManager->flush();
 
-        // Nom usuel retire: l'article garde l'unite, meme choisie par Claude.
+        // Type retire: l'article garde l'unite, meme posee par un traitement automatique, avec son origine.
         $organizer->assign($user, $article, '');
         self::assertNull($article->getGroup());
         self::assertSame('l', $article->getCompareUnit());
-        self::assertSame(['l', false], [$byClaude->getCompareUnit(), $byClaude->isCompareByUser()], 'Le nom usuel quitte ne change pas.');
+        self::assertSame(['l', false], [$byClaude->getCompareUnit(), $byClaude->isCompareByUser()], 'Le type quitté ne change pas.');
 
-        // Plus tard, un autre nom usuel regle par Claude: l'unite gardee compte comme le choix de l'utilisateur.
+        // Plus tard, un autre type regle lui aussi par un traitement automatique: a origine egale, l'unite du type
+        // reste.
         $other = $this->group($user, 'Condiment')->setCompare('kg');
         $this->entityManager->flush();
         $organizer->assign($user, $article, 'Condiment');
-        self::assertSame(['l', true, null], [$other->getCompareUnit(), $other->isCompareByUser(), $article->getCompareUnit()]);
+        self::assertSame(['kg', false, null], [$other->getCompareUnit(), $other->isCompareByUser(), $article->getCompareUnit()]);
 
-        // Par le formulaire: effacer le nom usuel garde aussi l'unite.
+        // Par le formulaire: effacer le type garde aussi l'unite.
         $kept = $this->product($user, 'SAUCE C', $category, $byClaude);
         $this->entityManager->flush();
         $this->client->loginUser($user);
@@ -225,32 +217,31 @@ final class CourseCompareUnitTest extends WebTestCase
         self::assertSame('l', $kept->getCompareUnit());
     }
 
-    public function testTheFormTransfersThenAppliesTheExplicitChoiceToTheNewUsualName(): void
+    public function testTheFormTransfersTheUnitOfTheArticleToTheTypeItJoins(): void
     {
         [$user, $category] = $this->fixture('forme');
         $group = $this->group($user, 'Sauce')->setCompare('kg');
         $this->product($user, 'DEJA LA', $category, $group);
         $article = $this->product($user, 'NOUVEAU', $category, null)->setCompareUnit('l');
-        $other = $this->product($user, 'AUTRE', $category, null)->setCompareUnit('l');
+        $other = $this->product($user, 'AUTRE', $category, null)->setCompareUnit('unit', 'bouteille');
         $this->entityManager->flush();
         $this->client->loginUser($user);
         $url = '/courses/products/' . $article->getPublicId() . '/edit';
 
-        // Nom usuel seul: l'unite de l'article passe au nom usuel (choix de l'utilisateur contre celui de Claude).
+        // Type existant: l'unite de l'article passe au type (saisie manuelle contre reglage de Claude).
         $form = $this->client->request('GET', $url)->selectButton('Enregistrer')->form();
         $form['course_product[usualName]'] = 'Sauce';
         $this->client->submit($form);
         $group = $this->reload($group);
         self::assertSame(['l', true, null], [$group->getCompareUnit(), $group->isCompareByUser(), $this->product_($article)->getCompareUnit()]);
 
-        // Nouveau nom usuel ET unite changee dans la meme saisie: le choix explicite s'applique au nom obtenu.
+        // Type nouveau: il prend l'unite de l'article, avec le nom de l'unite.
         $form = $this->client->request('GET', '/courses/products/' . $other->getPublicId() . '/edit')->selectButton('Enregistrer')->form();
         $form['course_product[usualName]'] = 'Sirop';
-        $form['course_product[compareUnit]'] = 'g';
         $this->client->submit($form);
-        $sirop = static::getContainer()->get(CourseProductGroupRepository::class)->findOneBy(['user' => $user, 'archivedAt' => null, 'compareUnit' => 'kg']);
+        $sirop = static::getContainer()->get(CourseProductGroupRepository::class)->findOneBy(['user' => $user, 'archivedAt' => null, 'compareUnit' => 'unit']);
         self::assertNotNull($sirop);
-        self::assertSame(['Sirop', true, null], [$this->encryption->decrypt($sirop->getEncryptedName()), $sirop->isCompareByUser(), $this->product_($other)->getCompareUnit()]);
+        self::assertSame(['Sirop', 'bouteille', true, null, null], [$this->encryption->decrypt($sirop->getEncryptedName()), $sirop->getCompareLabel(), $sirop->isCompareByUser(), $this->product_($other)->getCompareUnit(), $this->product_($other)->getCompareLabel()]);
     }
 
     public function testSoldByKeepsItsRoleOnTheShelfPriceAndTheWeighedFlag(): void
@@ -265,12 +256,43 @@ final class CourseCompareUnitTest extends WebTestCase
 
         $crawler = $this->client->request('GET', '/courses');
         $config = json_decode($crawler->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR);
-        self::assertTrue($config['catalog']['items'][0]['weighed']);
+        // « Vendu au kilo » dans la fiche, mais le ticket l'a vendu a la piece: un ajout a la liste demande un paquet.
+        self::assertFalse($config['catalog']['items'][0]['weighed']);
         // Sans unite donnee, le prix vu en rayon se range dans l'unite « Vendu ».
         $this->client->request('POST', '/courses/products/' . $flour->getPublicId() . '/shelf-price', [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CSRF_TOKEN' => $config['token']], (string) json_encode(['store' => $store->getPublicId(), 'price' => '1,10']));
         self::assertResponseIsSuccessful();
         self::assertSame('kg', $this->entityManager->getConnection()->fetchOne("SELECT unit FROM course_price_observation WHERE source = 'shelf'"));
         self::assertSame('kg', $this->reload($group)->getCompareUnit());
+        // Son dernier prix est au kilo: il est vendu au poids, et s'ajoute par kilo.
+        $config = json_decode($this->client->request('GET', '/courses')->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR);
+        self::assertSame([true, 'kg'], [$config['catalog']['items'][0]['weighed'], $config['catalog']['items'][0]['unitCode']]);
+    }
+
+    public function testATypeSoldBothWaysIsAddedAsItWasLastBought(): void
+    {
+        [$user, $category] = $this->fixture('deuxfacons');
+        $store = $this->store($user, 'Lidl Exempleville');
+        $group = $this->group($user, 'Banane')->setCompare('kg');
+        $loose = $this->product($user, 'BANANE VRAC', $category, $group);
+        $packed = $this->product($user, 'BANANES SACHET', $category, $group)->setPackageQuantity(1)->setContentUnit('kg');
+        $weighed = $this->receipt($user, $store, '2026-10-03', [['BANANE VRAC', $loose, 1.99]]);
+        $weighed->getLines()->first()->setUnit('kg');
+        $this->receipt($user, $store, '2026-10-10', [['BANANES SACHET', $packed, 1.50]]);
+        $this->entityManager->flush();
+        $this->client->loginUser($user);
+        $added = function (): array {
+            $config = json_decode($this->client->request('GET', '/courses')->filter('#course-shop-config')->text(), true, 512, JSON_THROW_ON_ERROR);
+
+            return [$config['catalog']['items'][0]['weighed'], $config['catalog']['items'][0]['unitCode']];
+        };
+        self::assertSame([false, 'kg'], $added(), 'Le dernier achat est un sachet.');
+
+        // Rachetees en vrac depuis, dans le meme magasin: au kilo.
+        $loose = $this->product_($loose);
+        $again = $this->receipt($loose->getUser() ?? self::fail('Compte absent.'), $this->entityManager->getRepository(CourseStore::class)->find($store->getId()), '2026-10-17', [['BANANE VRAC', $loose, 2.09]]);
+        $again->getLines()->first()->setUnit('kg');
+        $this->entityManager->flush();
+        self::assertSame([true, 'kg'], $added());
     }
 
     public function testTheCompletionPageSaysWhyATicketContentOfTheOtherFamilyBlocks(): void
@@ -324,7 +346,7 @@ final class CourseCompareUnitTest extends WebTestCase
         static::getContainer()->get(CourseCategorySeeder::class)->ensureForUser($user);
         $this->entityManager->flush();
 
-        return [$user, static::getContainer()->get(CourseCategoryRepository::class)->findOneBy(['user' => $user, 'name' => 'Épicerie salée'])];
+        return [$user, Readable::one(static::getContainer()->get(CourseCategoryRepository::class), 'name', 'Épicerie salée', ['user' => $user])];
     }
 
     private function store(User $user, string $name): CourseStore

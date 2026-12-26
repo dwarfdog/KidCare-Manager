@@ -15,11 +15,9 @@
 set -Eeuo pipefail
 umask 022
 
-# ---------------------------------------------------------------------------------------------------
-# Réglages
-# ---------------------------------------------------------------------------------------------------
+# Reglages.
 APP_DIR=/var/www/html
-# Adresse IPv4 fixe du Pi sur le réseau local (réseau en /24), à renseigner avant le lancement.
+# Adresse IPv4 fixe du Pi sur le reseau local (reseau en /24), a renseigner avant le lancement.
 IP_PI=""
 NOM_HOTE=maisonnee
 NOM_MDNS=maisonnee.local
@@ -35,8 +33,8 @@ fi
 PREFIXE_RESEAU=${IP_PI%.*}.
 RESEAU=${PREFIXE_RESEAU}0/24
 
-# Paquets : PHP 8.4 et ses extensions, serveur web, outils des tickets (fr, de, HEIC),
-# pare-feu, nom maisonnee.local, mises à jour automatiques, outils de vérification.
+# Paquets: PHP 8.4 et ses extensions, serveur web, outils des tickets (fr, de, HEIC),
+# pare-feu, nom maisonnee.local, mises a jour automatiques, outils de verification.
 PAQUETS=(
   php8.4-cli php8.4-fpm php8.4-opcache php8.4-sqlite3 php8.4-intl php8.4-mbstring
   php8.4-gd php8.4-zip php8.4-xml php8.4-curl
@@ -45,14 +43,14 @@ PAQUETS=(
   sqlite3 unzip curl cron logrotate unattended-upgrades
 )
 
-# Variables reprises du .env.local du PC, telles quelles : secrets et réglages communs.
+# Variables reprises du .env.local du PC, telles quelles: secrets et reglages communs.
 VARIABLES_REPRISES=(
   APP_SECRET BANK_ENCRYPTION_KEY DOCUMENT_ENCRYPTION_KEY CLAUDE_API_KEY ADMIN_ACCOUNT
   APP_CURRENCY CARE_DEFAULT_START CARE_DEFAULT_END CARE_DEFAULT_MEALS MAILER_FROM
   REGISTRATION_EMAIL_VERIFICATION_REQUIRED EMAIL_VERIFICATION_GRACE_DAYS MESSENGER_TRANSPORT_DSN
 )
 VARIABLES_OBLIGATOIRES=(APP_SECRET BANK_ENCRYPTION_KEY DOCUMENT_ENCRYPTION_KEY)
-# Valeurs propres au Pi, imposées quelle que soit la valeur du PC.
+# Valeurs propres au Pi, imposees quelle que soit la valeur du PC.
 VALEURS_PI=(
   'APP_ENV=prod'
   'APP_DEBUG=0'
@@ -60,7 +58,7 @@ VALEURS_PI=(
   'DATABASE_SQLITE_WAL=1'
   'LOCK_DSN=flock:///var/www/html/var/lock'
   'TESSERACT_BINARY_PATH=/usr/bin/tesseract'
-  'TESSERACT_LANGUAGES=fra'
+  'TESSERACT_LANGUAGES=fra,deu'
   'GHOSTSCRIPT_BINARY_PATH=/usr/bin/gs'
   'MAILER_DSN=null://null'
   'TRUSTED_PROXIES='
@@ -74,16 +72,14 @@ ESSAI=0
 ANCIEN=""
 declare -A PC_VALEUR=()
 
-# ---------------------------------------------------------------------------------------------------
-# Affichage
-# ---------------------------------------------------------------------------------------------------
+# Affichage.
 etape() { printf '\n=== %s ===\n' "$*"; }
 info() { printf '      %s\n' "$*"; }
 ok() { printf '  OK  %s\n' "$*"; }
 attention() { printf '  !!  %s\n' "$*"; }
 erreur() { printf '\nERREUR : %s\n' "$*" >&2; exit 1; }
 
-# Exécute une commande, ou l'affiche seulement en mode essai.
+# Execute une commande, ou l'affiche seulement en mode essai.
 faire() {
   if (( ESSAI )); then
     printf '  [essai] %s\n' "$*"
@@ -92,7 +88,7 @@ faire() {
   fi
 }
 
-# ecrire CHEMIN MODE PROPRIÉTAIRE : écrit l'entrée standard dans le fichier (remplacement d'un bloc).
+# ecrire CHEMIN MODE PROPRIETAIRE: ecrit l'entree standard dans le fichier (remplacement d'un bloc).
 ecrire() {
   local chemin=$1 mode=$2 proprio=$3 contenu dossier
   contenu=$(cat)
@@ -110,15 +106,13 @@ ecrire() {
   mv -f "$chemin.maisonnee-tmp" "$chemin"
 }
 
-# Empreinte d'une valeur : 12 premiers caractères du SHA-256, guillemets retirés. Même calcul que
-# deploy/pc/preparer-paquet.sh sur le PC : les deux affichages se comparent directement.
+# Empreinte d'une valeur: 12 premiers caracteres du SHA-256, guillemets retires. Meme calcul que
+# deploy/pc/preparer-paquet.sh sur le PC: les deux affichages se comparent directement.
 empreinte() {
   printf '%s' "$1" | tr -d "\"'\r\n" | sha256sum | cut -c1-12
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Lecture du .env.local du PC (sans jamais afficher une valeur)
-# ---------------------------------------------------------------------------------------------------
+# Lecture du .env.local du PC (sans jamais afficher une valeur).
 lire_env_pc() {
   local fichier=$1 ligne cle valeur n=0 guillemet nb
   PC_VALEUR=()
@@ -157,7 +151,7 @@ controler_env_pc() {
   done
 }
 
-# Le .env.local du Pi, écrit sur la sortie standard.
+# Le .env.local du Pi, ecrit sur la sortie standard.
 generer_env() {
   local cle
   printf '%s\n' \
@@ -176,7 +170,7 @@ generer_env() {
   printf '%s\n' "###< Propres au Pi"
 }
 
-# Noms (jamais les valeurs) : ce qui est repris, remplacé, laissé de côté.
+# Noms (jamais les valeurs): ce qui est repris, remplace, laisse de cote.
 rapport_env_pc() {
   local cle reprises=() absentes=() remplacees=() ignorees=() imposee connue
   for cle in "${VARIABLES_REPRISES[@]}"; do
@@ -210,20 +204,19 @@ afficher_empreintes() {
   done
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Certificat HTTPS local (aussi installé seul : /usr/local/sbin/maisonnee-certificat)
-# ---------------------------------------------------------------------------------------------------
+# Certificat HTTPS local (aussi installe seul: /usr/local/sbin/maisonnee-certificat).
+#
 # creer_certificats DOSSIER_TLS DOSSIER_PAGE [--renouveler]
-# Crée l'autorité locale (une seule fois, 10 ans), limitée à maisonnee.local et à IP_PI : même
-# volée, sa clé ne pourrait signer pour aucun autre site. Crée ou renouvelle le certificat du site
-# (2 ans). À chaque appel, le certificat du site est refait s'il manque, s'il lui reste moins de 60 jours
-# ou si l'autorité ne le valide pas ; --renouveler le refait tout de suite. Les appareils gardent
-# l'autorité.
+#
+# Cree l'autorite locale (une seule fois, 10 ans), limitee a maisonnee.local et a IP_PI: meme volee, sa cle ne pourrait
+# signer pour aucun autre site. Cree ou renouvelle le certificat du site (2 ans). A chaque appel, le certificat du site
+# est refait s'il manque, s'il lui reste moins de 60 jours ou si l'autorite ne le valide pas; --renouveler le refait
+# tout de suite. Les appareils gardent l'autorite.
 creer_certificats() {
   local tls=$1 page=$2 forcer=0 renouveler=0 nom=maisonnee.local ip=$IP_PI masque sha256 sha1 fin
   if [[ ${3:-} == --renouveler ]]; then forcer=1; fi
-  # Dossier parent créé AVANT le masque 077 : nginx (page du certificat) et www-data (env.local) doivent
-  # pouvoir le traverser. Créé sous le masque 077, il serait en 700 et la page répondrait 404.
+  # Dossier parent cree avant le masque 077: nginx (page du certificat) et www-data (env.local) doivent
+  # pouvoir le traverser. Cree sous le masque 077, il serait en 700 et la page repondrait 404.
   install -d -m 755 "$(dirname "$tls")" "$(dirname "$page")"
   masque=$(umask)
   umask 077
@@ -273,7 +266,7 @@ creer_certificats() {
   fi
   chmod 600 "$tls/ca.key" "$tls/site.key"
   chmod 644 "$tls/ca.crt" "$tls/site.crt"
-  # Page http : le certificat d'autorité à installer sur chaque appareil.
+  # Page http: le certificat d'autorite a installer sur chaque appareil.
   umask 022
   mkdir -p "$page"
   chmod 755 "$page"
@@ -295,9 +288,7 @@ creer_certificats() {
   umask "$masque"
 }
 
-# ---------------------------------------------------------------------------------------------------
-# 0. Contrôles (rien n'est modifié)
-# ---------------------------------------------------------------------------------------------------
+# 0. Controles (rien n'est modifie).
 controles() {
   etape "0. Contrôles avant de commencer (rien n'est modifié)"
   if [[ $EUID -ne 0 ]]; then erreur "Lancez le script avec sudo : sudo bash $0"; fi
@@ -313,7 +304,7 @@ controles() {
     erreur "Adresse $IP_PI/24 introuvable sur le Pi (trouvé : $(tr '\n' ' ' <<<"$adresses")). Le certificat et le pare-feu en dépendent."
   fi
   ok "Adresse $IP_PI, réseau $RESEAU"
-  # Une session SSH ouverte depuis un autre réseau serait coupée par le pare-feu.
+  # Une session SSH ouverte depuis un autre reseau serait coupee par le pare-feu.
   while read -r pair; do
     if [[ -z $pair ]]; then continue; fi
     pair=${pair%:*}
@@ -353,8 +344,8 @@ controles() {
   if ! command -v composer >/dev/null; then erreur "Composer est introuvable sur le Pi (attendu : /usr/local/bin/composer)."; fi
   ok "Composer présent : $(command -v composer)"
 
-  # Sortie lue en entier avant la recherche : avec pipefail, « commande | grep -q » échoue quand grep
-  # s'arrête avant la fin de la sortie (la commande reçoit SIGPIPE).
+  # Sortie lue en entier avant la recherche: avec pipefail, « commande | grep -q » echoue quand grep
+  # s'arrete avant la fin de la sortie (la commande recoit SIGPIPE).
   local politique
   politique=$(apt-cache policy php8.4-cli 2>&1 || true)
   if ! grep -Eq 'Candidate: [0-9]' <<<"$politique"; then
@@ -406,9 +397,7 @@ confirmer() {
   if [[ $reponse != OUI ]]; then erreur "Préparation abandonnée : rien n'a été modifié."; fi
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Étapes
-# ---------------------------------------------------------------------------------------------------
+# Etapes.
 etape_mise_a_niveau() {
   etape "1. Mise à niveau du système"
   faire apt-get update
@@ -429,7 +418,11 @@ etape_paquets() {
   fi
   ok "PHP $(php8.4 -r 'echo PHP_VERSION;') et ses extensions"
   langues=$(tesseract --list-langs 2>/dev/null)
-  if ! grep -qx fra <<<"$langues" || ! grep -qx deu <<<"$langues"; then erreur "Tesseract : langue fra ou deu absente."; fi
+  for m in fra deu; do
+    if ! grep -qx "$m" <<<"$langues"; then
+      erreur "Tesseract n'a pas la langue $m alors que le paquet tesseract-ocr-$m vient d'être demandé. Langues trouvées : $(tr '\n' ' ' <<<"$langues")"
+    fi
+  done
   for c in gs heif-convert sqlite3 ufw avahi-resolve nginx; do
     if ! command -v "$c" >/dev/null; then erreur "Commande absente : $c"; fi
   done
@@ -438,8 +431,8 @@ etape_paquets() {
 
 etape_php_defaut() {
   etape "3. PHP 8.4 par défaut"
-  # Indispensable : l'application lance « php » (Symfony PhpExecutableFinder) pour lire les tickets en
-  # arrière-plan. Avec une version antérieure de PHP, ces travaux échoueraient.
+  # Indispensable: l'application lance « php » (Symfony PhpExecutableFinder) pour lire les tickets en
+  # arriere-plan. Avec une version anterieure de PHP, ces travaux echoueraient.
   faire update-alternatives --set php /usr/bin/php8.4
   if (( ESSAI )); then return 0; fi
   if [[ $(readlink -f "$(command -v php)") != /usr/bin/php8.4 ]]; then erreur "« php » ne désigne pas PHP 8.4."; fi
@@ -457,6 +450,8 @@ memory_limit = 256M
 ; Envois : 20 Mo par fichier dans l'application.
 upload_max_filesize = 20M
 post_max_size = 25M
+; Tickets longs : nombre de champs lus par envoi (1000 par défaut).
+max_input_vars = 5000
 expose_php = Off
 ; OPcache : les fichiers ne sont pas revérifiés ; maisonnee-apres-copie recharge PHP-FPM.
 opcache.enable = 1
@@ -512,7 +507,7 @@ etape_nom() {
   else
     ok "Le Pi s'appelle déjà $NOM_HOTE"
   fi
-  # Annonce en IPv4 seulement : le pare-feu n'ouvre que le réseau IPv4 de la maison.
+  # Annonce en IPv4 seulement: le pare-feu n'ouvre que le reseau IPv4 local.
   local conf=/etc/avahi/avahi-daemon.conf
   faire sed -i -E 's/^#?[[:space:]]*use-ipv6=.*/use-ipv6=no/; s/^#?[[:space:]]*publish-aaaa-on-ipv4=.*/publish-aaaa-on-ipv4=no/' "$conf"
   faire systemctl enable avahi-daemon
@@ -558,7 +553,7 @@ etape_certificat() {
   ok "Certificat du site vérifié ; commande maisonnee-certificat installée"
 }
 
-# Code HTTP d'une adresse (000 : pas de réponse). Jusqu'à 5 essais, à une seconde d'intervalle, tant
+# Code HTTP d'une adresse (000: pas de reponse). Jusqu'a 5 essais, a une seconde d'intervalle, tant
 # que le code attendu (premier argument) n'est pas obtenu.
 code_http() {
   local attendu=$1 code="" i
@@ -571,7 +566,7 @@ code_http() {
   printf '%s' "$code"
 }
 
-# Ce que nginx sert réellement, pour comprendre une réponse inattendue (configuration seulement).
+# Ce que nginx sert reellement, pour comprendre une reponse inattendue (configuration seulement).
 diagnostic_nginx() {
   {
     printf '
@@ -590,7 +585,7 @@ etape_nginx() {
     faire cp -a /etc/nginx "$ETC/sauvegarde-nginx"
   fi
   local conf
-  # @IP_PI@ est remplacé par l'adresse du Pi à l'écriture.
+  # @IP_PI@ est remplace par l'adresse du Pi a l'ecriture.
   IFS= read -r -d '' conf <<'EOF' || true
 # Maisonnée : écrit par preparer-pi.sh (docs/installation-raspberry-pi.md, section 9).
 # nginx sert seul l'application : HTTPS sur 443 ; sur 80, la page du certificat d'autorité.
@@ -600,18 +595,28 @@ map $request_uri $maisonnee_journal {
     ~^/calendar/feed/ 0;
     default 1;
 }
+# Adresse écrite dans le journal : sans ce qui suit le « ? » (commune, position, recherche), sans code-barres.
+map $request_uri $maisonnee_adresse {
+    "~^/courses/barcode/" /courses/barcode/...;
+    "~^(?<maisonnee_chemin>[^?]*)" $maisonnee_chemin;
+}
+# Le format « combined » de nginx, sans l'adresse complète ni la page d'où l'on vient (elle porte aussi un « ? »).
+log_format maisonnee '$remote_addr - $remote_user [$time_local] "$request_method $maisonnee_adresse $server_protocol" '
+                     '$status $body_bytes_sent "-" "$http_user_agent"';
 
 # Tout autre nom que maisonnee.local et l'adresse du Pi : connexion fermée sans réponse.
 server {
     listen 80 default_server;
     server_name _;
     server_tokens off;
+    access_log /var/log/nginx/access.log maisonnee if=$maisonnee_journal;
     return 444;
 }
 server {
     listen 443 ssl http2 default_server;
     server_name _;
     server_tokens off;
+    access_log /var/log/nginx/access.log maisonnee if=$maisonnee_journal;
     ssl_certificate /etc/maisonnee/tls/site.crt;
     ssl_certificate_key /etc/maisonnee/tls/site.key;
     return 444;
@@ -622,6 +627,7 @@ server {
     listen 80;
     server_name maisonnee.local @IP_PI@;
     server_tokens off;
+    access_log /var/log/nginx/access.log maisonnee if=$maisonnee_journal;
     root /etc/maisonnee/http;
     location = / {
         try_files /index.html =404;
@@ -647,7 +653,7 @@ server {
     ssl_session_cache shared:maisonnee:5m;
     ssl_session_timeout 1d;
 
-    access_log /var/log/nginx/access.log combined if=$maisonnee_journal;
+    access_log /var/log/nginx/access.log maisonnee if=$maisonnee_journal;
 
     # Tickets et documents : 20 Mo par fichier dans l'application.
     client_max_body_size 25m;
@@ -712,8 +718,8 @@ EOF
   if (( ESSAI )); then return 0; fi
   nginx -t
   systemctl enable nginx
-  # Redémarrage complet : un rechargement (reload) est asynchrone, et juste après, des processus de
-  # la configuration précédente peuvent encore répondre (par exemple un renvoi vers un serveur arrêté : erreur 502).
+  # Redemarrage complet: un rechargement (reload) est asynchrone, et juste apres, des processus de
+  # la configuration precedente peuvent encore repondre (par exemple un renvoi vers un serveur arrete: erreur 502).
   systemctl restart nginx
   local code
   code=$(code_http 200 -H "Host: $NOM_MDNS" http://127.0.0.1/)
@@ -753,6 +759,21 @@ etape_dossier() {
   ok "$APP_DIR prêt à recevoir la copie (propriétaire www-data, groupe www-data inscriptible)"
 }
 
+# Fichier garde d'une preparation plus ancienne: la ligne des langues de lecture des tickets ecrite alors (« fra »)
+# recoit l'allemand. Une autre valeur est laissee telle quelle.
+completer_langues_de_lecture() {
+  local actuelle
+  actuelle=$(sed -n 's/^TESSERACT_LANGUAGES=//p' "$ETC/env.local" | tail -n1)
+  if [[ $(tr -d "\"'" <<<"$actuelle" | tr '+;' ',,') == fra,deu ]]; then
+    ok "Langues de lecture des tickets : fra,deu"
+  elif [[ $actuelle == fra ]]; then
+    sed 's/^TESSERACT_LANGUAGES=fra$/TESSERACT_LANGUAGES=fra,deu/' "$ETC/env.local" | ecrire "$ETC/env.local" 640 root:www-data
+    if (( ! ESSAI )); then ok "Langues de lecture des tickets : fra,deu (la ligne valait fra)"; fi
+  else
+    attention "TESSERACT_LANGUAGES vaut « ${actuelle:-rien} » dans $ETC/env.local : valeur laissée telle quelle (ce script écrit fra,deu)."
+  fi
+}
+
 etape_env() {
   etape "10. .env.local du Pi"
   if [[ -f $ENV_PC ]]; then
@@ -763,13 +784,14 @@ etape_env() {
     generer_env | ecrire "$ETC/env.local" 640 root:www-data
     info "Empreintes à comparer avec celles du PC (12 caractères) :"
     afficher_empreintes
-    # Sur une carte SD, l'effacement physique n'est pas garanti : la copie est au moins retirée.
+    # Sur une carte SD, l'effacement physique n'est pas garanti: la copie est au moins retiree.
     faire shred -u "$ENV_PC"
     if (( ! ESSAI )); then ok "Écrit dans $ETC/env.local (root:www-data, 640) ; la copie du PC est effacée"; fi
   else
     lire_env_pc "$ETC/env.local"
     ok "Gardé : $ETC/env.local. Empreintes :"
     afficher_empreintes
+    completer_langues_de_lecture
   fi
 }
 
@@ -838,8 +860,8 @@ EOF
   ok "Tâches prêtes dans $ETC/crontab-www-data (activées par maisonnee-apres-copie) ; rotation mensuelle des journaux"
 }
 
-# Adresse et suite du dépôt qui fournit la version candidate (entrée : apt-cache policy PAQUET).
-# Sortie : « https://… bookworm/main ».
+# Adresse et suite du depot qui fournit la version candidate (entree: apt-cache policy PAQUET).
+# Sortie: « https://… bookworm/main ».
 source_candidate() {
   awk '
     /Candidate:/ { candidat = $2; next }
@@ -849,7 +871,7 @@ source_candidate() {
   '
 }
 
-# Origine (champ o= du fichier Release) d'un dépôt (entrée : apt-cache policy sans paquet).
+# Origine (champ o= du fichier Release) d'un depot (entree: apt-cache policy sans paquet).
 origine_depot() {
   awk -v url="$1" -v suite="$2" '
     $2 == url && $3 == suite { trouve = 1; next }
@@ -863,8 +885,8 @@ origine_depot() {
 etape_mises_a_jour_auto() {
   etape "13. Mises à jour automatiques (sécurité Debian et PHP 8.4)"
   local politique_php source url suite politique origine
-  # « apt-cache policy php8.4-cli » donne l'adresse du dépôt de la version candidate ; « apt-cache policy »
-  # sans paquet donne, sous cette adresse, la ligne « release o=... » d'où vient l'origine.
+  # « apt-cache policy php8.4-cli » donne l'adresse du depot de la version candidate; « apt-cache policy »
+  # sans paquet donne, sous cette adresse, la ligne « release o=... » d'ou vient l'origine.
   politique_php=$(apt-cache policy php8.4-cli 2>&1 || true)
   source=$(source_candidate <<<"$politique_php")
   url=${source% *}
@@ -912,7 +934,7 @@ etape_pare_feu() {
   for p in 22 80 443; do
     faire ufw allow from "$RESEAU" to any port "$p" proto tcp comment "Maisonnee $p"
   done
-  # mDNS : sans lui, maisonnee.local ne répond pas.
+  # mDNS: sans lui, maisonnee.local ne repond pas.
   faire ufw allow from "$RESEAU" to any port 5353 proto udp comment "Maisonnee mDNS"
   faire ufw --force enable
   if (( ESSAI )); then return 0; fi
@@ -923,7 +945,7 @@ etape_pare_feu() {
 etape_commandes() {
   etape "15. Commandes de Maisonnée"
   faire install -m 755 -o root -g root "$SCRIPT_DIR/apres-copie.sh" /usr/local/sbin/maisonnee-apres-copie
-  # La commande installée reçoit l'adresse du Pi (vide dans apres-copie.sh).
+  # La commande installee recoit l'adresse du Pi (vide dans apres-copie.sh).
   faire sed -i "s/^IP_PI=\"\"\$/IP_PI=$IP_PI/" /usr/local/sbin/maisonnee-apres-copie
   if (( ESSAI )); then return 0; fi
   if ! grep -qx "IP_PI=$IP_PI" /usr/local/sbin/maisonnee-apres-copie; then erreur "L'adresse du Pi n'a pas été inscrite dans maisonnee-apres-copie."; fi

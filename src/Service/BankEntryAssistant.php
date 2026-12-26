@@ -8,9 +8,9 @@ use App\Entity\User;
 use App\Repository\BankTransactionRepository;
 
 /**
- * Aide a la saisie: retient, pour chaque libelle deja utilise, la categorie, le sens, la nature et la
- * personne choisis la derniere fois. Sert aux suggestions du formulaire, a la categorisation en serie
- * et a la categorisation des lignes venues de la banque.
+ * Aide a la saisie: retient, pour chaque libelle deja utilise, la categorie, le sens, la nature et la personne de la
+ * derniere saisie. Sert aux suggestions du formulaire, a la categorisation en serie et a la categorisation des lignes
+ * venues de la banque.
  */
 final class BankEntryAssistant
 {
@@ -83,7 +83,8 @@ final class BankEntryAssistant
                 continue;
             }
             if (!isset($entries[$key])) {
-                // Les operations arrivent de la plus recente a la plus ancienne: la premiere vue fixe les valeurs proposees.
+                // Les operations arrivent de la plus recente a la plus ancienne: la premiere vue fixe les valeurs
+                // proposees.
                 $entries[$key] = [
                     'label' => $label,
                     'key' => BankTransactionFinder::normalize($label),

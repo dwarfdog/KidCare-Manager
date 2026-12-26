@@ -14,7 +14,7 @@ final class BankIncomingStore
 {
     private const TTL = 86400;
 
-    public function __construct(#[Autowire('%kernel.project_dir%/var/bank_incoming')] private readonly string $directory)
+    public function __construct(#[Autowire('%app.bank_incoming_dir%')] private readonly string $directory)
     {
     }
 

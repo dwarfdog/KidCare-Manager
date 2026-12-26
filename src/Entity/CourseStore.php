@@ -9,7 +9,6 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity(repositoryClass: CourseStoreRepository::class)]
 #[ORM\Index(columns: ['user_id', 'archived_at'], name: 'IDX_COURSE_STORE_USER_ARCHIVE')]
-#[ORM\Index(columns: ['user_id', 'chain'], name: 'IDX_COURSE_STORE_USER_CHAIN')]
 class CourseStore
 {
     #[ORM\Id]
@@ -27,7 +26,7 @@ class CourseStore
     #[ORM\Column(length: 2048)]
     private string $encryptedName = '';
 
-    #[ORM\Column(length: 120, nullable: true)]
+    #[ORM\Column(name: 'encrypted_chain', type: 'encrypted_text', length: 2048, nullable: true)]
     private ?string $chain = null;
 
     #[ORM\Column(length: 2048, nullable: true)]
@@ -38,14 +37,12 @@ class CourseStore
     private string $country = 'FR';
 
     /** Identifiant OpenStreetMap du magasin ("node/123456"), quand il vient de la recherche des magasins du secteur. */
-    #[ORM\Column(length: 40, nullable: true)]
+    #[ORM\Column(name: 'encrypted_osm_ref', type: 'encrypted_text', length: 255, nullable: true)]
     private ?string $osmRef = null;
 
-    #[ORM\Column(type: Types::DECIMAL, precision: 9, scale: 6, nullable: true)]
-    private ?string $latitude = null;
-
-    #[ORM\Column(type: Types::DECIMAL, precision: 9, scale: 6, nullable: true)]
-    private ?string $longitude = null;
+    /** Position du magasin: « latitude,longitude », six decimales chacune. */
+    #[ORM\Column(name: 'encrypted_position', type: 'encrypted_text', length: 255, nullable: true)]
+    private ?string $position = null;
 
     /** Magasin d'habitude: seuls ceux-la entrent dans les calculs de la liste de courses. */
     #[ORM\Column(options: ['default' => true])]
@@ -171,19 +168,18 @@ class CourseStore
 
     public function getLatitude(): ?float
     {
-        return $this->latitude !== null ? (float) $this->latitude : null;
+        return $this->position !== null ? (float) explode(',', $this->position)[0] : null;
     }
 
     public function getLongitude(): ?float
     {
-        return $this->longitude !== null ? (float) $this->longitude : null;
+        return $this->position !== null ? (float) (explode(',', $this->position)[1] ?? 0) : null;
     }
 
     public function setPosition(?float $latitude, ?float $longitude): static
     {
         $valid = $latitude !== null && $longitude !== null && abs($latitude) <= 90 && abs($longitude) <= 180;
-        $this->latitude = $valid ? number_format($latitude, 6, '.', '') : null;
-        $this->longitude = $valid ? number_format($longitude, 6, '.', '') : null;
+        $this->position = $valid ? number_format($latitude, 6, '.', '') . ',' . number_format($longitude, 6, '.', '') : null;
 
         return $this;
     }

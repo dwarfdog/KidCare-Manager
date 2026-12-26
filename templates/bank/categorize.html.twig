@@ -15,7 +15,7 @@
     {% endembed %}
 
     {% if rows %}
-        <form method="post" class="rounded-lg border border-slate-200 bg-white">
+        <form method="post" class="rounded-lg border border-slate-200 bg-white"><input type="hidden" name="_form_start" value="1">
             <input type="hidden" name="_token" value="{{ csrf_token('bank_transactions_categorize') }}">
             <div class="overflow-x-auto">
                 <table data-controller="table-sort" class="min-w-full divide-y divide-slate-200 text-sm">
@@ -26,7 +26,7 @@
                         {% for row in rows %}
                             <tr>
                                 <td class="whitespace-nowrap px-5 py-2 text-slate-500">{{ row.transaction.date|date('d/m/Y') }}{% if not row.transaction.real %} <span class="text-xs text-cyan-700">prévue</span>{% endif %}</td>
-                                <td class="max-w-xs px-3 py-2"><a href="{{ path('app_bank_transaction_edit', {publicId: row.transaction.publicId}) }}" class="block truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a></td>
+                                <td class="max-w-xs px-3 py-2"><a href="{{ path('app_bank_transaction_edit', {publicId: row.transaction.publicId}) }}" class="tap-line block truncate font-medium text-slate-900 hover:text-brand-700">{{ row.label }}</a></td>
                                 <td class="whitespace-nowrap px-3 py-2 text-slate-600">{{ accountManager.displayName(row.transaction.account) }}</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums {{ ui.tone(row.transaction.amount) }}">{{ ui.eur(row.transaction.amount) }}</td>
                                 <td class="px-5 py-2">
@@ -44,7 +44,7 @@
                 <button class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer les catégories</button>
                 <p class="text-xs text-slate-500">Les lignes sur fond vert portent une proposition : vérifiez-les avant d'enregistrer.</p>
             </div>
-        </form>
+        <input type="hidden" name="_form_end" value="1"></form>
     {% else %}
         <div class="rounded-lg border border-dashed border-slate-300 bg-white px-5 py-10 text-center text-sm text-slate-500">
             <i class="fa-solid fa-circle-check text-2xl text-emerald-600"></i>

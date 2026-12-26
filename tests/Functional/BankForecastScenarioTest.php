@@ -127,8 +127,8 @@ final class BankForecastScenarioTest extends WebTestCase
         $box = $this->text($crawler->filter('section[aria-labelledby="forecast-why"]')->text());
         self::assertStringContainsString('premier mois complet de la projection', $box);
         self::assertStringContainsString('Variation du solde sur le mois, scénario', $box);
-        self::assertStringContainsString('début de Voiture, soit 150,00 € de plus chaque mois.', $box);
-        self::assertStringContainsString('fin de Maison, soit 100,00 € de moins chaque mois ensuite.', $box);
+        self::assertStringContainsString('début de Voiture, soit 150,00 € de plus chaque mois.', $box);
+        self::assertStringContainsString('fin de Maison, soit 100,00 € de moins chaque mois ensuite.', $box);
         self::assertStringContainsString("Simuler le report d'une mensualité libérée", $box);
 
         $html = (string) $this->client->getResponse()->getContent();
@@ -145,11 +145,11 @@ final class BankForecastScenarioTest extends WebTestCase
         self::assertTrue($config['datasets'][1]['dashed']);
 
         // La part nounou ne vaut que pour la moyenne: un montant saisi est pris tel quel.
-        self::assertStringContainsString('Dont 20,00 € par mois de nounou', $page);
+        self::assertStringContainsString('Dont 20,00 € par mois de nounou', $page);
         $crawler = $this->client->request('GET', '/bank/forecast?spending=1000');
         $page = $this->text($crawler->filter('main')->text());
-        self::assertStringContainsString('Montant saisi : la part nounou de la moyenne (20,00 € par mois)', $page);
-        self::assertStringNotContainsString('Dont 20,00 € par mois de nounou', $page);
+        self::assertStringContainsString('Montant saisi : la part nounou de la moyenne (20,00 € par mois)', $page);
+        self::assertStringNotContainsString('Dont 20,00 € par mois de nounou', $page);
     }
 
     public function testALoanPaidFromAnotherAccountIsNotListed(): void
@@ -161,7 +161,9 @@ final class BankForecastScenarioTest extends WebTestCase
         self::assertSame([], $projection['releases']);
     }
 
-    /** @return array{0: \DateTimeImmutable, 1: \DateTimeImmutable, 2: \DateTimeImmutable} les trois mois complets de la moyenne */
+    /**
+     * @return array{0: \DateTimeImmutable, 1: \DateTimeImmutable, 2: \DateTimeImmutable} les trois mois complets de la moyenne
+     */
     private function averageMonths(): array
     {
         $first = $this->today->modify('first day of this month');
@@ -226,7 +228,7 @@ final class BankForecastScenarioTest extends WebTestCase
 
     private function text(string $text): string
     {
-        return trim((string) preg_replace('/\s+/u', ' ', str_replace(["\u{00A0}", "\u{202F}"], ' ', $text)));
+        return trim((string) preg_replace('/[ \t\r\n]+/', ' ', $text));
     }
 
     private function encrypt(string $value): string

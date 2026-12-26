@@ -2,6 +2,7 @@
 
 namespace App\Service;
 
+use Psr\Log\LoggerInterface;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -16,7 +17,7 @@ final class EnableBankingClient
     private const BASE_URL = 'https://api.enablebanking.com';
     private const MAX_PAGES = 50;
 
-    public function __construct(private readonly HttpClientInterface $httpClient)
+    public function __construct(private readonly HttpClientInterface $httpClient, private readonly ?LoggerInterface $logger = null)
     {
     }
 
@@ -57,7 +58,7 @@ final class EnableBankingClient
             'psu_type' => 'personal',
         ]]);
         if (!isset($data['url'])) {
-            throw new \RuntimeException('Le prestataire n\'a pas renvoyé d\'adresse d\'autorisation.');
+            throw new BankSyncException('Le prestataire n\'a pas renvoyé d\'adresse d\'autorisation.');
         }
 
         return ['url' => (string) $data['url'], 'authorization_id' => (string) ($data['authorization_id'] ?? '')];
@@ -72,7 +73,7 @@ final class EnableBankingClient
     {
         $data = $this->request($applicationId, $privateKey, 'POST', '/sessions', ['json' => ['code' => $code]]);
         if (!isset($data['session_id'])) {
-            throw new \RuntimeException('Le prestataire n\'a pas ouvert de session.');
+            throw new BankSyncException('Le prestataire n\'a pas ouvert de session.');
         }
         $accounts = [];
         foreach ((array) ($data['accounts'] ?? []) as $account) {
@@ -148,13 +149,16 @@ final class EnableBankingClient
             $status = $response->getStatusCode();
             $data = json_decode($response->getContent(false), true);
         } catch (ExceptionInterface $exception) {
-            throw new \RuntimeException('Le prestataire de synchronisation est injoignable : ' . $exception->getMessage(), 0, $exception);
+            // Le message technique porte l'adresse appelee (et le numero du compte): il va au journal sans elle, pas a
+            // l'ecran.
+            $this->logger?->error('Synchronisation bancaire: prestataire injoignable.', ['reason' => preg_replace('~https?://\S+~', '[adresse]', $exception->getMessage())]);
+            throw new BankSyncException('Le prestataire de synchronisation ne répond pas : rien n\'a été récupéré. Réessayez dans quelques minutes.', 0, $exception);
         }
         $data = is_array($data) ? $data : [];
         if ($status < 200 || $status >= 300) {
             $message = (string) ($data['message'] ?? $data['error'] ?? 'réponse inattendue');
 
-            throw new \RuntimeException(sprintf('Le prestataire de synchronisation a refusé la demande (%d) : %s', $status, mb_substr($message, 0, 200)), $status);
+            throw new BankSyncException(sprintf('Le prestataire de synchronisation a refusé la demande (%d) : %s', $status, mb_substr($message, 0, 200)), $status);
         }
 
         return $data;
@@ -164,14 +168,14 @@ final class EnableBankingClient
     {
         $key = openssl_pkey_get_private($privateKey);
         if ($key === false) {
-            throw new \RuntimeException('La clé privée enregistrée est illisible : enregistre-la de nouveau.');
+            throw new BankSyncException('La clé privée enregistrée est illisible : enregistrez-la de nouveau.');
         }
         $now = time();
         $encode = static fn (array $part): string => rtrim(strtr(base64_encode(json_encode($part, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
         $unsigned = $encode(['typ' => 'JWT', 'alg' => 'RS256', 'kid' => $applicationId])
             . '.' . $encode(['iss' => 'enablebanking.com', 'aud' => 'api.enablebanking.com', 'iat' => $now, 'exp' => $now + 3600]);
         if (!openssl_sign($unsigned, $signature, $key, OPENSSL_ALGO_SHA256)) {
-            throw new \RuntimeException('La signature de la demande a échoué.');
+            throw new BankSyncException('La signature de la demande a échoué.');
         }
 
         return $unsigned . '.' . rtrim(strtr(base64_encode($signature), '+/', '-_'), '=');

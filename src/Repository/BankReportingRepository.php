@@ -246,7 +246,7 @@ final class BankReportingRepository
      *
      * @param list<int>|null $accountIds
      *
-     * @return array{0: string, 1: array<string, mixed>, 2: array<string, ArrayParameterType>}|null null: aucun compte retenu
+     * @return array{0: string, 1: array<string, mixed>, 2: array<string, ArrayParameterType::INTEGER>}|null null: aucun compte retenu
      */
     private function irregularScope(User $user, \DateTimeInterface $from, \DateTimeInterface $to, ?array $accountIds): ?array
     {

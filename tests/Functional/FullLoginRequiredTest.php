@@ -14,9 +14,11 @@ use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 /**
- * Le panneau d'administration, l'enregistrement de la cle de synchronisation bancaire et la
- * connexion a une banque demandent le mot de passe (et le code) saisis dans cette session. Un utilisateur revenu par
- * « Se souvenir de moi sur cet appareil » est renvoye a la connexion, puis ramene a la page. Tout est invente.
+ * Le panneau d'administration, l'enregistrement de la cle de synchronisation bancaire et la connexion a une banque
+ * demandent le mot de passe (et le code) saisis dans cette session.
+ *
+ * Un utilisateur revenu par « Se souvenir de moi sur cet appareil » est renvoye a la connexion, puis ramene a la page.
+ * Tout est invente.
  */
 final class FullLoginRequiredTest extends WebTestCase
 {

@@ -20,9 +20,11 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 /**
- * App\Service\BankStatisticsService::previousSalaryDate() (utilisee par le module Courses, qui a besoin
- * de borner sa "periode de vie" comme la Banque). Les autres dependances du service (comptes,
- * transactions) ne sont pas utilisees par cette methode : on passe des mocks inertes.
+ * App\Service\BankStatisticsService::previousSalaryDate() (utilisee par le module Courses, qui a besoin de borner sa
+ * "periode de vie" comme la Banque).
+ *
+ * Les autres dependances du service (comptes, transactions) ne sont pas utilisees par cette methode: des mocks inertes
+ * les remplacent.
  */
 final class BankStatisticsServicePreviousSalaryDateTest extends TestCase
 {

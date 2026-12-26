@@ -8,6 +8,7 @@ use Symfony\Component\Form\Extension\Core\Type\ChoiceType;
 use Symfony\Component\Form\Extension\Core\Type\TextType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
+use Symfony\Component\Validator\Constraints\Length;
 use Symfony\Component\Validator\Constraints\NotBlank;
 
 final class CourseStoreType extends AbstractType
@@ -17,11 +18,15 @@ final class CourseStoreType extends AbstractType
         $builder
             ->add('name', TextType::class, [
                 'label' => 'Nom du magasin',
-                'constraints' => [new NotBlank(['message' => 'Le nom du magasin est obligatoire.'])],
+                'constraints' => [
+                    new NotBlank(['message' => 'Le nom du magasin est obligatoire.']),
+                    new Length(['max' => 120, 'maxMessage' => 'Le nom du magasin est trop long : {{ limit }} caractères au plus.']),
+                ],
             ])
             ->add('chain', TextType::class, [
                 'label' => 'Enseigne',
                 'required' => false,
+                'constraints' => [new Length(['max' => 120, 'maxMessage' => 'Le nom de l\'enseigne est trop long : {{ limit }} caractères au plus.'])],
                 'help' => 'Sert à regrouper les magasins d\'une même enseigne (exemple : Carrefour).',
             ])
             ->add('address', TextType::class, [

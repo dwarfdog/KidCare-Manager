@@ -19,26 +19,32 @@ Promise.all(components
     .catch((error) => console.error(error))
     .finally(() => Alpine.start());
 
+import './lib/refused-form.js';
 import './bootstrap.js';
+import './lib/missing-images.js';
+import './lib/form_pack.js';
+import './lib/focus-clear.js';
 
 // Barre laterale: un groupe de rubriques replie le reste d'une page a l'autre (cookie lu par le serveur, sans eclair).
-document.addEventListener('toggle', (event) => {
-    const group = event.target instanceof HTMLDetailsElement ? event.target.dataset.navGroup : null;
+// L'appui, pas « toggle »: cet evenement part aussi a l'affichage du groupe de la rubrique courante, toujours ouvert.
+document.addEventListener('click', (event) => {
+    const details = event.target.closest?.('[data-nav-group] > summary')?.parentElement;
+    const group = details?.dataset.navGroup;
     if (!group) {
         return;
     }
     const match = document.cookie.match(/(?:^|; )nav_closed=([^;]*)/);
     const closed = new Set((match ? decodeURIComponent(match[1]) : '').split(',').filter(Boolean));
-    if (event.target.open) {
-        closed.delete(group);
-    } else {
+    if (details.open) {
         closed.add(group);
+    } else {
+        closed.delete(group);
     }
     document.cookie = 'nav_closed=' + encodeURIComponent([...closed].join(',')) + '; path=/; max-age=31536000; SameSite=Lax';
-}, true);
+});
 
-// Un tableau qui defile de cote sans rien de focalisable doit pouvoir defiler au clavier (WCAG 2.1.1):
-// on le rend focalisable et on le nomme d'apres sa legende ou le titre qui le precede.
+// Un tableau qui defile de cote sans rien de focalisable doit pouvoir defiler au clavier (WCAG 2.1.1): il est rendu
+// focalisable et nomme d'apres sa legende ou le titre qui le precede.
 const makeScrollablesFocusable = () => {
     document.querySelectorAll('.overflow-x-auto, .overflow-auto').forEach((zone) => {
         const scrolls = zone.scrollWidth > zone.clientWidth + 1 || zone.scrollHeight > zone.clientHeight + 1;
@@ -56,23 +62,27 @@ const makeScrollablesFocusable = () => {
     });
 };
 window.addEventListener('load', makeScrollablesFocusable);
+// Fenetre native ouverte (recherche rapide, menu du telephone): Echap ne ferme qu'elle, pas le menu ni la fenetre de
+// dessous, qui l'ecoutent sur la fenetre du navigateur.
+document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && document.querySelector('dialog:modal')) event.stopPropagation();
+});
 let scrollablesTimer = null;
 window.addEventListener('resize', () => {
     window.clearTimeout(scrollablesTimer);
     scrollablesTimer = window.setTimeout(makeScrollablesFocusable, 300);
 });
 /*
- * Welcome to your app's main JavaScript file!
- *
- * We recommend including the built version of this JavaScript file
- * (and its CSS file) in your base layout (base.html.twig).
+ * Point d'entree JavaScript de l'application. Le fichier compile et sa feuille de style sont inclus par le gabarit de
+ * base (base.html.twig).
  */
 
-// any CSS you import will output into a single css file (app.css in this case)
+// Les feuilles de style importees ici sont reunies dans un seul fichier (app.css).
 import '@fontsource-variable/inter/wght.css';
 import './styles/app.css';
 import './styles/theme-dark.css';
 import './styles/bank-print.css';
+import './styles/shop-print.css';
 import './styles/space-general.css';
 import './styles/space-nanny.css';
 import './styles/space-bank.css';

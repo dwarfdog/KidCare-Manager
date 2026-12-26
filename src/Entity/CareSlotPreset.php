@@ -8,8 +8,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Vignette: un creneau pret a l'emploi (06:45-08:05, par exemple) que l'on glisse sur un jour du planning.
- * Sans nounou, la vignette est proposee pour toutes.
+ * Vignette: un creneau pret a l'emploi (06:45-08:05, par exemple) a glisser sur un jour du planning. Sans nounou, la
+ * vignette est proposee pour toutes.
  */
 #[ORM\Entity(repositoryClass: CareSlotPresetRepository::class)]
 #[ORM\Index(columns: ['user_id', 'archived_at'], name: 'IDX_CARE_PRESET_USER')]

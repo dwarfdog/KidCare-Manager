@@ -8,8 +8,8 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Proposition de reunir deux fiches du catalogue qui semblent etre le meme article, quand ce n'est
- * pas assez sûr pour le faire d'office. L'utilisateur l'accepte ou la refuse.
+ * Proposition de reunir deux fiches du catalogue qui semblent etre le meme article, quand ce n'est pas assez sur pour
+ * le faire d'office. L'utilisateur l'accepte ou la refuse.
  */
 #[ORM\Entity(repositoryClass: CourseProductMergeSuggestionRepository::class)]
 #[ORM\Index(columns: ['user_id', 'status'], name: 'IDX_COURSE_MERGE_SUGGESTION_USER_STATUS')]
@@ -18,6 +18,16 @@ class CourseProductMergeSuggestion
     public const STATUS_PENDING = 'pending';
     public const STATUS_ACCEPTED = 'accepted';
     public const STATUS_REFUSED = 'refused';
+    /** Meme produit, autre gout, parfum ou taille: les deux articles restent, notes declinaisons l'un de l'autre. */
+    public const STATUS_VARIANT = 'variant';
+    /** Meme produit, autre contenu de paquet (100 g et 2 × 100 g): les deux articles restent. */
+    public const STATUS_FORMAT = 'format';
+    /** Retiree d'office: les regles en vigueur ne la proposent pas (App\Service\Course\CourseSuggestionRules). */
+    public const STATUS_WITHDRAWN = 'withdrawn';
+    /** Reponses qui disent « ce sont deux articles »: ils ne sont jamais reunis d'office ensuite. */
+    public const APART = [self::STATUS_REFUSED, self::STATUS_VARIANT, self::STATUS_FORMAT];
+    /** Tous les statuts tiennent dans la colonne (10 caracteres). */
+    private const CLOSED = [self::STATUS_ACCEPTED, self::STATUS_REFUSED, self::STATUS_VARIANT, self::STATUS_FORMAT, self::STATUS_WITHDRAWN];
 
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -131,6 +141,18 @@ class CourseProductMergeSuggestion
     public function decide(bool $accepted): static
     {
         $this->status = $accepted ? self::STATUS_ACCEPTED : self::STATUS_REFUSED;
+        $this->decidedAt = new \DateTime();
+
+        return $this;
+    }
+
+    /** Clot la proposition avec une des reponses (acceptee, refusee, declinaison, format) ou la retire d'office. */
+    public function close(string $status): static
+    {
+        if (!in_array($status, self::CLOSED, true)) {
+            throw new \InvalidArgumentException('Statut de proposition inconnu : ' . $status);
+        }
+        $this->status = $status;
         $this->decidedAt = new \DateTime();
 
         return $this;

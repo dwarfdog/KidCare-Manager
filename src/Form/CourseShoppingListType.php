@@ -15,6 +15,7 @@ final class CourseShoppingListType extends AbstractType
     {
         $builder->add('name', TextType::class, [
             'label' => 'Nom de la liste',
+            'empty_data' => '',
             'constraints' => [new NotBlank(['message' => 'Le nom de la liste est obligatoire.'])],
         ]);
     }

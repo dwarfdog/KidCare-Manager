@@ -1,7 +1,7 @@
 {
-  "name": "Courses – Maisonnée",
-  "short_name": "Courses",
-  "description": "Liste de courses utilisable en magasin, tickets de caisse et prix.",
+  "name": "Maisonnée",
+  "short_name": "Maisonnée",
+  "description": "La maison au quotidien : liste de courses utilisable en magasin sans réseau, tickets de caisse et prix, comptes bancaires, garde des enfants.",
   "lang": "fr",
   "dir": "ltr",
   "id": "/courses",
@@ -62,6 +62,14 @@
     {
       "name": "Envoyer un ticket",
       "url": "/courses/upload"
+    },
+    {
+      "name": "Banque",
+      "url": "/bank"
+    },
+    {
+      "name": "Nounou",
+      "url": "/nanny"
     }
   ]
 }

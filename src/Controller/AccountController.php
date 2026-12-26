@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Entity\User;
+use App\EventSubscriber\BrowserCacheSubscriber;
 use App\Form\ChangePasswordType;
 use App\Form\DeleteAccountType;
 use App\Form\ProfileType;
@@ -14,6 +15,7 @@ use App\Service\UserAccountManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
+use Symfony\Component\Form\FormInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
@@ -25,6 +27,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('IS_AUTHENTICATED_REMEMBERED')]
 class AccountController extends AbstractController
 {
+    use FreesSession;
+
     #[Route('', name: 'profile', methods: ['GET', 'POST'])]
     public function profile(
         Request $request,
@@ -97,6 +101,7 @@ class AccountController extends AbstractController
         $entityManager->flush();
         $zone = $user->getSchoolZone();
         if ($zone !== null && ($request->request->getBoolean('refresh') || $zone !== $previous || $schoolHolidays->needsRefresh($zone))) {
+            $this->freeSession($request);
             try {
                 $this->addFlash('success', sprintf('Région enregistrée. Calendrier scolaire de la zone %s mis à jour : %d périodes.', $zone, $schoolHolidays->refresh($zone)));
             } catch (\RuntimeException $exception) {
@@ -162,14 +167,14 @@ class AccountController extends AbstractController
         $form->handleRequest($request);
 
         if (!$form->isSubmitted() || !$form->isValid()) {
-            return $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
+            return $this->notDeleted($request, $form) ?? $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
         }
 
         $checked = $passwordCheck->check($user, (string) $form->get('currentPassword')->getData());
         if ($checked !== PasswordCheck::OK) {
             $form->get('currentPassword')->addError(new FormError($checked === PasswordCheck::BLOCKED ? $passwordCheck->blockedMessage($user) : 'Mot de passe actuel incorrect.'));
 
-            return $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
+            return $this->notDeleted($request, $form) ?? $this->renderAccount($verificationService->isRequired(), null, null, $form->createView());
         }
 
         $accountManager->deleteAccount($user);
@@ -177,7 +182,28 @@ class AccountController extends AbstractController
         $request->getSession()->invalidate();
         $this->addFlash('success', 'Votre compte a été supprimé.');
 
-        return $this->redirectToRoute('app_home');
+        // Le script de la page n'efface ce que garde l'appareil qu'avec cette confirmation
+        // (assets/controllers/pwa_controller.js).
+        $response = $request->isXmlHttpRequest()
+            ? $this->json(['deleted' => true, 'redirect' => $this->generateUrl('app_home')], 200, ['Cache-Control' => 'no-store'])
+            : $this->redirectToRoute('app_home');
+        $response->headers->set(BrowserCacheSubscriber::HEADER, BrowserCacheSubscriber::CACHE);
+
+        return $response;
+    }
+
+    /** Suppression refusee, dite au script de la page qui l'a demandee; null pour un envoi ordinaire du formulaire. */
+    private function notDeleted(Request $request, FormInterface $form): ?Response
+    {
+        if (!$request->isXmlHttpRequest()) {
+            return null;
+        }
+        $messages = [];
+        foreach ($form->getErrors(true) as $error) {
+            $messages[] = $error->getMessage();
+        }
+
+        return $this->json(['deleted' => false, 'message' => implode(' ', $messages) ?: 'La demande n\'a pas été comprise.'], 422, ['Cache-Control' => 'no-store']);
     }
 
     private function renderAccount(bool $emailRequired, mixed $profileForm = null, mixed $passwordForm = null, mixed $deleteForm = null): Response

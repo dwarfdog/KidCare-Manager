@@ -17,10 +17,12 @@ class NannyType extends AbstractType
         $builder
             ->add('firstname', TextType::class, [
                 'label' => 'Prénom',
+                'empty_data' => '',
                 'constraints' => [new NotBlank(['message' => 'Veuillez entrer un prénom'])],
             ])
             ->add('lastname', TextType::class, [
                 'label' => 'Nom',
+                'empty_data' => '',
                 'constraints' => [new NotBlank(['message' => 'Veuillez entrer un nom'])],
             ])
             ->add('addressLine1', TextType::class, [

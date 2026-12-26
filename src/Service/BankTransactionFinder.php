@@ -58,7 +58,10 @@ final class BankTransactionFinder
         ];
     }
 
-    /** Vrai si le libelle contient le texte cherche (sans tenir compte des accents ni de la casse) ou si le montant lui est egal. */
+    /**
+     * Vrai si le libelle contient le texte cherche (sans tenir compte des accents ni de la casse) ou si le montant lui
+     * est egal.
+     */
     public function matches(BankTransaction $transaction, string $search): bool
     {
         $needle = self::normalize($search);
@@ -68,9 +71,9 @@ final class BankTransactionFinder
         if (str_contains(self::normalize($this->encryption->decrypt($transaction->getEncryptedLabel())), $needle)) {
             return true;
         }
-        $numeric = str_replace([' ', "\u{00A0}", "\u{202F}", '€', ','], ['', '', '', '', '.'], trim($search));
+        $amount = FrenchNumber::parse($search);
 
-        return is_numeric($numeric) && abs(abs($transaction->getAmount()) - abs((float) $numeric)) < 0.005;
+        return $amount !== null && abs(abs($transaction->getAmount()) - abs($amount)) < 0.005;
     }
 
     /** Forme de comparaison d'un libelle: minuscules, sans accents, espaces reduits. */

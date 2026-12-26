@@ -14,10 +14,10 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 /**
  * Alerte unique du module Bank: "operation a verifier".
  *
- * Une occurrence de recurrence ou une echeance de pret passe en "reelle" toute seule a sa date.
- * Si elle n'est toujours pas verifiee apres le delai regle, une notification est creee, une seule
- * fois pour cette operation. Elle se ferme quand l'operation est verifiee ou archivee, et ne peut
- * revenir que si la verification est retiree.
+ * Une occurrence de recurrence ou une echeance de pret passe automatiquement en "reelle" a sa date.
+ * Si elle n'est toujours pas verifiee apres le delai regle, une notification est creee, une seule fois pour cette
+ * operation. Elle se ferme quand l'operation est verifiee ou archivee, et ne peut revenir que si la verification est
+ * retiree.
  */
 final class BankAlertService
 {
@@ -80,9 +80,9 @@ final class BankAlertService
                 'kind' => 'warning',
                 'title' => 'Opération à vérifier',
                 'message' => sprintf(
-                    '« %s » (%s €) est passée en réelle automatiquement le %s et n\'est toujours pas vérifiée.',
+                    '« %s » (%s) est passée en réelle automatiquement le %s et n\'est toujours pas vérifiée.',
                     $label !== '' ? $label : 'Opération',
-                    number_format($transaction->getAmount(), 2, ',', ' '),
+                    FrenchNumber::money($transaction->getAmount()),
                     $date->format('d/m/Y'),
                 ),
                 'link' => $this->urls->generate('app_bank_account_show', [

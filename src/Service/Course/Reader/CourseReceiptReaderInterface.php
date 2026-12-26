@@ -4,9 +4,7 @@ namespace App\Service\Course\Reader;
 
 use App\Model\CourseParsedReceipt;
 
-/**
- * Lecteur d'une forme de ticket (une enseigne, un support). Travaille sur le texte deja extrait.
- */
+/** Lecteur d'une forme de ticket (une enseigne, un support). Travaille sur le texte deja extrait. */
 interface CourseReceiptReaderInterface
 {
     public function name(): string;

@@ -12,12 +12,13 @@
     <div class="divide-y divide-slate-100">
         {% for list in lists %}
             <div class="flex items-center gap-3 px-5 py-2 text-sm hover:bg-slate-50">
-                <a href="{{ path('app_courses_shopping_list_show', {publicId: list.publicId}) }}" class="flex min-w-0 flex-1 items-center justify-between gap-3 py-1">
-                    <span class="truncate font-medium">{{ list.name }}{% if list.completed %} <span class="badge ml-1 bg-slate-100 text-slate-700 ring-slate-500/20">Terminée</span>{% endif %}</span>
+                <a href="{{ path('app_courses_shopping_list_show', {publicId: list.publicId}) }}" class="tap-box flex min-w-0 flex-1 items-center justify-between gap-3 py-1">
+                    <span class="flex min-w-0 items-center gap-2"><span class="truncate font-medium">{{ list.name }}</span>{% if list.completed %}<span class="badge shrink-0 bg-slate-100 text-slate-700 ring-slate-500/20">Terminée</span>{% endif %}</span>
                     <span class="shrink-0 text-slate-500">{{ list.items|length }} article{{ list.items|length > 1 ? 's' : '' }}</span>
                 </a>
                 <form method="post" action="{{ path('app_courses_shopping_list_archive', {publicId: list.publicId}) }}" data-controller="confirm" data-confirm-title-value="Archiver cette liste ?" data-confirm-text-value="Elle quittera vos listes et restera consultable dans les Archives." data-confirm-confirm-text-value="Archiver" data-action="confirm#submit">
                     <input type="hidden" name="_token" value="{{ csrf_token('courses_list_archive_' ~ list.publicId) }}">
+                    <input type="hidden" name="base" value="{{ shown[loop.index0] }}">
                     {{ icons.button('box-archive', 'Archiver ' ~ list.name, 'danger', {}) }}
                 </form>
             </div>

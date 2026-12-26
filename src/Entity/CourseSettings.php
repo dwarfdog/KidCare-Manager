@@ -8,9 +8,9 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
- * Reglages de la partie Courses d'un utilisateur: lecture par Claude (modele, lecture automatique),
- * budget Claude du compte (palier choisi, palier paye, garde-fou de l'administrateur), communes autour desquelles chercher des magasins, age au-dela duquel un prix
- * releve est signale comme ancien.
+ * Reglages de la partie Courses d'un utilisateur: lecture par Claude (modele, lecture automatique), budget Claude du
+ * compte (palier choisi, palier paye, garde-fou de l'administrateur), communes autour desquelles chercher des magasins,
+ * age au-dela duquel un prix releve est signale comme ancien.
  */
 #[ORM\Entity(repositoryClass: CourseSettingsRepository::class)]
 #[ORM\UniqueConstraint(name: 'UNIQ_COURSE_SETTINGS_USER', columns: ['user_id'])]
@@ -28,7 +28,13 @@ class CourseSettings
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private ?User $user = null;
 
-    public const DEFAULT_AI_MODEL = 'claude-opus-5-5';
+    /** Modele d'un nouveau compte, pour la lecture des tickets et la recherche des articles. */
+    public const DEFAULT_AI_MODEL = 'claude-opus-5-6';
+    /**
+     * Valeur par defaut des deux colonnes dans la base. Jamais servie (Doctrine ecrit toujours le modele): la changer
+     * imposerait de reconstruire la table sans effet utile.
+     */
+    private const COLUMN_DEFAULT_MODEL = 'claude-opus-5-5';
 
     /** Paliers de budget proposes a un compte, en dollars par mois. */
     public const AI_PLANS = [5, 10, 15];
@@ -36,6 +42,8 @@ class CourseSettings
 
     /** Modeles proposes dans les reglages. */
     public const AI_MODELS = [
+        'claude-opus-5-6' => 'Claude Opus 5.6',
+        'claude-sonnet-5-6' => 'Claude Sonnet 5.6',
         'claude-opus-5-5' => 'Claude Opus 5.5',
         'claude-sonnet-5-5' => 'Claude Sonnet 5.5',
         'claude-haiku-5-5' => 'Claude Haiku 5.5',
@@ -47,7 +55,7 @@ class CourseSettings
     #[ORM\Column(options: ['default' => true])]
     private bool $aiAutoEnabled = true;
 
-    #[ORM\Column(length: 40, options: ['default' => self::DEFAULT_AI_MODEL])]
+    #[ORM\Column(length: 40, options: ['default' => self::COLUMN_DEFAULT_MODEL])]
     private string $aiModel = self::DEFAULT_AI_MODEL;
 
     /**
@@ -55,7 +63,7 @@ class CourseSettings
      *
      * @var list<array{label:string, lat:float, lon:float}>
      */
-    #[ORM\Column(type: Types::JSON, options: ['default' => '[]'])]
+    #[ORM\Column(name: 'encrypted_search_places', type: 'encrypted_json', nullable: true)]
     private array $searchPlaces = [];
 
     #[ORM\Column(options: ['default' => 10])]
@@ -66,18 +74,20 @@ class CourseSettings
     private int $priceMaxAgeDays = 180;
 
     /**
-     * Confirmer sans relecture un ticket sûr: ses lignes tombent juste avec le total lu et chaque
-     * paiement par carte retrouve une seule operation de la Banque.
+     * Confirmer sans relecture un ticket sur: ses lignes tombent juste avec le total lu et chaque paiement par carte
+     * retrouve une seule operation de la Banque.
      */
     #[ORM\Column(options: ['default' => true])]
     private bool $autoConfirmSure = true;
 
-    /** Rechercher avec Claude, sans demander, chaque produit cree par un ticket (nom usuel, categorie, marque, photo). */
+    /**
+     * Rechercher avec Claude, sans demander, chaque produit cree par un ticket (nom usuel, categorie, marque, photo).
+     */
     #[ORM\Column(options: ['default' => false])]
     private bool $productResearchAuto = false;
 
     /** Modele utilise pour la recherche des produits. */
-    #[ORM\Column(length: 40, options: ['default' => self::DEFAULT_AI_MODEL])]
+    #[ORM\Column(length: 40, options: ['default' => self::COLUMN_DEFAULT_MODEL])]
     private string $productAiModel = self::DEFAULT_AI_MODEL;
 
     /** Parcours de courses: nombre de magasins au plus (1 a 3). */
@@ -103,9 +113,14 @@ class CourseSettings
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]
     private ?\DateTimeInterface $aiPlanPaidAt = null;
 
-    /** Garde-fou d'un compte administrateur, en dollars par mois: lui n'a pas de palier a payer. */
+    /** Garde-fou d'un compte administrateur, en dollars par mois: ce compte n'a pas de palier a payer. */
     #[ORM\Column(options: ['default' => self::DEFAULT_ADMIN_CAP])]
     private int $aiAdminCap = self::DEFAULT_ADMIN_CAP;
+
+    /** Categorie de la Banque prise par defaut par les Courses (voir CourseBankFallback). null: non definie. */
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    private ?BankCategory $fallbackBankCategory = null;
 
     public function __construct()
     {
@@ -243,6 +258,18 @@ class CourseSettings
     public function setPriceMaxAgeDays(int $priceMaxAgeDays): static
     {
         $this->priceMaxAgeDays = max(7, min(3650, $priceMaxAgeDays));
+
+        return $this;
+    }
+
+    public function getFallbackBankCategory(): ?BankCategory
+    {
+        return $this->fallbackBankCategory;
+    }
+
+    public function setFallbackBankCategory(?BankCategory $fallbackBankCategory): static
+    {
+        $this->fallbackBankCategory = $fallbackBankCategory;
 
         return $this;
     }

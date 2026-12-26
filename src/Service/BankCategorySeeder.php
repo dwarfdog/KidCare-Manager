@@ -47,6 +47,11 @@ final class BankCategorySeeder
                 ->setDefault(true);
 
             $this->entityManager->persist($category);
+            match ($name) {
+                'Virement interne' => $user->setTransferBankCategory($category),
+                'Nounou' => $user->setNannyBankCategory($category),
+                default => null,
+            };
         }
 
         $this->entityManager->flush();

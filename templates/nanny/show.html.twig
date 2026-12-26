@@ -22,7 +22,7 @@
 <div class="space-y-5">
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div class="space-y-5">
-            {# Reglages du rattachement #}
+            {# Reglages du rattachement. #}
             <form method="post" action="{{ path('app_nanny_settings', {publicId: nanny.publicId}) }}" class="card" x-data="{ mode: '{{ assignment.weekMode }}', weeks: {{ (assignment.cycle ?: [[]])|json_encode|e('html_attr') }} }">
                 <input type="hidden" name="_token" value="{{ csrf_token('nanny_settings_' ~ nanny.publicId) }}">
                 <div class="card-header"><h2 class="card-title">Réglages</h2></div>
@@ -95,7 +95,7 @@
                 </div>
             </form>
 
-            {# Totaux par annee #}
+            {# Totaux par annee. #}
             <section class="card overflow-hidden">
                 <div class="card-header"><h2 class="card-title">Totaux par année</h2></div>
                 <div class="overflow-x-auto">
@@ -104,7 +104,7 @@
                         <thead class="bg-slate-50 text-left text-xs font-semibold uppercase text-slate-600"><tr><th data-table-sort-target="header" data-sort="number" class="px-5 py-2">Année</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Mois</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Heures</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Repas</th><th data-table-sort-target="header" data-sort="number" class="px-3 py-2 text-right">Montant des gardes</th><th data-table-sort-target="header" data-sort="number" class="px-5 py-2 text-right">Versé</th></tr></thead>
                         <tbody data-table-sort-target="body" class="divide-y divide-slate-100">
                             {% for year in years %}
-                                <tr><td class="px-5 py-2 font-medium">{{ year.year }}</td><td class="px-3 py-2 text-right tabular-nums">{{ year.months }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|number_format(2, ',', ' ') }} h</td><td class="px-3 py-2 text-right tabular-nums">{{ year.meals }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.amount|number_format(2, ',', ' ') }} {{ currency }}</td><td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums">{{ year.paid|number_format(2, ',', ' ') }} {{ currency }}</td></tr>
+                                <tr><td class="px-5 py-2 font-medium">{{ year.year }}</td><td class="px-3 py-2 text-right tabular-nums">{{ year.months }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.hours|decimal }} h</td><td class="px-3 py-2 text-right tabular-nums">{{ year.meals }}</td><td class="whitespace-nowrap px-3 py-2 text-right tabular-nums">{{ year.amount|money(2, currency) }}</td><td class="whitespace-nowrap px-5 py-2 text-right font-semibold tabular-nums">{{ year.paid|money(2, currency) }}</td></tr>
                             {% else %}
                                 <tr><td colspan="6" class="px-5 py-6 text-center text-slate-500">Aucune garde réalisée pour l'instant.</td></tr>
                             {% endfor %}
@@ -121,7 +121,7 @@
                 <div class="divide-y divide-slate-100 text-sm">
                     {% for rate in rates %}
                         <div class="flex items-center justify-between gap-3 px-5 py-3">
-                            <div><p class="font-medium tabular-nums">{{ rate.hourlyRate|number_format(2, ',', ' ') }} {{ currency }} l'heure · {{ rate.mealRate|number_format(2, ',', ' ') }} {{ currency }} le repas</p><p class="text-xs text-slate-600">depuis le {{ rate.effectiveFrom|date('d/m/Y') }}{{ loop.first ? ' · en vigueur' : '' }}</p></div>
+                            <div><p class="font-medium tabular-nums">{{ rate.hourlyRate|money(2, currency) }} l'heure · {{ rate.mealRate|money(2, currency) }} le repas</p><p class="text-xs text-slate-600">depuis le {{ rate.effectiveFrom|date('d/m/Y') }}{{ loop.first ? ' · en vigueur' : '' }}</p></div>
                             <div class="flex items-center gap-1">
                                 <a href="{{ path('app_nanny_rate_edit', {'publicId': nanny.publicId, 'ratePublicId': rate.publicId}) }}" class="btn-icon h-11 w-11 md:h-9 md:w-9" aria-label="Modifier le tarif en vigueur depuis le {{ rate.effectiveFrom|date('d/m/Y') }}" data-tippy-content="Modifier ce tarif"><i class="fa-solid fa-pen" aria-hidden="true"></i></a>
                                 <form method="post" action="{{ path('app_nanny_rate_delete', {'publicId': nanny.publicId, 'ratePublicId': rate.publicId}) }}" data-controller="confirm" data-action="submit->confirm#submit" data-confirm-title-value="Supprimer ce tarif ?" data-confirm-text-value="La suppression est refusée si un mois soldé est concerné." data-confirm-confirm-text-value="Supprimer">

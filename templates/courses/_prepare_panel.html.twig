@@ -1,0 +1,31 @@
+{# Un bloc pliable de « Mes courses », au-dessus du catalogue: titre avec le nombre de lignes, cinq lignes puis
+   « Voir tout ». Absent quand il n'a aucune ligne. A employer avec {% embed %} (assets/alpine/shop/panels.js,
+   addPanel(id)):
+     id: identifiant du bloc; title, icon, help: son titre et son aide; rows: expression Alpine rendant ses lignes
+     (chacune a une « key »);
+     blocs « notes » (sous le titre), « row » (une ligne, nommee « row »), « actions » (pied du bloc). #}
+<section x-show="{{ rows }}.length > 0" data-panel="{{ id }}" class="mb-3 rounded-lg border border-slate-200 bg-white" :class="pane === 'list' ? 'hidden lg:block' : ''" aria-labelledby="panel-{{ id }}-title">
+    <div class="flex items-center gap-1 px-4 py-1.5">
+        <h2 class="min-w-0 flex-1">
+            <button type="button" id="panel-{{ id }}-title" @click="togglePanel('{{ id }}')" :aria-expanded="panelOpen('{{ id }}').toString()" aria-controls="panel-{{ id }}" class="flex min-h-[2.75rem] w-full items-center gap-2 text-left text-base font-semibold text-slate-900">
+                <i class="fa-solid {{ icon }} text-sm text-brand-700" aria-hidden="true"></i>
+                <span>{{ title }} <span class="font-normal text-slate-500" x-text="'(' + {{ rows }}.length + ')'"></span></span>
+                <i class="fa-solid ml-auto text-xs text-slate-500" :class="panelOpen('{{ id }}') ? 'fa-chevron-up' : 'fa-chevron-down'" aria-hidden="true"></i>
+            </button>
+        </h2>
+        {{ include('components/_help.html.twig', {text: help, help_class: 'touch:h-11 touch:w-11'}, with_context = false) }}
+    </div>
+    <div id="panel-{{ id }}" x-show="panelOpen('{{ id }}')" class="border-t border-slate-200">
+        {% block notes %}{% endblock %}
+        <ul class="divide-y divide-slate-100">
+            <template x-for="row in panelRows('{{ id }}', {{ rows }})" :key="row.key">
+                <li :data-panel-row="row.key" class="px-4 py-3">{% block row %}{% endblock %}</li>
+            </template>
+        </ul>
+        {% set actions = block('actions') %}
+        <div {% if actions|trim == '' %}x-show="panelHasMore({{ rows }})" {% endif %}class="flex flex-wrap items-center gap-2 border-t border-slate-200 px-4 py-3">
+            <button type="button" x-show="panelHasMore({{ rows }})" @click="panels['{{ id }}'].all = !panels['{{ id }}'].all" class="btn btn-secondary min-h-[2.75rem]" x-text="panelAll('{{ id }}') ? 'Voir moins' : 'Voir tout (' + {{ rows }}.length + ')'"></button>
+            {% block actions %}{% endblock %}
+        </div>
+    </div>
+</section>

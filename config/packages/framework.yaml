@@ -1,4 +1,4 @@
-# see https://symfony.com/doc/current/reference/configuration/framework.html
+# Reference: https://symfony.com/doc/current/reference/configuration/framework.html
 framework:
     secret: '%env(APP_SECRET)%'
     annotations: false
@@ -12,12 +12,12 @@ framework:
     trusted_proxies: '%env(default::TRUSTED_PROXIES)%'
     trusted_headers: ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-port', 'x-forwarded-prefix']
 
-    # Enables session support. Note that the session will ONLY be started if you read or write from it.
-    # Remove or comment this section to explicitly disable session support.
+    # Active les sessions. Une session ne demarre que si elle est lue ou ecrite. Sans cette section, les sessions sont
+    # desactivees.
     session:
-        # Sessions dans var/sessions/<environnement>: elles survivent au vidage du cache et
-        # ne dependent pas du reglage de PHP de la machine. Une session sans activite depuis 8 heures est effacee par
-        # l'application (une requete sur cent fait le menage). « Se souvenir de moi » reconnecte ensuite, s'il a ete coche.
+        # Sessions dans var/sessions/<environnement>: elles survivent au vidage du cache et ne dependent pas du reglage
+        # de PHP de la machine. Une session sans activite depuis 8 heures est effacee par l'application (une requete sur
+        # cent fait le menage). « Se souvenir de moi » reconnecte ensuite, s'il a ete coche.
         handler_id: session.handler.native_file
         save_path: '%kernel.project_dir%/var/sessions/%kernel.environment%'
         gc_maxlifetime: 28800
@@ -41,8 +41,6 @@ framework:
             limit: 5
             interval: '15 minutes'
 
-    #esi: true
-    #fragments: true
     php_errors:
         log: true
 

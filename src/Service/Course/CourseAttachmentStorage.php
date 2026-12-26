@@ -8,11 +8,11 @@ use Doctrine\DBAL\Connection;
  * Fichiers des tickets, hors de la base: un fichier chiffre par piece, dans le dossier « tickets » voisin
  * du fichier de la base (bdd/tickets/ pour bdd/data.db). La base ne garde que l'empreinte du contenu.
  *
- * Le dossier suit la base: une copie de la base faite ailleurs pour un essai a son propre dossier, et ne
- * touche jamais aux fichiers de la vraie. Le nom d'un fichier porte l'identifiant de la piece et le debut
- * de l'empreinte de son contenu: un fichier ne change donc jamais de contenu. Quand une piece est
- * remplacee (image allegee apres lecture), le nouveau fichier est ecrit a cote et l'ancien n'est supprime
- * qu'une fois la base enregistree (voir CourseAttachmentFilesListener).
+ * Le dossier suit la base: une copie de la base faite ailleurs pour un essai a son propre dossier, et ne touche jamais
+ * aux fichiers de la base d'origine. Le nom d'un fichier porte l'identifiant de la piece et le debut de l'empreinte de
+ * son contenu: un fichier ne change donc jamais de contenu. Quand une piece est remplacee (image allegee apres
+ * lecture), le nouveau fichier est ecrit a cote et l'ancien n'est supprime qu'une fois la base enregistree (voir
+ * CourseAttachmentFilesListener).
  */
 final class CourseAttachmentStorage
 {

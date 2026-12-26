@@ -10,9 +10,10 @@ use App\Service\BankEncryptionService;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Magasins du secteur: recherche autour d'une commune dans OpenStreetMap, ajout d'un magasin trouve aux
- * magasins de l'utilisateur, ou rattachement a un magasin deja cree par un ticket. Les communes
- * cherchees sont gardees dans les reglages pour relancer la recherche d'un clic.
+ * Magasins du secteur: recherche autour d'une commune dans OpenStreetMap, ajout d'un magasin trouve aux magasins de
+ * l'utilisateur, ou rattachement a un magasin deja cree par un ticket.
+ *
+ * Les communes cherchees sont gardees dans les reglages pour relancer la recherche sans nouvelle saisie.
  */
 final class CourseNearbyStoreService
 {

@@ -6,26 +6,32 @@ use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
 use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
+use App\Service\Course\CourseDepositRule;
 
 /**
- * Lecteur de repli, pour un ticket dont la forme n'est pas connue. Un produit peut tenir sur 1, 2 ou 3 lignes de texte.
+ * Lecteur de repli, pour un ticket dont la forme n'est pas connue.
+ *
+ * Un produit peut tenir sur 1, 2 ou 3 lignes de texte.
  *  - 1 ligne  : "TOMATES GRAPPE 0,450 KG X 2,99 EUR/KG 1,35"
- *  - 2 lignes : "GELATINE VAHINE ST 9 FEUILLES 1,36 € 11" puis "1 x 1,36 EUR" (le "11" est un code de TVA)
- *  - 3 lignes : "TRAVERS DE PORC TEX MEX 7,72 € 11", "Pesée manuelle", "0,596 kg x 12,95 €/kg"
+ *  - 2 lignes: "GELATINE VAHINE ST 9 FEUILLES 1,36 € 11" puis "1 x 1,36 EUR" (le "11" est un code de TVA)
+ *  - 3 lignes: "TRAVERS DE PORC TEX MEX 7,72 € 11", "Pesée manuelle", "0,596 kg x 12,95 €/kg"
  * La lecture des produits s'arrete au premier marqueur de fin de panier (TOTAL, SOUS-TOTAL...).
  */
 final class GenericReader extends AbstractReceiptReader
 {
     /**
-     * Mentions du ticket qui ne sont jamais un article: paiement, coordonnees, horaires, formule de
-     * politesse. En mots entiers: « COUVERTS JETABLES » n'est pas « ouvert », « CAISSETTE » n'est pas
-     * « caisse »; « merci » n'ecarte que la formule (« Merci de votre visite »), pas la marque.
+     * Mentions du ticket qui ne sont jamais un article: paiement, coordonnees, horaires, formule de politesse.
+     *
+     * En mots entiers: « COUVERTS JETABLES » n'est pas « ouvert », « CAISSETTE » n'est pas « caisse »; « merci »
+     * n'ecarte que la formule (« Merci de votre visite »), pas la marque.
      */
     private const EXCLUDED = '/(?<![\p{L}\d])(?:tva|esp[eè]ces|carte bancaire|carte bleue|cb|rendu|(?<!porte[ -])monnaie|caisses?|siret|siren|ouvert(?:e|s|es|ure)?|horaires|bienvenue|fid[eé]lit[eé]|merci(?=\s*(?:$|[!.,]|(?:de|du|et|pour|[aà]|beaucoup)(?!\p{L})|d[\'’])))(?![\p{L}\d])|(?<!\p{L})tel[:.]|www\.|\*\*\* vente \*\*\*/iu';
 
     /**
-     * Mots d'une ligne de remise. « Promo » n'en est un qu'en debut de ligne: « NESCAFE PROMO 3,00 »
-     * est un article vendu en promotion, pas une remise de 3,00.
+     * Mots d'une ligne de remise.
+     *
+     * « Promo » n'en est un qu'en debut de ligne: « NESCAFE PROMO 3,00 » est un article vendu en promotion, pas une
+     * remise de 3,00.
      */
     private const DISCOUNT = '/(?<![\p{L}\d])(?:remises?|r[eé]ductions?|rabais|rabatte?)(?!\p{L})|^[^\p{L}\d]*promo/iu';
 
@@ -45,6 +51,9 @@ final class GenericReader extends AbstractReceiptReader
         'total' => 60,
     ];
 
+    /** Un montant au centime, avec ou sans separateur de milliers. */
+    private const AMOUNT = '(?:' . self::THOUSANDS . '|\d+[.,]\d{2})';
+
     private const WEIGHING_MARKERS = ['pesee manuelle', 'pesée manuelle', 'pesee sur balance', 'pesée sur balance', 'poids'];
 
     public function name(): string
@@ -60,12 +69,13 @@ final class GenericReader extends AbstractReceiptReader
     public function read(array $lines): CourseParsedReceipt
     {
         $cutoff = $this->cutoff($lines);
+        $total = $this->total($lines);
 
         return new CourseParsedReceipt(
             $this->storeName($lines),
             $this->date($lines),
-            $this->total($lines),
-            $this->productLines(array_slice($lines, 0, $cutoff)),
+            $total,
+            $this->productLines(array_slice($lines, 0, $cutoff), $total),
             $this->payments(array_slice($lines, $cutoff)),
             null,
             null,
@@ -106,8 +116,8 @@ final class GenericReader extends AbstractReceiptReader
             $subtotal = preg_match('/sous[\s-]?total|s\s?\/\s?total|zwischensumme/u', $lower) === 1;
             foreach (self::TOTAL_KEYWORDS as $keyword => $score) {
                 $score = $subtotal ? 10 : $score;
-                if ($score > $bestScore && $this->announces($lower, $keyword) && preg_match('/(\d+[.,]\d{2})\s*(?:€|eur)?\s*$/i', $line, $m)) {
-                    $best = $this->money($m[1]);
+                if ($score > $bestScore && $this->announces($lower, $keyword) && preg_match('/(' . self::AMOUNT . ')\s*(?:€|eur)?\s*$/iu', $line, $m)) {
+                    $best = $this->totalAmount($m[1], $lines);
                     $bestScore = $score;
                 }
             }
@@ -117,9 +127,41 @@ final class GenericReader extends AbstractReceiptReader
     }
 
     /**
-     * Vrai quand le mot de total ou de fin de panier ouvre la ligne, ou n'y est precede que de mots
-     * d'annonce (« MONTANT TOTAL », « RESTE A PAYER », « Zwischensumme »). Un article qui porte le mot
-     * dans son nom (« COLGATE TOTAL 75ML 3,50 ») n'est ni la fin du panier ni le total du ticket.
+     * « TOTAL 3 129,00 » se lit 3 129,00, ou 129,00 apres un nombre d'articles: la seconde lecture est retenue quand la
+     * somme des paiements lus la donne.
+     *
+     * @param string[] $lines
+     */
+    private function totalAmount(string $amount, array $lines): float
+    {
+        $short = $this->afterSpace($amount);
+        if ($short !== null) {
+            $paid = array_sum(array_map(static fn (\App\Model\CourseParsedPayment $payment): float => $payment->amount, $this->payments($lines)));
+            if (abs($paid - $short) < 0.005) {
+                return $short;
+            }
+        }
+
+        return $this->money($amount);
+    }
+
+    /**
+     * Ce que vaut un montant ecrit avec une espace de milliers si le nombre avant l'espace n'en fait pas partie; null
+     * sans espace.
+     */
+    private function afterSpace(string $amount): ?float
+    {
+        $parts = preg_split('/[\s\x{A0}\x{202F}]+/u', trim($amount)) ?: [];
+
+        return count($parts) > 1 ? $this->money((string) end($parts)) : null;
+    }
+
+    /**
+     * Vrai quand le mot de total ou de fin de panier ouvre la ligne, ou n'y est precede que de mots d'annonce
+     * (« MONTANT TOTAL », « RESTE A PAYER », « Zwischensumme »).
+     *
+     * Un article qui porte le mot dans son nom (« COLGATE TOTAL 75ML 3,50 ») n'est ni la fin du panier ni le total du
+     * ticket.
      */
     private function announces(string $lower, string $marker): bool
     {
@@ -145,9 +187,9 @@ final class GenericReader extends AbstractReceiptReader
         $payments = [];
         $change = 0.0;
         foreach ($lines as $line) {
-            if (preg_match('/^(?<label>CB|Carte bancaire|Carte bleue|Carte|Esp[eè]ces|Ch[eè]que|Titres?[ -]restaurant|Bon d\'achat|Avoir)\b[^\d]*?(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
+            if (preg_match('/^(?<label>CB|Carte bancaire|Carte bleue|Carte|Esp[eè]ces|Ch[eè]que|Titres?[ -]restaurant|Bon d\'achat|Avoir)\b[^\d]*?(?<amount>' . self::AMOUNT . ')\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
                 $payments[] = $this->payment($m['label'], $this->money($m['amount']));
-            } elseif (preg_match('/^(?:Rendu|Monnaie)\b[^\d]*?(\d+[.,]\d{2})\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
+            } elseif (preg_match('/^(?:Rendu|Monnaie)\b[^\d]*?(' . self::AMOUNT . ')\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
                 $change += $this->money($m[1]);
             }
         }
@@ -161,7 +203,7 @@ final class GenericReader extends AbstractReceiptReader
     private function storeName(array $lines): ?string
     {
         foreach (array_slice($lines, 0, 5) as $line) {
-            if (mb_strlen($line) >= 3 && !preg_match('/\d{2}[\/.\-]\d{2}[\/.\-]\d{2,4}/', $line) && !preg_match('/\d+[.,]\d{2}\s*(?:€|EUR)?\s*$/i', $line)) {
+            if (mb_strlen($line) >= 3 && !preg_match('/\d{2}[\/.\-]\d{2}[\/.\-]\d{2,4}/', $line) && !preg_match('/\d+[.,]\d{2}\s*(?:€|EUR)?' . self::VAT_CODE . '\s*$/iu', $line)) {
                 return $line;
             }
         }
@@ -174,9 +216,10 @@ final class GenericReader extends AbstractReceiptReader
      * etales sur 2 ou 3 lignes avant de retomber sur les motifs d'une seule ligne.
      *
      * @param string[] $lines
+     * @param float|null $total total lu sur le ticket, qui departage « TV 1 299,00 » et « PILES 2 123,00 »
      * @return CourseParsedLine[]
      */
-    public function productLines(array $lines): array
+    public function productLines(array $lines, ?float $total = null): array
     {
         $result = [];
         $count = count($lines);
@@ -185,8 +228,8 @@ final class GenericReader extends AbstractReceiptReader
             $line = $lines[$i];
             if (($discount = $this->matchDiscount($line)) !== null) {
                 if ($this->isDeposit($discount['label'])) {
-                    // Une consigne rendue (« Pfandrückgabe -0,25 ») n'est pas une remise sur l'article
-                    // d'avant: c'est une ligne de consigne a part, negative.
+                    // Une consigne rendue (« Pfandrückgabe -0,25 ») n'est pas une remise sur l'article precedent: c'est
+                    // une ligne de consigne a part, negative.
                     $result[] = $this->deposit($discount['label'], 1.0, -$discount['amount']);
                 } else {
                     $this->discount($result, $discount['amount'], $discount['label']);
@@ -199,7 +242,7 @@ final class GenericReader extends AbstractReceiptReader
                 continue;
             }
 
-            $lead = $this->matchLabelPrice($line);
+            $lead = $this->matchLabelPrice($line, $total);
 
             // 3 lignes: libelle+prix, marqueur de pesee, "qte UNITE x prix/UNITE".
             if ($lead !== null && $i + 2 < $count && $this->isWeighingMarker($lines[$i + 1])) {
@@ -244,6 +287,10 @@ final class GenericReader extends AbstractReceiptReader
                 ++$i;
                 continue;
             }
+            // « 6 x 0,25 PFAND »: la quantite et le prix sont dans le libelle, sans montant a droite.
+            if ($this->isDeposit($line) && ($counted = CourseDepositRule::counted($line)) !== null) {
+                $result[] = $this->deposit($this->label($line), (float) $counted['count'], $counted['count'] * $counted['price'], $counted['price'], CourseReceiptLine::CONFIDENCE_MEDIUM);
+            }
 
             ++$i;
         }
@@ -258,10 +305,10 @@ final class GenericReader extends AbstractReceiptReader
      */
     private function matchDiscount(string $line): ?array
     {
-        if (preg_match('/^(?<label>.{2,80}?)\s+-\s?(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?\s*(?:\d{1,3})?$/iu', $line, $m) === 1) {
+        if (preg_match('/^(?<label>.{2,80}?)\s+-\s?(?<amount>' . self::AMOUNT . ')\s*(?:€|EUR)?(?:\s*\d{1,3}|' . self::VAT_CODE . ')$/iu', $line, $m) === 1) {
             return ['label' => $this->label($m['label']), 'amount' => $this->money($m['amount'])];
         }
-        if (preg_match(self::DISCOUNT, $line) === 1 && preg_match('/^(?<label>.{2,80}?)\s+(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?$/iu', $line, $m) === 1) {
+        if (preg_match(self::DISCOUNT, $line) === 1 && preg_match('/^(?<label>.{2,80}?)\s+(?<amount>\d+[.,]\d{2})\s*(?:€|EUR)?(?:\s*\d{1,3}|' . self::VAT_CODE . ')$/iu', $line, $m) === 1) {
             return ['label' => $this->label($m['label']), 'amount' => $this->money($m['amount'])];
         }
 
@@ -271,7 +318,7 @@ final class GenericReader extends AbstractReceiptReader
     /** Libelle d'une consigne, payee ou rendue (France et Allemagne). */
     private function isDeposit(string $label): bool
     {
-        return preg_match('/^(pfand|leergut|einweg|mehrweg|consigne|retour\s+consigne|d[ée]consigne)/iu', trim($label)) === 1;
+        return CourseDepositRule::reads($label);
     }
 
     private function isExcluded(string $line): bool
@@ -282,13 +329,18 @@ final class GenericReader extends AbstractReceiptReader
     }
 
     /**
-     * Libelle + montant, avec un eventuel code de TVA (1 a 3 chiffres) en fin de ligne.
+     * Libelle + montant, avec un eventuel code de TVA en fin de ligne (1 a 3 chiffres, ou une forme de VAT_CODE).
+     *
+     * Une espace de milliers n'est lue que si le total du ticket peut contenir ce montant; sinon le nombre avant
+     * l'espace fait partie du libelle.
      *
      * @return array{label:string, price:float}|null
      */
-    private function matchLabelPrice(string $line): ?array
+    private function matchLabelPrice(string $line, ?float $total): ?array
     {
-        if (!preg_match('/^(?<label>.{2,80}?)\s+(?<price>\d+[.,]\d{2})\s*(?:€|EUR)?\s*(?:[\dIl|]{1,3})?\s*$/iu', $line, $m)) {
+        $thousands = preg_match('/^(?<label>.{2,80}?)\s+(?<price>' . self::THOUSANDS . ')\s*(?:€|EUR)?(?:\s*[\dIl|]{1,3}|' . self::VAT_CODE . ')\s*$/iu', $line, $m) === 1
+            && ($this->afterSpace($m['price']) === null || ($total !== null && $this->money($m['price']) <= $total + 0.005));
+        if (!$thousands && !preg_match('/^(?<label>.{2,80}?)\s+(?<price>\d+[.,]\d{2})\s*(?:€|EUR)?(?:\s*[\dIl|]{1,3}|' . self::VAT_CODE . ')\s*$/iu', $line, $m)) {
             return null;
         }
 
@@ -333,20 +385,18 @@ final class GenericReader extends AbstractReceiptReader
      */
     private function matchConfirmation(string $line): ?array
     {
-        if (!preg_match('/^(?<qty>\d{1,3})\s*X\s*(?<price>\d+[.,]\d{2,4})\s*(?:€|EUR)?\s*$/iu', $line, $m)) {
+        if (!preg_match('/^(?<qty>\d{1,3})\s*X\s*(?<price>' . self::THOUSANDS . '|\d+[.,]\d{2,4})\s*(?:€|EUR)?\s*$/iu', $line, $m)) {
             return null;
         }
 
         return ['quantity' => (float) $m['qty'], 'unitPrice' => $this->money($m['price'])];
     }
 
-    /**
-     * Ex: "TOMATES GRAPPE 0,450 KG X 2,99 EUR/KG 1,35"
-     */
+    /** Ex: "TOMATES GRAPPE 0,450 KG X 2,99 EUR/KG 1,35". */
     private function matchWeightedLine(string $line): ?CourseParsedLine
     {
         if (!preg_match(
-            '/^(?<label>.{2,80}?)\s+(?<qty>\d+[.,]\d{1,3})\s*(?<unit>KG|G|L|ML)\s*X\s*(?<price>\d+[.,]\d{2,4})\s*(?:€|EUR)?(?:\/(?:KG|L))?\s*(?:=\s*)?(?<total>\d+[.,]\d{2})?\s*$/iu',
+            '/^(?<label>.{2,80}?)\s+(?<qty>\d+[.,]\d{1,3})\s*(?<unit>KG|G|L|ML)\s*X\s*(?<price>\d+[.,]\d{2,4})\s*(?:€|EUR)?(?:\/(?:KG|L))?\s*(?:=\s*)?(?<total>\d+[.,]\d{2})?\s*(?:€|EUR)?(?:\s*\d{1,3}|' . self::VAT_CODE . ')\s*$/iu',
             $line,
             $m
         )) {
@@ -355,18 +405,17 @@ final class GenericReader extends AbstractReceiptReader
 
         $quantity = $this->money($m['qty']);
         $unitPrice = $this->money($m['price']);
-        $total = isset($m['total']) && $m['total'] !== '' ? $this->money($m['total']) : round($quantity * $unitPrice, 2);
+        // Sans montant imprime, il est calcule: la ligne est alors a verifier.
+        $printed = isset($m['total']) && $m['total'] !== '';
 
-        return $this->product(trim($m['label']), $quantity, $this->unit($m['unit']), $unitPrice, $total);
+        return $this->product(trim($m['label']), $quantity, $this->unit($m['unit']), $unitPrice, $printed ? $this->money($m['total']) : round($quantity * $unitPrice, 2), $printed ? null : CourseReceiptLine::CONFIDENCE_MEDIUM);
     }
 
-    /**
-     * Ex: "YAOURT NATURE 2 X 0,89 1,78" ou "YAOURT NATURE 2X0,89"
-     */
+    /** Ex: "YAOURT NATURE 2 X 0,89 1,78" ou "YAOURT NATURE 2X0,89". */
     private function matchQuantityLine(string $line): ?CourseParsedLine
     {
         if (!preg_match(
-            '/^(?<label>.{2,80}?)\s+(?<qty>\d{1,3})\s*X\s*(?<price>\d+[.,]\d{2})\s*(?:=\s*)?(?<total>\d+[.,]\d{2})?\s*$/iu',
+            '/^(?<label>.{2,80}?)\s+(?<qty>\d{1,3})\s*X\s*(?<price>' . self::AMOUNT . ')\s*(?:=\s*)?(?<total>' . self::AMOUNT . ')?\s*(?:€|EUR)?(?:\s*\d{1,3}|' . self::VAT_CODE . ')\s*$/iu',
             $line,
             $m
         )) {
@@ -375,9 +424,10 @@ final class GenericReader extends AbstractReceiptReader
 
         $quantity = (float) $m['qty'];
         $unitPrice = $this->money($m['price']);
-        $total = isset($m['total']) && $m['total'] !== '' ? $this->money($m['total']) : round($quantity * $unitPrice, 2);
+        // Sans montant imprime, il est calcule: la ligne est alors a verifier.
+        $printed = isset($m['total']) && $m['total'] !== '';
 
-        return $this->product(trim($m['label']), $quantity, CourseProduct::UNIT_PIECE, $unitPrice, $total);
+        return $this->product(trim($m['label']), $quantity, CourseProduct::UNIT_PIECE, $unitPrice, $printed ? $this->money($m['total']) : round($quantity * $unitPrice, 2), $printed ? null : CourseReceiptLine::CONFIDENCE_MEDIUM);
     }
 
     private function unit(string $unit): string

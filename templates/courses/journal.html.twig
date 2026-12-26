@@ -4,14 +4,80 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-{% set origins = {tidy: 'Rangement du catalogue', research: 'Recherche des produits'} %}
-{{ include('components/_page_header.html.twig', {title: 'Journal de Claude', subtitle: 'Ce que Claude change dans votre catalogue. Renommer ou réunir des noms usuels qui existent déjà attend votre accord. Le premier nom d\'un article et les compléments d\'une fiche (sous-catégorie, contenance, marque, code-barres, photo, unité de comparaison) sont faits tout de suite et s\'annulent ici. La lecture des tickets et les fusions de fiches d\'articles ne passent pas par ce journal.'}) }}
+{% set origins = {tidy: 'Rangement du catalogue', research: 'Recherche des articles'} %}
+{{ include('components/_page_header.html.twig', {title: 'Journal de Claude', subtitle: 'Ce que Claude change dans votre catalogue. Changer le type d\'un article qui en a déjà un attend votre accord quand cela vient de la recherche des articles. Le reste est fait tout de suite et s\'annule ici, ligne par ligne : le type de produit donné à un article, un type renommé, les compléments d\'une fiche (précision, marque, contenu, sous-catégorie, code-barres, photo) et l\'unité de comparaison. Ce que vous avez choisi vous-même n\'est jamais remplacé, et un changement annulé n\'est pas refait. La lecture des tickets et les fusions de fiches d\'articles ne passent pas par ce journal.'}) }}
 <div class="space-y-5">
+
+    <section class="card text-sm" aria-labelledby="journal-rangement">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3">
+            <h2 id="journal-rangement" class="text-base font-semibold">Rangement complet du catalogue <span class="font-normal text-slate-500">· par lot (-50 %)</span></h2>
+            {% if run and run.open and not run.cancelling %}
+                <form method="post" action="{{ path('app_courses_journal_cancel_tidy') }}" data-controller="confirm" data-action="confirm#submit"
+                      data-confirm-title-value="Annuler ce rangement ?"
+                      data-confirm-text-value="Ce qui n'est pas encore parti ne partira pas. Ce qui est déjà rangé le reste. Ce que Claude a commencé peut encore finir : c'est alors payé et appliqué, et s'annule dans ce journal."
+                      data-confirm-confirm-text-value="Annuler le rangement">
+                    <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
+                    <button class="btn btn-secondary min-h-[2.75rem] sm:min-h-0">Annuler le rangement</button>
+                </form>
+            {% endif %}
+        </div>
+        {% if run %}
+        <div class="px-5 py-4">
+            {% if run.open %}
+                <p class="font-medium text-slate-900">{{ run.cancelling ? 'Annulation demandée : Claude finit ce qu\'il avait commencé.' : 'En attente de Claude.' }} <span class="font-normal text-slate-600">{{ run.done }} demande{{ run.done > 1 ? 's' }} rangée{{ run.done > 1 ? 's' }} sur {{ run.total }}.</span></p>
+                {% if run.sentAt %}<p class="mt-1 text-slate-600">Dernier envoi le {{ run.sentAt|date('d/m/Y à H:i') }} : résultat attendu sous 1 h le plus souvent, 24 h au plus.{% if run.successive %} Les grandes familles partent en plusieurs envois successifs : ce délai vaut pour chacun.{% endif %}</p>{% endif %}
+                <p class="mt-1 text-xs text-slate-500">{{ run.checkedAt ? 'Vérifié auprès d\'Anthropic le ' ~ run.checkedAt|date('d/m/Y à H:i') ~ '. ' }}L'application reprend le résultat d'elle-même ; rouvrez cette page pour voir où il en est.</p>
+            {% else %}
+                <p class="font-medium text-slate-900">{{ run.cancelled ? 'Annulé' : 'Terminé' }} le {{ run.endedAt|date('d/m/Y à H:i') }}. <span class="font-normal text-slate-600">{{ run.done }} demande{{ run.done > 1 ? 's' }} rangée{{ run.done > 1 ? 's' }} sur {{ run.total }}, lancé le {{ run.startedAt|date('d/m/Y à H:i') }}.</span></p>
+            {% endif %}
+            {% if run.cancelling or run.cancelled %}
+                <p class="mt-1 text-slate-600">{{ run.families.done == 0 ? 'Aucune famille' : run.families.done ~ ' famille' ~ (run.families.done > 1 ? 's') }} sur {{ run.families.total }} rangée{{ run.families.done > 1 ? 's' }} avant l'annulation{% if run.families.partial > 0 %}, et {{ run.families.partial }} en partie{% endif %}. {% if run.done > 0 %}Ce qui a été payé est appliqué et s'annule plus bas, ligne par ligne.{% endif %}</p>
+            {% endif %}
+            <p class="mt-1 text-slate-600">Payé, par lot (-50 %) : <span class="font-semibold tabular-nums text-slate-900">{{ run.paid|money(4, '$') }}</span>{% if run.unknown > 0 %} · demandes sans réponse, coût réel inconnu : <span class="tabular-nums">{{ run.unknown|money(4, '$') }}</span> comptés au maximum{% endif %}.</p>
+            <details class="mt-2" {{ run.requests|filter((one) => one.tone == 'failed') is not empty ? 'open' }}>
+                <summary class="flex min-h-[2.75rem] cursor-pointer items-center gap-2 font-medium text-slate-700"><i class="fa-solid fa-chevron-down text-slate-500" aria-hidden="true"></i>Famille par famille</summary>
+                <ul class="divide-y divide-slate-100">
+                    {% for one in run.requests %}
+                        <li class="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
+                            <span class="min-w-0"><span class="text-slate-900">{{ one.family }}</span>{% if one.parts > 1 %} <span class="text-slate-500">partie {{ one.part }} sur {{ one.parts }}</span>{% endif %}
+                                <span class="ml-1 rounded-full px-2 py-0.5 text-xs font-semibold {{ {done: 'bg-brand-50 text-brand-800', failed: 'bg-amber-100 text-amber-900'}[one.tone] ?? 'bg-slate-100 text-slate-600' }}">{{ one.state }}</span>
+                                {% if one.detail %}<span class="block text-xs text-slate-500">{{ one.detail }}</span>{% endif %}</span>
+                            <span class="text-xs tabular-nums text-slate-500">{% if one.sentAt %}envoyée le {{ one.sentAt|date('d/m à H:i') }}{% endif %}{% if one.paid > 0 %} · payé {{ one.paid|money(4, '$') }}{% elseif one.counted %} · {{ one.counted|money(4, '$') }} comptés au maximum{% endif %}</span>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </details>
+            {% if run.notes is not empty %}
+                <details>
+                    <summary class="flex min-h-[2.75rem] cursor-pointer items-center gap-2 font-medium text-slate-700"><i class="fa-solid fa-chevron-down text-slate-500" aria-hidden="true"></i>Signalé par Claude, rien n'est changé ({{ run.notes|length }})</summary>
+                    <ul class="list-disc space-y-1 pl-5 text-slate-600">{% for note in run.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+                </details>
+            {% endif %}
+        </div>
+        {% endif %}
+        {% set blocked = offer is null or offer.problem %}
+        <form method="post" action="{{ path('app_courses_journal_start_tidy') }}" class="px-5 py-4 {{ run ? 'border-t border-slate-100' }}" data-tidy-launch
+              {% if not blocked %}data-controller="confirm" data-action="confirm#submit"
+              data-confirm-title-value="Ranger tout le catalogue ?"
+              data-confirm-text-value="Estimation haute : {{ offer.max|money(2, '$') }}, sur votre budget Claude du mois ; vous ne payez que le coût réel. Résultat attendu sous 1 h le plus souvent, 24 h au plus. Les changements s'appliquent dès leur arrivée et s'annulent un par un dans ce journal."
+              data-confirm-confirm-text-value="Envoyer à Claude"{% endif %}>
+            {% if not blocked %}
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
+                <input type="hidden" name="max" value="{{ offer.max }}">
+                <p class="text-slate-600">Claude revoit tous vos articles : type de produit, précision, marque, contenu, sous-catégorie et unité de comparaison. Ce que vous avez choisi vous-même n'est jamais remplacé.</p>
+                <p class="mt-2 text-slate-900">Estimation haute : <span class="font-semibold tabular-nums">{{ offer.max|money(2, '$') }}</span> <span class="text-slate-600">pour {{ offer.articles }} article{{ offer.articles > 1 ? 's' }} de {{ offer.families }} famille{{ offer.families > 1 ? 's' }}, en {{ offer.requests }} demande{{ offer.requests > 1 ? 's' }} à {{ offer.model }}.</span></p>
+                <p class="mt-1 text-xs text-slate-500">Elle compte chaque demande au prix du lot, avec la réponse la plus longue possible. Vous ne payez que le coût réel, le plus souvent inférieur. Une demande que Claude décline et qui repart à un autre modèle s'y ajoute.</p>
+                {% if offer.max > offer.remaining %}<p class="mt-2 text-xs font-medium text-amber-800">Il reste {{ offer.remaining|money(2, '$') }} sur votre budget Claude du mois : les demandes qui n'y tiennent pas attendent que les premières soient réglées, et sont abandonnées si le budget ne suffit pas.</p>{% endif %}
+            {% endif %}
+            <button class="btn btn-primary min-h-[2.75rem] w-full disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto {{ blocked ? '' : 'mt-3' }}" {% if blocked %}disabled aria-describedby="rangement-bloque"{% endif %}>Ranger tout le catalogue (par lot, -50 %)</button>
+            {% if blocked %}<p id="rangement-bloque" class="mt-2 text-xs text-slate-500">{{ offer ? offer.problem : 'Un rangement complet est déjà en cours.' }}</p>{% endif %}
+        </form>
+    </section>
 
     <section class="card text-sm" aria-labelledby="journal-attente">
         <h2 id="journal-attente" class="border-b border-slate-200 px-5 py-3 text-base font-semibold">En attente de votre accord{% if pending is not empty %} <span class="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">{{ pending|reduce((sum, lot) => sum + lot.changes|length, 0) }}</span>{% endif %}</h2>
         {% for lot in pending %}
-            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0" data-controller="course-journal-lot" data-action="submit->course-journal-lot#submit" data-course-journal-lot-count-value="{{ lot.changes|length }}">
+            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0" data-controller="course-journal-lot" data-action="submit->course-journal-lot#submit" data-course-journal-lot-count-value="{{ lot.changes|length }}"><input type="hidden" name="_form_start" value="1">
                 <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
                 <input type="hidden" name="batch" value="{{ lot.batch }}">
                 <div class="flex flex-wrap items-center justify-between gap-2">
@@ -33,19 +99,42 @@
                         </li>
                     {% endfor %}
                 </ul>
-            </form>
+            <input type="hidden" name="_form_end" value="1"></form>
         {% else %}
             <p class="px-5 py-6 text-slate-500">Rien n'attend votre accord.</p>
         {% endfor %}
     </section>
 
-    <section class="card text-sm" aria-labelledby="journal-fait">
+    <section class="card text-sm" aria-labelledby="journal-fait" data-controller="live-filter">
         <h2 id="journal-fait" class="border-b border-slate-200 px-5 py-3 text-base font-semibold">Fait ou décidé</h2>
-        {% if history is not empty %}<p class="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">Un changement annulé ne sera ni refait ni proposé à nouveau.</p>{% endif %}
+        <div class="border-b border-slate-100 px-5 py-3">
+            <nav class="flex flex-wrap gap-2" aria-label="Nature des changements">
+                <a href="{{ path('app_courses_journal', search != '' ? {q: search} : {}) }}" class="tap-box rounded-full border px-3 py-1.5 text-sm {{ kind == '' ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50' }}" {% if kind == '' %}aria-current="true"{% endif %}>Tout</a>
+                {% for key, filter in filters %}
+                    {% if filter.count > 0 %}
+                        <a href="{{ path('app_courses_journal', {kind: key}|merge(search != '' ? {q: search} : {})) }}" class="tap-box gap-1 rounded-full border px-3 py-1.5 text-sm {{ kind == key ? 'border-brand-700 bg-brand-700 font-semibold text-white' : 'border-slate-300 text-slate-700 hover:bg-slate-50' }}" {% if kind == key %}aria-current="true"{% endif %}>{{ filter.label }} <span class="{{ kind == key ? 'text-white/80' : 'text-slate-500' }}">{{ filter.count }}</span></a>
+                    {% endif %}
+                {% endfor %}
+            </nav>
+            <form method="get" action="{{ path('app_courses_journal') }}" class="mt-3 max-w-md" data-live-filter-target="form" role="search">
+                {% if kind != '' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+                <label for="journal-recherche" class="block text-xs font-medium text-slate-700">Chercher dans les changements</label>
+                <input type="search" id="journal-recherche" name="q" value="{{ search }}" class="field mt-1 w-full" placeholder="Type de produit, article, marque…" autocomplete="off" data-live-filter-target="input" data-action="input->live-filter#typed">
+            </form>
+        </div>
+        <div data-live-region="journal">
+        <p class="border-b border-slate-100 px-5 py-2 text-xs text-slate-500">
+            {% if search != '' %}{{ shown }} changement{{ shown > 1 ? 's' }} pour « {{ search }} »{{ kind != '' ? ' dans « ' ~ filters[kind].label ~ ' »' }}.
+            {% elseif shown < total %}Les {{ shown }} changements les plus récents sur {{ total }} : choisissez une nature de changement ci-dessus, ou cherchez, pour voir les autres.
+            {% else %}{{ shown }} changement{{ shown > 1 ? 's' }}.{% endif %}
+            Un changement annulé ne sera ni refait ni proposé à nouveau.
+        </p>
         {% for lot in history %}
             {% set undoable = lot.changes|filter(change => change.canUndo)|length %}
-            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0">
+            <form method="post" action="{{ path('app_courses_journal_decide') }}" class="border-b border-slate-100 px-5 py-4 last:border-b-0"><input type="hidden" name="_form_start" value="1">
                 <input type="hidden" name="_token" value="{{ csrf_token('courses_journal') }}">
+                {% if kind != '' %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+                {% if search != '' %}<input type="hidden" name="q" value="{{ search }}">{% endif %}
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <p class="font-medium text-slate-900">{{ origins[lot.origin]|default('Claude') }} du {{ lot.at|date('d/m/Y à H:i') }} <span class="font-normal text-slate-500">· {{ lot.changes|length }} changement{{ lot.changes|length > 1 ? 's' }}</span></p>
                     {% if undoable > 0 %}<button name="action" value="undo" class="btn btn-secondary btn-sm">Annuler ce qui est coché</button>{% endif %}
@@ -62,17 +151,18 @@
                                 <span class="{{ change.status == 'applied' ? 'text-slate-900' : 'text-slate-500 line-through' }}">{{ change.text }}</span>
                                 {% if change.status == 'refused' %}<span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">refusé{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>
                                 {% elseif change.status == 'undone' %}<span class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">annulé{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>
-                                {% elseif change.kind in ['rename', 'join', 'move'] %}<span class="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800">accepté{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>{% endif %}
+                                {% elseif change.accepted %}<span class="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-brand-800">accepté{% if change.decidedAt %} le {{ change.decidedAt|date('d/m/Y') }}{% endif %}</span>{% endif %}
                                 {% for detail in change.details %}<span class="block text-xs text-slate-500">{{ detail }}</span>{% endfor %}
                             </label>
                         </li>
                     {% endfor %}
                 </ul>
-            </form>
+            <input type="hidden" name="_form_end" value="1"></form>
         {% else %}
-            <p class="px-5 py-6 text-slate-500">Claude n'a encore rien changé depuis que ce journal existe.</p>
+            <p class="px-5 py-6 text-slate-500">{{ search != '' or kind != '' ? 'Aucun changement ne répond à cette recherche.' : 'Claude n\'a encore rien changé depuis que ce journal existe.' }}</p>
         {% endfor %}
-        <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Un complément ne s'annule que là où la fiche vaut encore ce que Claude avait posé : ce que vous avez retouché depuis ne bouge pas. Les 300 derniers changements sont montrés.</p>
+        <p class="border-t border-slate-100 px-5 py-3 text-xs text-slate-500">Un complément ne s'annule que là où la fiche vaut encore ce que Claude avait posé : ce que vous avez retouché depuis ne bouge pas.</p>
+        </div>
     </section>
 </div>
 {% endblock %}

@@ -88,7 +88,7 @@ export async function startScan(video, onCode, options = {}) {
             try {
                 const found = await detector.detect(video);
                 if (found.length > 0) seen(found[0].rawValue);
-            } catch (error) { /* image pas prete: au prochain tour */ } finally {
+            } catch (error) { /* Image pas prete: au prochain tour. */ } finally {
                 busy = false;
             }
         }, 160);

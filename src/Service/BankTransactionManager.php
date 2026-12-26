@@ -10,6 +10,7 @@ use App\Entity\BankTransaction;
 use App\Entity\User;
 use App\Repository\BankTransactionRepository;
 use App\Repository\BankTransactionSplitRepository;
+use App\Repository\CourseReceiptPaymentRepository;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityNotFoundException;
 
@@ -50,14 +51,15 @@ final class BankTransactionManager
         private readonly BankAlertService $alerts,
         private readonly BankAnticipatedChargeManager $anticipated,
         private readonly BankIncomeOccurrenceMatcher $occurrences,
+        private readonly CourseReceiptPaymentRepository $receiptPayments,
     ) {
     }
 
     /**
      * Cree ou modifie une operation a partir des donnees du formulaire.
      *
-     * L'origine (source) est fixee a la creation et n'est plus jamais modifiee: une occurrence de
-     * recurrence, une echeance de pret ou un report KidCare reste reconnaissable apres edition.
+     * L'origine (source) est fixee a la creation et n'est jamais modifiee ensuite: une occurrence de recurrence, une
+     * echeance de pret ou un report KidCare reste reconnaissable apres edition.
      */
     public function save(User $user, BankTransaction $transaction, array $data): BankTransaction
     {
@@ -80,8 +82,17 @@ final class BankTransactionManager
 
         $before = $isNew ? null : $this->snapshot($transaction);
         $lockedBefore = !$isNew && $transaction->isVerified() ? $this->lockedState($transaction) : null;
+        if (!$isNew) {
+            $refusal = $this->receiptPayments->loweringRefusal($user, $transaction, abs((float) ($data['amount'] ?? 0)));
+            if ($refusal !== null && !$transaction->isVerified()) {
+                throw new \InvalidArgumentException($refusal);
+            }
+        }
         if (!$isNew && abs(abs((float) ($data['amount'] ?? 0)) - $transaction->getAbsoluteAmount()) > 0.005 && $this->splitRepository->findForTransaction($transaction) !== []) {
             throw new \InvalidArgumentException('Cette opération est ventilée : modifiez ou supprimez sa ventilation avant de changer son montant.');
+        }
+        if (!$isNew) {
+            $this->assertReversible($user, $transaction, $type, (string) ($data['nature'] ?? ''), $data['category'] ?? null);
         }
 
         $transaction
@@ -105,7 +116,7 @@ final class BankTransactionManager
         if ($transaction->getStatus() === BankTransaction::STATUS_PLANNED) {
             $transaction->markUnverified();
         }
-        if ($before !== null && ($transaction->isGenerated() || $transaction->getSource() === BankTransaction::SOURCE_ANTICIPATED) && $before !== $this->snapshot($transaction)) {
+        if ($before !== null && ($transaction->isGenerated() || in_array($transaction->getSource(), [BankTransaction::SOURCE_ANTICIPATED, BankTransaction::SOURCE_COURSES], true)) && $before !== $this->snapshot($transaction)) {
             $transaction->markManuallyEdited();
         }
 
@@ -171,6 +182,12 @@ final class BankTransactionManager
         );
     }
 
+    /** Verrou de l'archivage et de la suppression: l'operation ou son miroir est verifie. */
+    public function isLocked(BankTransaction $transaction): bool
+    {
+        return $transaction->isVerified() || $transaction->getMirrorTransaction()?->isVerified() === true;
+    }
+
     /**
      * Archive une operation. Pour une occurrence de recurrence ou une echeance de pret, l'archive
      * vaut "occurrence sautee": elle garde sa date d'occurrence et ne sera pas regeneree.
@@ -184,7 +201,7 @@ final class BankTransactionManager
 
             return;
         }
-        if ($transaction->isVerified() || $transaction->getMirrorTransaction()?->isVerified()) {
+        if ($this->isLocked($transaction)) {
             throw new \InvalidArgumentException('Cette opération est vérifiée : retirez d\'abord la vérification pour l\'archiver.');
         }
         $transaction->archive();
@@ -195,18 +212,19 @@ final class BankTransactionManager
         $this->alerts->onTransactionChanged($user, $transaction);
         $this->auditLogger->record($user, 'bank.transaction.archive', 'bank_transaction', $transaction->getPublicId());
         if ($charge !== null) {
-            // Depense rattachee archivee: sa periode n'a plus de depense, la reservation revient si elle n'est pas terminee.
+            // Depense rattachee archivee: sa periode n'a plus de depense, la reservation revient si elle n'est pas
+            // terminee.
             $this->anticipated->synchronize($user);
         }
     }
 
     /**
-     * Retire une operation prevue devenue sans objet (regle modifiee ou desactivee, pret solde ou cloture).
-     * Une prevision jamais retouchee n'a aucune valeur d'historique: elle est supprimee. Une prevision
-     * retouchee a la main, ou qui porte une ventilation ou une piece jointe, est archivee.
+     * Retire une operation prevue devenue sans objet (regle modifiee ou desactivee, pret solde ou cloture). Une
+     * prevision non modifiee manuellement n'a aucune valeur d'historique: elle est supprimee. Une prevision modifiee
+     * manuellement, ou qui porte une ventilation ou une piece jointe, est archivee.
      *
-     * La jambe miroir d'un virement interne prevu suit le meme sort que l'operation. Sans cela, l'entree
-     * reste seule sur le compte cible: elle fausse sa prevision et pointe vers une operation disparue.
+     * La jambe miroir d'un virement interne prevu suit le meme sort que l'operation. Sans cela, l'entree reste seule
+     * sur le compte cible: elle fausse sa prevision et pointe vers une operation disparue.
      */
     public function discardPlanned(BankTransaction $transaction): void
     {
@@ -252,7 +270,9 @@ final class BankTransactionManager
         }
     }
 
-    /** Retire les operations prevues d'une recurrence. Avec $keepEdited, celles retouchees a la main sont conservees. */
+    /**
+     * Retire les operations prevues d'une recurrence. Avec $keepEdited, celles modifiees manuellement sont conservees.
+     */
     public function discardPlannedForRule(User $user, BankRecurringRule $rule, bool $keepEdited = false): int
     {
         $count = 0;
@@ -341,7 +361,7 @@ final class BankTransactionManager
         $transaction->markUnverified();
     }
 
-    /** @return array<string, mixed> valeurs dont le changement vaut "retouche a la main" */
+    /** @return array<string, mixed> valeurs dont le changement vaut modification manuelle */
     private function snapshot(BankTransaction $transaction): array
     {
         return [
@@ -453,6 +473,38 @@ final class BankTransactionManager
             $transaction->setMember($data['member']);
         } elseif ($isNew) {
             $transaction->setMember($transaction->getAccount()?->getDefaultMember());
+        }
+    }
+
+    /**
+     * Une operation ventilee, ou qui paie un ticket de courses, garde son sens: sa ventilation et le ticket sont ecrits
+     * pour lui. Une entree ventilee ne prend pas non plus une nature que les categories de sa ventilation excluent.
+     *
+     * @throws \InvalidArgumentException avec le motif, et les tickets a detacher le cas echeant
+     */
+    private function assertReversible(User $user, BankTransaction $transaction, string $type, string $nature, ?BankCategory $category): void
+    {
+        $income = $type === BankTransaction::TYPE_INCOME;
+        $turned = $income !== ($transaction->getAmount() >= 0);
+        if ($turned) {
+            $refusal = $this->receiptPayments->refusal($user, $transaction, $income ? 'ne peut pas devenir une entrée' : 'ne peut pas devenir une dépense');
+            if ($refusal !== null) {
+                throw new \InvalidArgumentException($refusal);
+            }
+        }
+        $nature = isset(BankTransaction::NATURES[$nature]) ? $nature : ($category?->resolveIncomeNature() ?? BankTransaction::NATURE_INCOME);
+        if (!$turned && (!$income || $nature === $transaction->getNature())) {
+            return;
+        }
+        $splits = $this->splitRepository->findForTransaction($transaction);
+        if ($turned && $splits !== []) {
+            throw new \InvalidArgumentException('Cette opération est ventilée : supprimez sa ventilation avant de changer son type (dépense ou entrée).');
+        }
+        foreach ($splits as $split) {
+            $refusal = BankChoiceProvider::categoryRefusal($split->getCategory(), $type, $nature);
+            if ($refusal !== null) {
+                throw new \InvalidArgumentException('Cette opération est ventilée, et sa ventilation ne convient pas à cette nature : supprimez-la ou modifiez-la d\'abord. ' . $refusal);
+            }
         }
     }
 

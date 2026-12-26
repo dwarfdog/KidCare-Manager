@@ -45,9 +45,9 @@
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {{ ui.stat('Capital restant dû', loan.remaining is not null ? ui.eur(loan.remaining) : '—', loan.reference_date ? 'constaté ' ~ ui.eur(loan.reference_capital) ~ ' le ' ~ loan.reference_date|date('d/m/Y') : null) }}
-        {{ ui.stat('Mensualité', loan.monthly ? ui.eur(loan.monthly) : '—', (loan.payment_day ? 'le ' ~ loan.payment_day ~ ' du mois' : '') ~ (loan.debit_account_name ? ' · ' ~ loan.debit_account_name : '') ~ (loan.status == 'active' and loan.phase in ['upcoming', 'deferral'] and loan.first_capital_date ? ' · à partir du ' ~ loan.first_capital_date|date('d/m/Y') : '') ~ (loan.status == 'active' and loan.deferral and loan.deferral.left > 0 ? ' · pendant le différé : ' ~ (loan.deferral.payment > 0 ? loan.deferral.payment|number_format(2, ',', ' ') ~ ' €' : 'rien') : '')) }}
+        {{ ui.stat('Mensualité', loan.monthly ? ui.eur(loan.monthly) : '—', (loan.payment_day ? 'le ' ~ loan.payment_day ~ ' du mois' : '') ~ (loan.debit_account_name ? ' · ' ~ loan.debit_account_name : '') ~ (loan.status == 'active' and loan.phase in ['upcoming', 'deferral'] and loan.first_capital_date ? ' · à partir du ' ~ loan.first_capital_date|date('d/m/Y') : '') ~ (loan.status == 'active' and loan.deferral and loan.deferral.left > 0 ? ' · pendant le différé : ' ~ (loan.deferral.payment > 0 ? loan.deferral.payment|money : 'rien') : '')) }}
         {{ ui.stat('Échéances restantes', loan.months_left is not null ? loan.months_left : '—', (loan.end_date ? 'fin en ' ~ loan.end_date|format_date('none', 'MMMM yyyy', locale='fr') ~ (loan.end_date_entered ? ' (date saisie)' : ' (calculée)') : '') ~ (loan.deferral and loan.deferral.left > 0 ? ' · après ' ~ loan.deferral.left ~ ' mois de différé' : '') ~ (loan.postponed|length ? ' · ' ~ loan.postponed|length ~ ' report' ~ (loan.postponed|length > 1 ? 's' : '') ~ ' en fin de prêt' : '')) }}
-        {{ ui.stat('Déjà remboursé', ui.eur(loan.paid_total), loan.realized_count ~ ' échéance' ~ (loan.realized_count > 1 ? 's' : '') ~ ' réalisée' ~ (loan.realized_count > 1 ? 's' : '') ~ (loan.rate ? ' · taux ' ~ loan.rate|number_format(2, ',', ' ') ~ ' %' : '')) }}
+        {{ ui.stat('Déjà remboursé', ui.eur(loan.paid_total), loan.realized_count ~ ' échéance' ~ (loan.realized_count > 1 ? 's' : '') ~ ' réalisée' ~ (loan.realized_count > 1 ? 's' : '') ~ (loan.rate ? ' · taux ' ~ loan.rate|decimal ~ ' %' : '')) }}
     </div>
 
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-2">
@@ -68,7 +68,7 @@
                             {% set row = item %}
                             <tr class="bg-slate-50 text-slate-500">
                                 <td class="whitespace-nowrap px-5 py-2">{{ row.date|date('d/m/Y') }} <span class="ml-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800">Reportée en fin de prêt</span></td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums line-through" aria-label="Non prélevée : {{ row.amount|number_format(2, ',', ' ') }} €">{{ ui.eur(row.amount) }}</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums line-through" aria-label="Non prélevée : {{ row.amount|money }}">{{ ui.eur(row.amount) }}</td>
                                 {% if loan.rate %}<td class="px-3 py-2"></td>{% endif %}
                                 <td class="px-5 py-2"></td>
                                 {% if loan.status == 'active' and not account.archived %}<td class="whitespace-nowrap px-3 py-1 text-right">{{ ui.confirm_button(
@@ -78,7 +78,7 @@
                                             'Annuler le report de l\'échéance du ' ~ row.date|date('d/m/Y') ~ ' ?',
                                             'L\'échéance revient à sa date' ~ (row.end_date_shifted ? ' et la date de fin saisie avance d\'un mois' : '') ~ '.',
                                             'Annuler le report',
-                                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                                             'rotate-left'
                                         ) }}</td>{% endif %}
                             </tr>
@@ -86,7 +86,7 @@
                             <tr class="{{ item.transaction ? '' : 'text-slate-500' }}">
                                 <td class="whitespace-nowrap px-5 py-2">
                                     {% if item.transaction %}
-                                        <a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="font-medium text-slate-900 hover:text-brand-700">{{ item.date|date('d/m/Y') }}</a>
+                                        <a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="tap-box font-medium text-slate-900 hover:text-brand-700">{{ item.date|date('d/m/Y') }}</a>
                                         {% if item.transaction.manuallyEdited %}<span class="ml-1 rounded-full bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800" data-tippy-content="Retouchée à la main : elle ne suit plus les réglages du prêt">retouchée</span>{% endif %}
                                     {% else %}{{ item.date|date('d/m/Y') }} <span class="text-xs">projection</span>{% endif %}
                                     {% if item.kind == 'deferral' %}<span class="ml-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800">différé</span>{% endif %}
@@ -101,7 +101,7 @@
                                             'Reporter l\'échéance du ' ~ item.date|date('d/m/Y') ~ ' en fin de prêt ?',
                                             'Rien n\'est prélevé ce mois-là, le capital ne bouge pas et le prêt dure un mois de plus.' ~ (loan.end_date_entered ? ' La date de fin saisie recule d\'un mois.' : '') ~ (item.transaction ? ' L\'opération est retirée de votre compte.' : '') ~ ' Vous pourrez annuler le report.',
                                             'Reporter',
-                                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                                             'forward',
                                             {month: item.occurrence|date('Y-m')}
                                         ) }}{% endif %}</td>{% endif %}
@@ -130,7 +130,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 px-5 py-2.5 text-sm text-slate-500">
                         <div class="min-w-0">{{ row.date|date('d/m/Y') }} <span class="ml-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800">Reportée en fin de prêt</span></div>
                         <div class="flex shrink-0 items-center gap-3">
-                            <span class="tabular-nums line-through" aria-label="Non prélevée : {{ row.amount|number_format(2, ',', ' ') }} €">{{ ui.eur(row.amount) }}</span>
+                            <span class="tabular-nums line-through" aria-label="Non prélevée : {{ row.amount|money }}">{{ ui.eur(row.amount) }}</span>
                             {% if loan.status == 'active' and not account.archived %}{{ ui.confirm_button(
                                             path('app_bank_loan_postpone_undo', {publicId: account.publicId, postponement: row.public_id}),
                                             csrf_token('bank_loan_postpone_undo_' ~ row.public_id),
@@ -138,7 +138,7 @@
                                             'Annuler le report de l\'échéance du ' ~ row.date|date('d/m/Y') ~ ' ?',
                                             'L\'échéance revient à sa date' ~ (row.end_date_shifted ? ' et la date de fin saisie avance d\'un mois' : '') ~ '.',
                                             'Annuler le report',
-                                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                                             'rotate-left'
                                         ) }}{% endif %}
                         </div>
@@ -147,7 +147,7 @@
                     {% set transaction = entry.transaction %}
                     <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 text-sm">
                         <div class="min-w-0">
-                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="font-medium text-slate-900 hover:text-brand-700">{{ transaction.date|date('d/m/Y') }}</a>
+                            <a href="{{ path('app_bank_transaction_edit', {publicId: transaction.publicId}) }}" class="tap-box font-medium text-slate-900 hover:text-brand-700">{{ transaction.date|date('d/m/Y') }}</a>
                             <span class="ml-2 text-xs text-slate-500">{{ accountManager.displayName(transaction.account) }}</span>
                             {% if loan.reference_date and transaction.date|date('Y-m-d') <= loan.reference_date|date('Y-m-d') %}<span class="ml-1 text-xs text-slate-500" data-tippy-content="Antérieure au capital constaté : déjà comprise dans ce montant">avant le constat</span>{% endif %}
                             {% if transaction.publicId in loan.deferral_ids %}<span class="ml-1 rounded-full bg-sky-50 px-1.5 py-0.5 text-xs font-medium text-sky-800">différé</span>{% endif %}
@@ -162,7 +162,7 @@
                                             'Reporter l\'échéance du ' ~ (transaction.occurrenceDate ?? transaction.date)|date('d/m/Y') ~ ' en fin de prêt ?',
                                             'Rien n\'est prélevé ce mois-là, le capital ne bouge pas et le prêt dure un mois de plus.' ~ (loan.end_date_entered ? ' La date de fin saisie recule d\'un mois.' : '') ~ ' L\'opération est retirée de votre compte.' ~ ' Vous pourrez annuler le report.',
                                             'Reporter',
-                                            'btn btn-secondary btn-sm max-md:min-h-[2.75rem]',
+                                            'btn btn-secondary btn-sm touch:min-h-[2.75rem]',
                                             'forward',
                                             {month: (transaction.occurrenceDate ?? transaction.date)|date('Y-m')}
                                         ) }}{% endif %}
@@ -188,7 +188,7 @@
                 <div>
                     {% if statements|length >= 2 %}
                         <div class="h-56" data-controller="bank-graph" data-bank-graph-config-value="{{ {type: 'line', labels: statements|map(s => s.statementDate|date('d/m/Y')), datasets: [{label: 'Capital restant dû constaté', data: statements|map(s => s.capital), color: '#257de0'}]}|json_encode|e('html_attr') }}">
-                            <canvas data-bank-graph-target="canvas" role="img" aria-label="Capital restant dû constaté, de {{ statements|first.capital|number_format(0, ',', ' ') }} € le {{ statements|first.statementDate|date('d/m/Y') }} à {{ statements|last.capital|number_format(0, ',', ' ') }} € le {{ statements|last.statementDate|date('d/m/Y') }}"></canvas>
+                            <canvas data-bank-graph-target="canvas" role="img" aria-label="Capital restant dû constaté, de {{ statements|first.capital|money(0) }} le {{ statements|first.statementDate|date('d/m/Y') }} à {{ statements|last.capital|money(0) }} le {{ statements|last.statementDate|date('d/m/Y') }}"></canvas>
                         </div>
                     {% endif %}
                     <table class="mt-3 min-w-full text-sm">
@@ -203,17 +203,17 @@
                     </table>
                     {% if rateEstimate %}
                         <div class="mt-4 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-                            <p><i class="fa-solid fa-calculator"></i> <strong>Taux estimé : {{ rateEstimate.rate|number_format(2, ',', ' ') }} % l'an.</strong>
+                            <p><i class="fa-solid fa-calculator"></i> <strong>Taux estimé : {{ rateEstimate.rate|decimal }} % l'an.</strong>
                             Entre le {{ rateEstimate.from.statementDate|date('d/m/Y') }} et le {{ rateEstimate.to.statementDate|date('d/m/Y') }}, {{ rateEstimate.payments }} échéance{{ rateEstimate.payments > 1 ? 's' : '' }} ({{ ui.eur(rateEstimate.paid) }}) ont remboursé {{ ui.eur(rateEstimate.amortized) }} de capital.
                             {% if loan.insurance is null %}L'assurance n'étant pas renseignée, ce taux la comprend.{% endif %}</p>
                             {% if loan.status == 'active' and (loan.rate is null or (loan.rate - rateEstimate.rate)|abs > 0.005) %}
-                                <form method="post" action="{{ path('app_bank_loan_terms') }}" class="mt-2">
+                                <form method="post" action="{{ path('app_bank_loan_terms') }}" class="mt-2"><input type="hidden" name="_form_start" value="1">
                                     <input type="hidden" name="_token" value="{{ csrf_token('bank_loan_terms') }}">
                                     <input type="hidden" name="loans[{{ loan.account.publicId }}][rate]" value="{{ rateEstimate.rate }}">
                                     <input type="hidden" name="loans[{{ loan.account.publicId }}][insurance]" value="{{ loan.insurance }}">
                                     <input type="hidden" name="loans[{{ loan.account.publicId }}][end_date]" value="{{ loan.end_date_entered and loan.end_date ? loan.end_date|date('Y-m-d') : '' }}">
-                                    <button class="btn btn-secondary btn-sm">Retenir ce taux pour ce prêt{{ loan.rate is not null ? ' (à la place de ' ~ loan.rate|number_format(2, ',', ' ') ~ ' %)' : '' }}</button>
-                                </form>
+                                    <button class="btn btn-secondary btn-sm">Retenir ce taux pour ce prêt{{ loan.rate is not null ? ' (à la place de ' ~ loan.rate|decimal ~ ' %)' : '' }}</button>
+                                <input type="hidden" name="_form_end" value="1"></form>
                             {% endif %}
                         </div>
                     {% elseif statements|length < 2 %}
@@ -228,10 +228,10 @@
                         <input type="hidden" name="return" value="show">
                         <p class="text-sm font-semibold text-slate-700">Ajouter un constat</p>
                         <label class="block text-xs font-medium text-slate-600">Capital restant dû (€)
-                            <input type="text" inputmode="decimal" name="capital" required class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
+                            <input type="text" inputmode="decimal" name="capital" value="{{ typed.capital ?? '' }}" required class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
                         </label>
                         <label class="block text-xs font-medium text-slate-600">Constaté le
-                            <input type="date" name="date" required max="{{ today|date('Y-m-d') }}" value="{{ today|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
+                            <input type="date" name="date" required max="{{ today|date('Y-m-d') }}" value="{{ typed.date ?? today|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm">
                         </label>
                         <button class="btn btn-secondary">Enregistrer</button>
                         <p class="text-xs text-slate-500">Plus récent que le dernier constat, il recale le capital restant dû. Plus ancien, il complète seulement l'historique.</p>
@@ -244,8 +244,8 @@
             <h2 class="text-lg font-semibold">Simuler un remboursement anticipé</h2>
             <p class="text-sm text-slate-500">Rien n'est enregistré : c'est un calcul.</p>
             <form method="get" class="no-print mt-4 flex flex-wrap items-end gap-3">
-                <label class="text-sm font-medium text-slate-700">Versement ponctuel (€)<input type="number" step="0.01" min="0" name="lump_sum" value="{{ lumpSum > 0 ? lumpSum : '' }}" class="mt-1 block w-44 rounded-md border border-slate-300 px-3 py-2"></label>
-                <label class="text-sm font-medium text-slate-700">Supplément mensuel (€)<input type="number" step="0.01" min="0" name="extra_monthly" value="{{ extraMonthly > 0 ? extraMonthly : '' }}" class="mt-1 block w-44 rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="text-sm font-medium text-slate-700">Versement ponctuel (€)<input type="text" inputmode="decimal" name="lump_sum" value="{{ simulated.lump_sum|default('') }}" class="mt-1 block w-44 rounded-md border border-slate-300 px-3 py-2"></label>
+                <label class="text-sm font-medium text-slate-700">Supplément mensuel (€)<input type="text" inputmode="decimal" name="extra_monthly" value="{{ simulated.extra_monthly|default('') }}" class="mt-1 block w-44 rounded-md border border-slate-300 px-3 py-2"></label>
                 <button class="btn btn-primary">Calculer</button>
             </form>
             {% if repayment %}
@@ -279,17 +279,17 @@
     <section id="supprimer" class="no-print rounded-lg border border-rose-200 bg-rose-50/40 p-5">
         <h2 class="text-lg font-semibold text-rose-900">Supprimer ce prêt</h2>
         <p class="mt-1 text-sm text-rose-900">
-            Pour un prêt saisi par erreur. Le prêt et ses <strong>{{ impact.installments }} échéance{{ impact.installments > 1 ? 's' : '' }}</strong> sont effacés définitivement, y compris les {{ impact.realized }} réalisée{{ impact.realized > 1 ? 's' : '' }}.
+            Pour un prêt saisi par erreur. {% if impact.installments == 0 %}Le prêt est effacé définitivement.{% elseif impact.installments == 1 %}Le prêt et <strong>son unique échéance{{ impact.realized > 0 ? ', déjà réalisée,' }}</strong> sont effacés définitivement.{% else %}Le prêt et ses <strong>{{ impact.installments }} échéances</strong> sont effacés définitivement{% if impact.realized > 0 %}, y compris {{ impact.realized == 1 ? 'la seule réalisée' : 'les ' ~ impact.realized ~ ' réalisées' }}{% endif %}.{% endif %}
             {% if impact.realized_total > 0 %}Le solde des comptes débités <strong>remonte de {{ ui.eur(impact.realized_total) }}</strong>.{% else %}Aucun solde ne change.{% endif %}
-            Pour un prêt terminé, préfère « Clôturer », qui garde l'historique.
+            Pour un prêt terminé, préférez « Clôturer », qui garde l'historique.
         </p>
         <div class="mt-3">
             {{ ui.confirm_button(
                 path('app_bank_loan_delete', {publicId: account.publicId}),
                 csrf_token('bank_loan_delete_' ~ account.publicId),
                 'Supprimer définitivement',
-                'Supprimer « ' ~ loan.name ~ ' » et ses ' ~ impact.installments ~ ' échéance(s) ?',
-                'Cette action est irréversible.' ~ (impact.realized_total > 0 ? ' Le solde des comptes débités remontera de ' ~ impact.realized_total|number_format(2, ',', ' ') ~ ' €.' : ''),
+                'Supprimer « ' ~ loan.name ~ accord(' », avec %d échéance(s) ?', impact.installments),
+                'Cette action est irréversible.' ~ (impact.realized_total > 0 ? ' Le solde des comptes débités remontera de ' ~ impact.realized_total|money ~ '.' : ''),
                 'Supprimer',
                 'btn btn-danger',
                 'trash-can',

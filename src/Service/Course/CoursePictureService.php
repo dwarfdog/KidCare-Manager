@@ -61,7 +61,7 @@ final class CoursePictureService
         if ($image === false) {
             throw new \InvalidArgumentException('Cette image n\'a pas pu être lue.');
         }
-        $image = $this->upright($image, $binary, $info[2]);
+        $image = CourseReceiptFilePreparer::upright($image, $binary);
         $width = imagesx($image);
         $height = imagesy($image);
         $ratio = min(1.0, $size / max($width, $height));
@@ -104,21 +104,5 @@ final class CoursePictureService
         if ($picture !== null) {
             $this->entityManager->remove($picture);
         }
-    }
-
-    /** Une photo de telephone est souvent enregistree couchee, avec son sens indique a part: on la redresse. */
-    private function upright(\GdImage $image, string $binary, int $type): \GdImage
-    {
-        if ($type !== IMAGETYPE_JPEG || !function_exists('exif_read_data')) {
-            return $image;
-        }
-        $exif = @exif_read_data('data://image/jpeg;base64,' . base64_encode($binary));
-        $angle = [3 => 180, 6 => -90, 8 => 90][(int) ($exif['Orientation'] ?? 1)] ?? 0;
-        if ($angle === 0) {
-            return $image;
-        }
-        $rotated = imagerotate($image, $angle, 0);
-
-        return $rotated !== false ? $rotated : $image;
     }
 }

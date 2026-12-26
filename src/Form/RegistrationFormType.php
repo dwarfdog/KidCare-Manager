@@ -27,6 +27,7 @@ class RegistrationFormType extends AbstractType
         $builder
             ->add('username', TextType::class, [
                 'label' => 'Nom d\'utilisateur',
+                'empty_data' => '',
                 'constraints' => [new NotBlank(['message' => 'Veuillez choisir un nom d\'utilisateur'])],
             ])
             ->add('email', EmailType::class, [

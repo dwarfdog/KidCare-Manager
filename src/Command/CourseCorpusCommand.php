@@ -189,9 +189,10 @@ final class CourseCorpusCommand extends Command
             return Command::SUCCESS;
         }
         if ($expected === []) {
-            $io->warning('Aucune référence : relancez avec --update une fois la lecture vérifiée, pour l\'enregistrer comme lecture attendue.');
+            // Sans reference, rien n'est compare: le dire en echec, pour qu'un controle ne passe pas pour reussi.
+            $io->error('Aucune référence : la lecture n\'a été comparée à rien. Relancez avec --update une fois la lecture vérifiée, pour l\'enregistrer comme lecture attendue.');
 
-            return Command::SUCCESS;
+            return Command::FAILURE;
         }
         if ($counts['different'] > 0 || $missing !== []) {
             $io->error(sprintf('%d fichier(s) lu(s) autrement que la référence%s ; %d identique(s), %d nouveau(x). Si le changement est voulu et vérifié : --update.', $counts['different'], $missing !== [] ? sprintf(', %d fichier(s) manquant(s)', count($missing)) : '', $counts['same'], $counts['new']));

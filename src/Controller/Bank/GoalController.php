@@ -9,10 +9,13 @@ use App\Service\BankAccountManager;
 use App\Service\BankChoiceProvider;
 use App\Service\BankGoalCalculator;
 use App\Repository\BankTransactionRepository;
+use App\Service\BankOperationsWrite;
 use App\Service\BankRequestResolver;
 use App\Service\BankSavingsConverter;
 use App\Service\BankTransactionManager;
 use App\Service\BankSavingsService;
+use App\Service\FrenchCount;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -105,35 +108,43 @@ final class GoalController extends AbstractController
      * L'utilisateur choisit la categorie a examiner, coche les operations et designe le livret.
      */
     #[Route('/savings/convert', name: 'savings_convert', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function savingsConvert(Request $request, BankRequestResolver $resolver, BankTransactionRepository $transactionRepository, BankTransactionManager $transactionManager, BankSavingsConverter $converter, BankAccountManager $accountManager): Response
     {
         $user = $this->currentUser();
         $category = $resolver->categoryFromQuery($user, $request, 'category');
         $accounts = $this->choices->sortedAccounts($user);
 
+        $typed = null;
+
         if ($request->isMethod('POST')) {
             $this->requireCsrf($request, 'bank_savings_convert');
             try {
                 $target = $resolver->account($user, (string) $request->request->get('target'));
-                $ids = array_values(array_filter(array_map('strval', $request->request->all('ids'))));
+                $ids = array_values(array_filter(RequestText::all($request->request->all('ids'))));
                 $transactions = $transactionRepository->findByPublicIds($user, array_slice($ids, 0, 500));
                 if ($transactions === []) {
                     throw new \InvalidArgumentException('Cochez au moins une opération à transformer.');
                 }
                 $result = $converter->convert($user, $transactions, $target, $request->request->getBoolean('keep_balance'), $request->request->getBoolean('update_rules'));
                 $this->entityManager->flush();
-                $this->addFlash('success', sprintf(
+                $this->addFlash($result['converted'] > 0 ? 'success' : 'info', FrenchCount::format(
                     '%d opération(s) transformée(s) en virement vers « %s »%s%s.',
                     $result['converted'],
                     $accountManager->displayName($target),
-                    $result['rules'] > 0 ? sprintf(' ; %d récurrence(s) verseront désormais sur ce compte', $result['rules']) : '',
-                    $result['skipped'] > 0 ? sprintf(' ; %d ignorée(s)', $result['skipped']) : '',
+                    $result['rules'] > 0 ? FrenchCount::format(' ; %d récurrence(s) {versera|verseront} désormais sur ce compte', $result['rules']) : '',
+                    $result['skipped'] > 0 ? FrenchCount::format(' ; %d ignorée(s)', $result['skipped']) : '',
                 ));
-            } catch (\InvalidArgumentException $exception) {
-                $this->addFlash('error', $exception->getMessage());
-            }
+                foreach ($result['reasons'] as $reason) {
+                    $this->addFlash('warning', $reason);
+                }
 
-            return $this->redirectToRoute('app_bank_savings_convert', array_filter(['category' => $category?->getPublicId()]));
+                return $this->redirectToRoute('app_bank_savings_convert', array_filter(['category' => $category?->getPublicId()]));
+            } catch (\InvalidArgumentException $exception) {
+                // Refus: rien n'a change, la page revient avec les cases et le compte choisis.
+                $this->addFlash('error', $exception->getMessage());
+                $typed = array_filter($request->request->all(), 'is_scalar') + ['ids' => array_filter($request->request->all('ids'), 'is_scalar')];
+            }
         }
 
         $rows = [];
@@ -150,6 +161,7 @@ final class GoalController extends AbstractController
             'savingsAccounts' => array_values(array_filter($accounts, static fn ($account): bool => $account->isSavings())),
             'accounts' => $accounts,
             'accountManager' => $accountManager,
+            'typed' => $typed,
         ]);
     }
 }

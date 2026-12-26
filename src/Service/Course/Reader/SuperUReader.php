@@ -4,10 +4,13 @@ namespace App\Service\Course\Reader;
 
 use App\Entity\CourseProduct;
 use App\Entity\CourseReceiptLine;
+use App\Model\CourseParsedLine;
 use App\Model\CourseParsedReceipt;
 
 /**
- * Ticket papier Super U / Hyper U / U Express. Chaque article tient sur deux ou trois lignes:
+ * Ticket papier Super U / Hyper U / U Express.
+ *
+ * Chaque article tient sur deux ou trois lignes:
  *  - "LIBELLE  1,36 € 11" (le "11" est un code de TVA), puis "1 x 1,36 EUR";
  *  - ou "LIBELLE  7,72 € 11", "Pesee manuelle", "0,596 kg x 12,95 €/kg".
  * Les titres de rayon ("BISCUITS SUCRES") sont des lignes sans montant, ignorees. Quand le prix de
@@ -52,7 +55,8 @@ final class SuperUReader extends AbstractReceiptReader
                 $quantity = $this->money($m['qty']);
                 $price = $this->money($m['price']);
                 $total = $pending['price'] ?? round($quantity * $price, 2);
-                $items[] = $this->product($pending['label'], $quantity, CourseProduct::UNIT_KG, $price, $total);
+                // Un montant illisible, calcule d'apres le poids, est a verifier.
+                $items[] = $this->product($pending['label'], $quantity, CourseProduct::UNIT_KG, $price, $total, $pending['price'] === null ? CourseReceiptLine::CONFIDENCE_MEDIUM : null);
                 $pending = null;
                 $weighing = false;
                 continue;
@@ -66,21 +70,21 @@ final class SuperUReader extends AbstractReceiptReader
                     // Un seul chiffre apres la virgule: un chiffre a disparu a la lecture, montant a verifier.
                     $precise = preg_match('/[.,]\s?\d{2}$/', trim($m['unit'])) === 1;
                     $items[] = $this->product($pending['label'], $quantity, CourseProduct::UNIT_PIECE, $unit, $computed, $precise ? CourseReceiptLine::CONFIDENCE_MEDIUM : CourseReceiptLine::CONFIDENCE_LOW);
-                } elseif (abs($computed - $price) < 0.02) {
+                } elseif (CourseParsedLine::multiplies($quantity, CourseProduct::UNIT_PIECE, $unit, $price)) {
                     $items[] = $this->product($pending['label'], $quantity, CourseProduct::UNIT_PIECE, $unit, $price, CourseReceiptLine::CONFIDENCE_HIGH);
                 } else {
-                    // Les deux lectures du prix ne s'accordent pas: celle de droite est gardee, a verifier.
-                    $items[] = $this->piece($pending['label'], $price, CourseReceiptLine::CONFIDENCE_LOW);
+                    // La quantite et le prix lus ne redonnent pas le montant de droite: tout est garde tel quel, a verifier.
+                    $items[] = $this->product($pending['label'], $quantity, CourseProduct::UNIT_PIECE, $unit, $price, CourseReceiptLine::CONFIDENCE_LOW);
                 }
                 $pending = null;
                 continue;
             }
-            if (preg_match('/^(?<label>.{2,80}?)\s+-\s?(?<amount>' . self::M . ')\s*€?\s*[\dIl|]{0,3}$/u', $line, $m) === 1) {
+            if (preg_match('/^(?<label>.{2,80}?)\s+-\s?(?<amount>' . self::M . ')\s*€?(?:\s*[\dIl|]{0,3}|' . self::VAT_CODE . ')$/u', $line, $m) === 1) {
                 $flush();
                 $this->discount($items, $this->money($m['amount']), $this->label($m['label']));
                 continue;
             }
-            if (preg_match('/^(?<label>.{2,80}?)\s+(?<price>\d{1,3}\s?[.,]\s?\d{2})\s*[€&e6]?\s*[\dIlNM|H!\]\[]{0,3}$/u', $line, $m) === 1 && preg_match('/\p{L}{3}/u', $m['label']) === 1) {
+            if (preg_match('/^(?<label>.{2,80}?)\s+(?<price>\d{1,3}\s?[.,]\s?\d{2})\s*[€&e6]?(?:\s*[\dIlNM|H!\]\[]{0,3}|' . self::VAT_CODE . ')$/u', $line, $m) === 1 && preg_match('/\p{L}{3}/u', $m['label']) === 1) {
                 $flush();
                 $pending = ['label' => $this->label($m['label']), 'price' => $this->money($m['price'])];
                 $weighing = false;

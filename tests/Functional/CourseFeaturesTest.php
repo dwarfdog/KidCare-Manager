@@ -100,7 +100,7 @@ final class CourseFeaturesTest extends WebTestCase
     {
         $user = $this->user('claude');
         $receipt = (new CourseReceipt())->setUser($user)->setSourceFormat(CourseReceipt::SOURCE_PHOTO)->setStatus(CourseReceipt::STATUS_PENDING_REVIEW)->setPurchaseDate(null)
-            ->setEncryptedOcrRawText($this->encryption->encrypt("AUCHAN\nVous avez été accueilli par PRENOM\n#CAROLA BLEUE EAU M.. 2,15\nTotal 2,75 €"));
+            ->setEncryptedOcrRawText($this->encryption->encrypt("AUCHAN\nVous avez été accueilli par PRENOM\n#CAROLA BLEUE EAU M.. 2,15\nTotal 2,75 €\nCarte bancaire 2,75\nTVA 5,50% 0,14\nMerci de votre visite"));
         $this->entityManager->persist($receipt);
         $this->entityManager->flush();
         $this->client->loginUser($user);
@@ -111,21 +111,26 @@ final class CourseFeaturesTest extends WebTestCase
         self::assertCount(0, $crawler->filter('form[action="' . $url . '/ai-read"]'));
 
         FakeReceiptAiClient::$response = [
-            'store_name' => 'Auchan Exempleville', 'chain' => 'Auchan', 'country' => 'FR', 'purchase_date' => '2026-11-07', 'total_to_pay' => 2.75,
-            'lines' => [['label' => 'CAROLA BLEUE EAU M', 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 2.75, 'line_total' => 2.75, 'discount' => 0, 'barcode' => null]],
-            'payments' => [['label' => 'CARTE BANCAIRE', 'kind' => 'card', 'amount' => 2.75]],
+            'store_name' => 'Auchan Exempleville', 'chain' => 'Auchan', 'country' => 'FR', 'purchase_date' => '2026-11-07', 'total_to_pay' => 3.00,
+            // Une consigne que Claude prend pour un article redevient une consigne, comme dans la lecture locale.
+            'lines' => [['label' => 'Pfand 0,25 EM', 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 0.25, 'line_total' => 0.25, 'discount' => 0, 'barcode' => null], ['label' => 'CAROLA BLEUE EAU M', 'kind' => 'product', 'quantity' => 1, 'unit' => 'piece', 'unit_price' => 2.75, 'line_total' => 2.75, 'discount' => 0, 'barcode' => null]],
+            'payments' => [['label' => 'CARTE BANCAIRE', 'kind' => 'card', 'amount' => 3.00]],
             'notes' => '',
         ];
         $crawler = $this->client->request('GET', $url . '/review');
         $form = $crawler->filter('form[action="' . $url . '/ai-read"]');
         self::assertCount(1, $form);
+        // Une fois confirmee, la demande ne peut pas partir deux fois (tests/e2e/receipt-safety.spec.js).
+        self::assertSame(['confirm busy', 'confirm#submit submit->busy#show'], [$form->attr('data-controller'), $form->attr('data-action')]);
         $this->client->request('POST', $url . '/ai-read', ['_token' => (string) $form->filter('input[name="_token"]')->attr('value')]);
         self::assertResponseRedirects($url . '/review');
         $crawler = $this->client->followRedirect();
 
-        self::assertStringContainsString('Lignes lues par Claude Opus 5.5', $crawler->filter('main')->text());
-        self::assertSame('2.75', $crawler->filter('[data-review-row] [data-review-amount]')->attr('value'));
-        self::assertSame(['2.75', '2026-11-07'], [$crawler->filter('#review-total')->attr('value'), $crawler->filter('#review-purchase-date')->attr('value')]);
+        self::assertStringContainsString('Lignes lues par Claude Opus 5.6', $crawler->filter('main')->text());
+        $rows = $crawler->filter('[data-course-receipt-review-target="rows"] [data-review-row]');
+        self::assertSame(['0,25', '2,75'], $rows->filter('[data-review-amount]')->each(static fn ($node): string => (string) $node->attr('value')));
+        self::assertSame(['deposit', 'product'], $rows->filter('[data-review-kind] option[selected]')->each(static fn ($node): string => (string) $node->attr('value')));
+        self::assertSame(['3,00', '2026-11-07'], [$crawler->filter('#review-total')->attr('value'), $crawler->filter('#review-purchase-date')->attr('value')]);
         // Ce qui est parti: le texte sans le nom du caissier, et aucune image (le ticket n'a pas de fichier).
         self::assertCount(1, FakeReceiptAiClient::$calls);
         self::assertStringNotContainsString('PRENOM', FakeReceiptAiClient::$calls[0]['instruction']);
@@ -134,14 +139,16 @@ final class CourseFeaturesTest extends WebTestCase
         $this->entityManager->clear();
         $usages = $this->entityManager->getRepository(CourseAiUsage::class)->findAll();
         self::assertCount(1, $usages);
-        self::assertSame([CourseAiUsage::TRIGGER_MANUAL, CourseAiUsage::STATUS_OK, true, 5000, 1000, 0.04], [$usages[0]->getTrigger(), $usages[0]->getStatus(), $usages[0]->isAdopted(), $usages[0]->getInputTokens(), $usages[0]->getOutputTokens(), $usages[0]->getEstimatedCost()]);
+        self::assertSame([CourseAiUsage::TRIGGER_MANUAL, CourseAiUsage::STATUS_OK, true, 5000, 1000, 0.0348], [$usages[0]->getTrigger(), $usages[0]->getStatus(), $usages[0]->isAdopted(), $usages[0]->getInputTokens(), $usages[0]->getOutputTokens(), $usages[0]->getEstimatedCost()]);
 
         // Les reglages montrent le compteur et s'enregistrent.
         $crawler = $this->client->request('GET', '/courses/settings');
         self::assertResponseIsSuccessful();
         // Le premier compteur est celui des lectures de tickets; celui de la recherche des produits suit, a part.
-        self::assertSame(['1', '0', '5 000 / 1 000', '0,04 $'], $crawler->filter('dl')->first()->filter('dd')->each(static fn ($node): string => trim($node->text())));
-        self::assertSame(['0', '0', '0', '0,00 $'], $crawler->filter('dl')->eq(1)->filter('dd')->each(static fn ($node): string => trim($node->text())));
+        self::assertSame(['1', '0', '5 000 / 1 000', '0,03 $'], $crawler->filter('#lecture-tickets dl')->filter('dd')->each(static fn ($node): string => trim($node->text())));
+        self::assertSame(['30 % · 1 500 sur 5 000', '0,01 $'], $crawler->filter('#budget-claude dl dd')->each(static fn ($node): string => trim($node->text())));
+        self::assertStringContainsString('Économie due au cache ce mois-ci', $crawler->filter('#budget-claude')->text());
+        self::assertSame(['0', '0', '0', '0,00 $'], $crawler->filter('#recherche-produits dl')->filter('dd')->each(static fn ($node): string => trim($node->text())));
         $this->client->request('POST', '/courses/settings', ['_token' => (string) $crawler->filter('main form')->reduce(static fn ($node): bool => $node->filter('[name="aiModel"]')->count() > 0)->filter('input[name="_token"]')->attr('value'), 'aiModel' => 'claude-haiku-5-5', 'priceMaxAgeDays' => '90']);
         self::assertResponseRedirects('/courses/settings');
         $this->entityManager->clear();
@@ -175,6 +182,11 @@ final class CourseFeaturesTest extends WebTestCase
         // Une fin avant le debut est refusee.
         $crawler = $this->client->request('POST', '/courses/offers', $offer);
         self::assertStringContainsString('la fin après le début', (string) json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true)['error'][0]);
+        // Un jour qui n'existe pas, ou une annee mal tapee, aussi.
+        foreach ([['startsOn' => '0026-11-07', 'endsOn' => date('Y-m-d')], ['startsOn' => '2026-02-31', 'endsOn' => date('Y-m-d')], ['startsOn' => date('Y-m-d'), 'endsOn' => '2199-01-01']] as $dates) {
+            $crawler = $this->client->request('POST', '/courses/offers', $dates + $offer);
+            self::assertStringContainsString('des jours qui existent, entre 2000 et 2099', (string) json_decode((string) $crawler->filter('#flash-messages')->attr('data-flashes'), true)['error'][0]);
+        }
         $this->client->request('POST', '/courses/offers', ['endsOn' => (new \DateTime('+5 days'))->format('Y-m-d')] + $offer);
         self::assertResponseRedirects('/courses/offers');
         self::assertCount(1, $this->entityManager->getRepository(CourseOffer::class)->findAll());
@@ -205,12 +217,13 @@ final class CourseFeaturesTest extends WebTestCase
         $crawler = $this->client->request('GET', '/courses/analytics?product=' . $milk->getPublicId());
         self::assertResponseIsSuccessful();
         self::assertStringContainsString('offre saisie, valable jusqu', $crawler->filter('main')->text());
-        self::assertStringContainsString('0,98 € / l', $crawler->filter('main')->text());
+        self::assertStringContainsString('0,98 € / l', $crawler->filter('main')->text());
     }
 
     /**
-     * Le formulaire de profil d'import ne demande pas de « séparateur » (le fichier est lu
-     * d'apres ses en-tetes). La colonne existe en base, avec sa valeur par defaut.
+     * Le formulaire de profil d'import ne demande pas de « séparateur » (le fichier est lu d'apres ses en-tetes).
+     *
+     * La colonne existe en base, avec sa valeur par defaut.
      */
     public function testAnImportProfileIsCreatedWithoutAskingForADelimiter(): void
     {

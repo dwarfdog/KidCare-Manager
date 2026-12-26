@@ -1,0 +1,8 @@
+{# Reunion de deux articles aux contenus connus et differents: la case a cocher, avec les deux contenus et ce que
+   deviennent les prix des achats repris. contents: App\Service\Course\CourseSuggestionView::contents(); form:
+   identifiant du formulaire de reunion;
+   value: valeur envoyee par la case (« 1 » par defaut). #}
+<label class="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-2 text-amber-900 touch:min-h-[2.75rem]" data-suggestion-confirm>
+    <input type="checkbox" name="confirm_contents" value="{{ value|default('1') }}" required form="{{ form }}" class="mt-0.5 h-5 w-5 shrink-0">
+    <span>Je confirme la réunion de deux contenus différents : « {{ contents.source }} » (fiche reprise) et « {{ contents.target }} » (fiche gardée). La fiche gardée conserve « {{ contents.target }} ».{% if contents.kept %} {{ contents.kept }}{% endif %}</span>
+</label>

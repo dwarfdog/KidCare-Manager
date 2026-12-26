@@ -27,7 +27,8 @@
         "dev": "encore dev",
         "watch": "encore dev --watch",
         "build": "encore production --progress",
-        "test:e2e": "playwright test"
+        "test:e2e": "playwright test",
+        "test:e2e:each": "node tests/e2e/run-each.js"
     },
     "dependencies": {
         "@alpinejs/collapse": "^3.14.8",

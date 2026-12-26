@@ -30,11 +30,11 @@ class CourseReceiptFormat
     private ?User $user = null;
 
     /** Nom du format, en general l'enseigne ("Leclerc"). */
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_name', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $name = '';
 
     /** Texte present sur tous les tickets de cette forme ("E.LECLERC"), sans tenir compte de la casse. */
-    #[ORM\Column(length: 120)]
+    #[ORM\Column(name: 'encrypted_detect_text', type: 'encrypted_name', length: 2048, nullable: true)]
     private string $detectText = '';
 
     #[ORM\Column(length: 2, options: ['default' => 'FR'])]
@@ -45,7 +45,7 @@ class CourseReceiptFormat
      *
      * @var array<string, mixed>
      */
-    #[ORM\Column(type: Types::JSON)]
+    #[ORM\Column(name: 'encrypted_config', type: 'encrypted_json', nullable: true)]
     private array $config = [];
 
     #[ORM\Column(type: Types::DATETIME_MUTABLE, nullable: true)]

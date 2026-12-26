@@ -38,7 +38,7 @@ final class KidCarePaymentLedger
     }
 
     /**
-     * Recalcule les gardes d'un mois puis remet les comptes de la nounou d'aplomb.
+     * Recalcule les gardes d'un mois puis reequilibre les comptes de la nounou.
      * Retourne le paiement du mois, ou null s'il n'a plus lieu d'etre (aucune garde, rien de verse ni de recu).
      */
     public function refreshMonth(User $user, ?Nanny $nanny, string $month, ?string $nannySnapshotKey = null, string $kindForNew = MonthlyPaymentAdjustment::KIND_CARE_CHANGE): ?MonthlyPayment
@@ -101,8 +101,8 @@ final class KidCarePaymentLedger
     }
 
     /**
-     * Remet d'aplomb tous les mois d'une nounou: rattache les reliquats en attente, ajuste les reports des
-     * mois soldes, retire les mois devenus vides, puis recalcule du et verse de chaque mois.
+     * Reequilibre tous les mois d'une nounou: rattache les reliquats en attente, ajuste les reports des mois soldes,
+     * retire les mois devenus vides, puis recalcule du et verse de chaque mois.
      */
     public function sync(User $user, string $nannySnapshotKey, string $kindForNew = MonthlyPaymentAdjustment::KIND_CARE_CHANGE): void
     {

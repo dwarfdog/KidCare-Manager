@@ -1,21 +1,36 @@
-{# Fenetre « Chercher les prix du jour » (mode avance des reglages). Inclus par prepare.html.twig, dans le composant Alpine courseShop. #}
-        <div x-show="priceDialog" x-ref="priceDialog" class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" @click.self="priceDialog = false" @keydown.escape.window="priceDialog = false" role="dialog" aria-modal="true" aria-labelledby="price-dialog-title">
-            <div class="max-h-full w-full max-w-md overflow-y-auto rounded-t-xl bg-white p-5 shadow-xl sm:rounded-xl">
+{# Fenetre « Chercher les prix du jour » (mode avance des reglages). Inclus par prepare.html.twig, dans le composant
+   Alpine courseShop. #}
+        <div x-show="priceDialog" x-ref="priceDialog" class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4" @click.self="priceDialog = false" @keydown.escape.window="if (onTop('priceDialog')) priceDialog = false" role="dialog" aria-modal="true" aria-labelledby="price-dialog-title">
+            <div class="max-h-full w-full max-w-lg overflow-y-auto rounded-t-xl bg-white p-5 shadow-xl sm:rounded-xl">
                 <h2 id="price-dialog-title" class="text-lg font-semibold">Chercher les prix du jour</h2>
-                <p class="mt-1 text-sm text-slate-600">Claude cherche sur le site, le drive ou le catalogue de chaque enseigne le prix actuel des articles de cette liste. Chaque prix trouvé s'affiche avec sa source et sa date.</p>
-                <p class="mt-2 text-sm text-slate-600"><strong class="font-semibold text-slate-900">À savoir :</strong> peu d'enseignes publient leurs prix, et la plupart des recherches ne trouvent rien : les drives ne montrent leurs prix qu'une fois un magasin choisi sur leur site, ce que Claude ne peut pas faire.</p>
-                <fieldset class="mt-3">
-                    <legend class="text-xs font-semibold uppercase tracking-wide text-slate-500">Dans quels magasins ? (six au plus)</legend>
-                    <div class="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
-                        <template x-for="store in stores" :key="store.id">
-                            <label class="flex items-center gap-2 rounded px-1 py-1 text-sm hover:bg-slate-50"><input type="checkbox" :value="store.id" x-model="priceStores" :disabled="priceStores.length >= 6 && !priceStores.includes(store.id)"><span class="inline-flex"><template x-if="chainLogo(store.chain)"><img :src="chainLogo(store.chain)" data-logo :alt="chainName(store.chain)" class="course-logo h-4 w-4 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(store.chain)"><span class="h-4 w-4 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-[10px] font-bold text-slate-700" x-text="initials(store.chain)" :title="chainName(store.chain)"></span></template></span><span x-text="store.name"></span></label>
-                        </template>
+                <p class="mt-1 text-sm text-slate-600">Claude cherche sur le site, le drive ou le catalogue de chaque enseigne le prix actuel des articles déjà vus chez elle (ticket, prix en rayon ou offre). Rien ne change dans votre liste avant votre accord, et un prix accepté ne vaut qu'aujourd'hui.</p>
+                <p class="mt-2 text-sm text-slate-600"><strong class="font-semibold text-slate-900">À savoir :</strong> peu d'enseignes publient leurs prix, et la plupart des recherches ne trouvent rien : les drives ne montrent leurs prix qu'une fois un magasin choisi sur leur site, ce que Claude ne peut pas faire. À l'essai du 23/12/2026 : 2 prix trouvés pour 9 recherches, environ 0,30 $ par magasin.</p>
+                <template x-if="priceOffer">
+                    <div>
+                        <fieldset class="mt-3" x-show="priceOffer.shops.length">
+                            <legend class="text-xs font-semibold uppercase tracking-wide text-slate-500" x-text="'Dans quels magasins ? (' + priceOffer.most + ' au plus)'"></legend>
+                            <div class="mt-1.5 max-h-64 overflow-y-auto">
+                                <template x-for="shop in priceOffer.shops" :key="shop.id">
+                                    <label class="flex min-h-[2.75rem] items-center gap-2 rounded px-1 py-1 text-sm hover:bg-slate-50" data-price-shop>
+                                        <input type="checkbox" :value="shop.id" x-model="priceStores" :disabled="priceStores.length >= priceOffer.most && !priceStores.includes(shop.id)">
+                                        <span class="inline-flex shrink-0"><template x-if="chainLogo(shop.chain)"><img :src="chainLogo(shop.chain)" data-logo :alt="chainName(shop.chain)" class="course-logo h-5 w-5 shrink-0 rounded-sm object-contain"></template><template x-if="!chainLogo(shop.chain)"><span class="h-5 w-5 inline-flex shrink-0 items-center justify-center rounded-sm bg-slate-200 text-xs font-bold text-slate-700" x-text="initials(shop.chain)" :title="chainName(shop.chain)"></span></template></span>
+                                        <span class="min-w-0 flex-1"><span class="block" x-text="shop.name"></span><span class="block text-xs text-slate-600" x-text="shop.lines.length + ' article' + (shop.lines.length > 1 ? 's demandés' : ' demandé')"></span></span>
+                                        <span class="shrink-0 text-xs tabular-nums text-slate-700" x-text="'estimation haute ' + dollars(shop.max)"></span>
+                                    </label>
+                                </template>
+                            </div>
+                        </fieldset>
+                        <p class="mt-3 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700" x-show="priceOffer.shops.length === 0">Aucun article de cette liste n'a déjà un prix dans vos magasins d'habitude : il n'y a rien à demander.</p>
+                        <p class="mt-2 flex justify-between gap-3 border-t border-slate-200 pt-2 text-sm font-semibold" x-show="priceStores.length"><span>Estimation haute du coût</span><span class="tabular-nums" x-text="dollars(priceMax)"></span></p>
+                        <p class="mt-2 text-xs text-slate-600" x-show="priceOffer.shops.length && priceLeft.length" x-text="priceLeftText"></p>
+                        <p class="mt-1 text-xs text-slate-600" x-show="priceOffer.free.length" x-text="priceFreeText"></p>
+                        <p class="mt-2 text-xs font-medium text-amber-800" x-show="priceBudgetText" x-text="priceBudgetText"></p>
                     </div>
-                </fieldset>
-                <p class="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"><i class="fa-solid fa-coins" aria-hidden="true"></i> Recherche payante, qu'elle trouve ou non : une demande à Claude par magasin, soit environ 0,50 $ par magasin pour cinq produits. Ce qui part chez Anthropic : le nom, la marque, la contenance et le code-barres des articles, l'enseigne, le pays et la commune du magasin.</p>
+                </template>
+                <p class="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"><i class="fa-solid fa-coins" aria-hidden="true"></i> Recherche payante, qu'elle trouve ou non : une demande à Claude par magasin. L'estimation haute couvre la demande, toutes les recherches et pages permises (à une taille fixe), leurs relectures par Claude pendant la recherche et la réponse la plus longue possible. Elle est réservée sur votre budget du mois ; seul le coût réel, le plus souvent inférieur, est compté ensuite. Ce qui part chez Anthropic, pour chaque ligne demandée : son type de produit, l'unité de comparaison de ses prix, l'article choisi ou la marque voulue ; pour trois articles de ce type au plus : la marque, la précision, le contenu du paquet, le code-barres, et si son prix est déjà connu ou non dans ce magasin. Et, pour toute la demande : l'enseigne, le pays et la commune du magasin, et la date du jour. Un magasin sans enseigne indiquée est dit « inconnu », sans son nom ni sa commune.</p>
                 <div class="mt-4 flex justify-end gap-2">
-                    <button type="button" @click="priceDialog = false" class="btn btn-secondary">Annuler</button>
-                    <button type="button" @click="launchPrices()" :disabled="priceStores.length === 0" class="btn btn-primary disabled:opacity-40" x-text="'Chercher dans ' + priceStores.length + ' magasin' + (priceStores.length > 1 ? 's' : '')"></button>
+                    <button type="button" @click="priceDialog = false" class="btn btn-secondary min-h-[2.75rem]">Annuler</button>
+                    <button type="button" @click="launchPrices()" :disabled="priceStores.length === 0" class="btn btn-primary min-h-[2.75rem] disabled:opacity-40" x-text="'Chercher dans ' + priceStores.length + ' magasin' + (priceStores.length > 1 ? 's' : '')"></button>
                 </div>
             </div>
         </div>

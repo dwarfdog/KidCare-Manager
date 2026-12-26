@@ -8,6 +8,8 @@ use App\Repository\UserRepository;
 use App\Security\SecondStep;
 use App\Service\Course\Ai\CourseAiBudget;
 use App\Service\Course\CourseAuditLogger;
+use App\Service\FrenchNumber;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Request;
@@ -61,7 +63,7 @@ final class AdminController extends AbstractController
             $plan = $this->budget->status($user)['chosen'];
             $this->audit->record($this->getUser(), 'admin.plan.paid', 'user', (string) $user->getId(), ['plan' => $plan]);
             $this->entityManager->flush();
-            $this->addFlash('success', sprintf('Palier de %d $ par mois marqué payé pour %s : les fonctions de Claude lui sont ouvertes.', $plan, $user->getUsername()));
+            $this->addFlash('success', sprintf('Palier de %s par mois marqué payé pour %s : les fonctions de Claude lui sont ouvertes.', FrenchNumber::money($plan, 0, '$'), $user->getUsername()));
         } else {
             $this->addFlash('error', sprintf('%s n\'a choisi aucun palier : rien à marquer payé.', $user->getUsername()));
         }
@@ -102,8 +104,8 @@ final class AdminController extends AbstractController
         if (!$this->isCsrfTokenValid('admin_cap', (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Jeton de sécurité invalide.');
         }
-        $cap = $request->request->getInt('cap', -1);
-        if ($cap < 0 || $cap > 10000) {
+        $cap = RequestText::whole($request->request->get('cap'));
+        if ($cap === null || $cap > 10000) {
             $this->addFlash('error', 'Le garde-fou est un nombre entier de dollars, de 0 à 10 000.');
         } else {
             $admin = $this->getUser();
@@ -113,7 +115,7 @@ final class AdminController extends AbstractController
             $settings->forUser($admin)->setAiAdminCap($cap);
             $this->audit->record($admin, 'admin.cap', 'user', (string) $admin->getId(), ['cap' => $cap]);
             $this->entityManager->flush();
-            $this->addFlash('success', sprintf('Garde-fou réglé à %d $ par mois.', $cap));
+            $this->addFlash('success', sprintf('Garde-fou réglé à %s par mois.', FrenchNumber::money($cap, 0, '$')));
         }
 
         return $this->redirectToRoute('app_admin');

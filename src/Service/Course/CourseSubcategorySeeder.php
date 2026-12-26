@@ -9,9 +9,10 @@ use App\Repository\CourseSubcategoryRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Sous-categories proposees pour les familles de produits creees par defaut. Elles ne sont posees
- * qu'une fois, pour un compte qui n'en a aucune; l'utilisateur les renomme, en ajoute ou en archive
- * ensuite a sa guise (Courses > Reglages > Familles et sous-categories).
+ * Sous-categories proposees pour les familles de produits creees par defaut.
+ *
+ * Elles ne sont posees qu'une fois, pour un compte qui n'en a aucune; elles peuvent ensuite etre renommees, completees
+ * ou archivees (Courses > Reglages > Familles et sous-categories).
  */
 final class CourseSubcategorySeeder
 {

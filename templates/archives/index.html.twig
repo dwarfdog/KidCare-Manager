@@ -8,14 +8,14 @@
 #}
 {% macro label(title, item, m) %}
     {%- if title == 'Comptes bancaires' %}{{ m.accountManager.displayName(item) }}
-    {%- elseif title == 'Opérations bancaires' %}{{ m.transactionManager.label(item) }} · {{ item.amount|number_format(2, ',', ' ') }} € · {{ item.date|date('d/m/Y') }}
+    {%- elseif title == 'Opérations bancaires' %}{{ m.transactionManager.label(item) }} · {{ item.amount|money }} · {{ item.date|date('d/m/Y') }}
     {%- elseif title == 'Récurrences' %}{{ m.encryption.decrypt(item.encryptedLabel) }}
-    {%- elseif title == 'Charges anticipées' %}{{ m.encryption.decrypt(item.encryptedLabel) }} · {{ item.amount|number_format(2, ',', ' ') }} €{% if item.stoppedAt %} · arrêtée le {{ item.stoppedAt|date('d/m/Y') }}{% endif %}
+    {%- elseif title == 'Charges anticipées' %}{{ m.encryption.decrypt(item.encryptedLabel) }} · {{ item.amount|money }}{% if item.stoppedAt %} · arrêtée le {{ item.stoppedAt|date('d/m/Y') }}{% endif %}
     {%- elseif title == 'Pièces jointes bancaires' %}{{ m.attachmentManager.originalName(item) }}
     {%- elseif title == 'Documents privés' %}{{ m.documentManager.name(item) }}
-    {%- elseif title == 'Tickets de courses' %}Ticket {{ item.purchaseDate ? 'du ' ~ item.purchaseDate|date('d/m/Y') : 'sans date d\'achat' }} · {{ item.totalAmount|number_format(2, ',', ' ') }} €
+    {%- elseif title == 'Tickets de courses' %}Ticket {{ item.purchaseDate ? 'du ' ~ item.purchaseDate|date('d/m/Y') : 'sans date d\'achat' }} · {{ item.totalAmount|money }}
     {%- elseif title == 'Magasins' %}{{ m.courseStoreManager.name(item) }}
-    {%- elseif title == 'Produits' %}{{ m.courseProductManager.name(item) }}
+    {%- elseif title == 'Articles' %}{{ m.courseProductManager.name(item) }}
     {%- elseif title == 'Nounous détachées' %}{{ item.nanny.fullName }}
     {%- elseif title == 'Gardes' and item.date is defined %}Garde du {{ item.date|date('d/m/Y') }}{% if item.nannyDisplayName is defined %} · {{ item.nannyDisplayName }}{% endif %}
     {%- elseif item.nannyDisplayName is defined %}{{ item.nannyDisplayName }}
@@ -30,7 +30,7 @@
 {% set icons = {Banque: 'building-columns', Nounou: 'children', Courses: 'basket-shopping'} %}
 
 <div x-data="{ q: '', fold(text) { return String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(); } }">
-    {% embed 'components/_page_header.html.twig' with {title: 'Archives', subtitle: 'Ce que vous avez supprimé, gardé pour mémoire et en lecture seule : rien ne peut être restauré d\'ici. Seule exception : un prêt saisi par erreur se supprime définitivement depuis sa fiche.'} %}
+    {% embed 'components/_page_header.html.twig' with {title: 'Archives', subtitle: 'Ce que vous avez supprimé, gardé pour mémoire et en lecture seule. Seul un article des Courses se rétablit d\'ici (bouton « Rétablir ») ; le reste ne peut pas être restauré. Autre exception : un prêt saisi par erreur se supprime définitivement depuis sa fiche.'} %}
         {% block actions %}
             <label class="relative block w-full sm:w-72">
                 <span class="sr-only">Rechercher dans les archives</span>
@@ -61,12 +61,24 @@
                                     {% for item in items %}
                                         {% set text = a.label(title, item, managers)|trim %}
                                         <li class="px-5 py-2.5 text-sm" data-text="{{ text }}" x-show="!q || fold($el.dataset.text).includes(fold(q))">
+                                            {% if title == 'Articles' %}
+                                                {# Un article archive se retablit: il retrouve son type de produit,
+                                                   ses tickets et son historique de prix n'ont pas bouge. #}
+                                                <form method="post" action="{{ path('app_courses_product_restore', {publicId: item.publicId}) }}" class="float-right ml-3">
+                                                    <input type="hidden" name="_token" value="{{ csrf_token('courses_product_restore_' ~ item.publicId) }}">
+                                                    <button type="submit" class="btn btn-secondary btn-sm touch:min-h-[2.75rem]" aria-label="Rétablir l'article {{ text }} dans le catalogue"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Rétablir</button>
+                                                </form>
+                                            {% endif %}
                                             <p class="font-medium text-slate-900">{{ text }}</p>
                                             <p class="mt-0.5 text-xs text-slate-500">
                                                 {%- if item.archivedAt is defined and item.archivedAt %}Archivé le {{ item.archivedAt|date('d/m/Y à H:i') }}
                                                 {%- elseif item.detachedAt is defined and item.detachedAt %}Détachée le {{ item.detachedAt|date('d/m/Y à H:i') }}
                                                 {%- elseif item.updatedAt is defined and item.updatedAt %}Dernière modification le {{ item.updatedAt|date('d/m/Y à H:i') }}{% endif -%}
                                             </p>
+                                            {# Une piece jointe suit son operation: elle se telecharge depuis l'operation archivee. #}
+                                            {% for file in title == 'Opérations bancaires' ? (transactionFiles[item.publicId] ?? []) : [] %}
+                                                <a href="{{ path('app_bank_attachment_download', {publicId: file.publicId}) }}" class="tap-box mt-1 min-w-0 max-w-full text-sm font-medium text-brand-700 hover:text-brand-900" data-archived-file><span class="block truncate"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> Pièce jointe : {{ encryption.decrypt(file.encryptedName) }}</span></a>
+                                            {% endfor %}
                                         </li>
                                     {% endfor %}
                                 </ul>

@@ -9,6 +9,8 @@ use App\Entity\BankGoal;
 use App\Entity\BankHouseholdMember;
 use App\Entity\BankRecurringRule;
 use App\Entity\BankTransaction;
+use App\Entity\CourseReceipt;
+use App\Entity\CourseReceiptPayment;
 use App\Entity\User;
 use App\Model\BankIncomingLine;
 use App\Model\BankTransactionListCriteria;
@@ -16,6 +18,7 @@ use App\Repository\BankReportingRepository;
 use App\Repository\BankTransactionRepository;
 use App\Service\BankAccountManager;
 use App\Service\BankAnalyticsService;
+use App\Service\BankAttachmentManager;
 use App\Service\BankBalanceCheckService;
 use App\Service\BankBudgetSuggester;
 use App\Service\BankEncryptionService;
@@ -24,6 +27,7 @@ use App\Service\BankForecastService;
 use App\Service\BankGoalCalculator;
 use App\Service\BankHouseholdService;
 use App\Service\BankHypothesisService;
+use App\Service\BankImportUndoService;
 use App\Service\BankIncomingService;
 use App\Service\BankRecurringRuleManager;
 use App\Service\BankSavingsConverter;
@@ -34,6 +38,7 @@ use App\Service\BankTransferManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
  * Verrou apres verification, nature des entrees, operations exceptionnelles,
@@ -69,7 +74,7 @@ final class BankFeaturesTest extends KernelTestCase
         $this->entityManager->flush();
     }
 
-    // ---------------------------------------------------------------- Verification
+    // Verification.
 
     public function testAVerifiedOperationIsLockedUntilTheVerificationIsRemoved(): void
     {
@@ -137,7 +142,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertCount(2, $service->history($this->user));
     }
 
-    // ---------------------------------------------------------------- Chiffres justes
+    // Chiffres justes.
 
     public function testOnlyRevenueCountsAsIncomeAndRefundsReduceExpenses(): void
     {
@@ -207,7 +212,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertSame([$this->lastMonth->format('Y-m-d') => 10.0, $this->lastMonth->modify('+20 days')->format('Y-m-d') => 20.0], array_column($rows, 'expense', 'month'));
     }
 
-    // ---------------------------------------------------------------- Saisie
+    // Saisie.
 
     public function testSearchMatchesLabelsWithoutAccentsAndExactAmounts(): void
     {
@@ -239,7 +244,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertNull($assistant->suggestCategory($this->user, 'Inconnu', false));
     }
 
-    // ---------------------------------------------------------------- Lignes venues de la banque
+    // Lignes venues de la banque.
 
     public function testIncomingLinesMatchKnownOperationsAndAreNeverIntegratedTwice(): void
     {
@@ -268,6 +273,86 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertSame(['duplicate', 'duplicate', 'duplicate'], array_column($service->plan($this->user, $this->account, $lines), 'action'));
     }
 
+    /**
+     * Une ligne dont l'operation a ete archivee par l'annulation de son import s'importe de nouveau, autant de fois que
+     * voulu. Une operation conservee par l'annulation, ou archivee a la main, reste deja integree.
+     */
+    public function testTheLinesOfAnUndoneImportAreImportedAgain(): void
+    {
+        $container = self::getContainer();
+        [$service, $undo, $manager] = [$container->get(BankIncomingService::class), $container->get(BankImportUndoService::class), $this->manager()];
+        $day = $this->today->modify('-2 days');
+        $labels = [11 => 'LIBRE', 12 => 'NON VERIFIEE', 13 => 'ARCHIVEE AVANT', 14 => 'ARCHIVEE APRES', 15 => 'PIECE JOINTE', 16 => 'PERSONNE', 17 => 'TICKET', 18 => 'VIREMENT'];
+        $lines = [new BankIncomingLine($day, -11, 'LIBRE')];
+        foreach ($labels as $amount => $label) {
+            $lines[] = new BankIncomingLine($day, -$amount, $label, $amount === 12 ? 'REF12' : null);
+        }
+        $batch = $service->apply($this->user, $this->account, $lines, [], 'releve.csv')['batch'];
+        $this->entityManager->flush();
+        $operations = [];
+        foreach ($this->transactions()->findForImportBatch($this->user, $batch) as $operation) {
+            $operations[(int) $operation->getAbsoluteAmount()] = $operation;
+        }
+        foreach ([12, 13, 14] as $amount) {
+            $manager->setVerification($this->user, $operations[$amount], false);
+        }
+        $manager->archive($this->user, $operations[13]);
+        $manager->save($this->user, $operations[14], $this->data($operations[14], ['label' => 'Libellé saisi']));
+        $path = (string) tempnam(sys_get_temp_dir(), 'pj');
+        file_put_contents($path, "%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF");
+        $container->get(BankAttachmentManager::class)->attach($this->user, $operations[15], new UploadedFile($path, 'facture.pdf', 'application/pdf', null, true));
+        @unlink($path);
+        $person = (new BankHouseholdMember())->setUser($this->user)->setName('Autre');
+        $this->entityManager->persist($person);
+        $manager->assignMany($this->user, [$operations[16]], $person);
+        $receipt = (new CourseReceipt())->setUser($this->user)->setSourceFormat(CourseReceipt::SOURCE_MANUAL)->setPurchaseDate(\DateTime::createFromImmutable($day))->setTotalAmount(17)->setStatus(CourseReceipt::STATUS_CONFIRMED);
+        $receipt->addPayment((new CourseReceiptPayment())->setUser($this->user)->setAmount(17)->setAttachedExisting(true)->setBankTransaction($operations[17]));
+        $this->entityManager->persist($receipt);
+        // L'archivage d'une operation d'un virement interne emporte l'autre.
+        $mirror = $container->get(BankTransferManager::class)->convertToTransfer($this->user, $operations[18], $this->account('Livret', BankAccount::TYPE_SAVINGS, 0));
+        $manager->setVerification($this->user, $mirror, false);
+        $manager->archive($this->user, $mirror);
+        $this->entityManager->flush();
+        self::assertTrue($operations[18]->isArchived());
+
+        self::assertSame(['archived' => 3, 'protected' => 4], $undo->undo($this->user, $batch));
+        $this->entityManager->flush();
+        $manager->archive($this->user, $operations[14]);
+        $this->entityManager->flush();
+
+        $kept = fn (): array => array_map(fn (int $amount): array => $this->entityManager->getConnection()->fetchNumeric('SELECT t.id, t.archived_at IS NULL, t.member_id, (SELECT COUNT(*) FROM bank_attachment a WHERE a.transaction_id = t.id), (SELECT COUNT(*) FROM course_receipt_payment p WHERE p.bank_transaction_id = t.id) FROM bank_transaction t WHERE t.id = ?', [$operations[$amount]->getId()]) ?: [], [13, 14, 15, 16, 17, 18]);
+        $before = $kept();
+        for ($round = 1; $round <= 2; ++$round) {
+            self::assertSame(['create', 'create', 'create', ...array_fill(0, 6, 'duplicate')], array_column($service->plan($this->user, $this->account, $lines), 'action'), 'Import ' . $round);
+            $again = $service->apply($this->user, $this->account, $lines, [], 'releve.csv');
+            $this->entityManager->flush();
+            self::assertSame([3, 6], [$again['created'], $again['duplicates']]);
+            self::assertSame(array_fill(0, 9, 'duplicate'), array_column($service->plan($this->user, $this->account, $lines), 'action'));
+            $active = array_map(static fn (BankTransaction $operation): int => (int) $operation->getAbsoluteAmount(), $this->transactions()->findAroundForAccount($this->account, $day, $day));
+            sort($active);
+            self::assertSame([11, 11, 12, 15, 16, 17], $active, 'Chaque ligne n\'a qu\'une opération.');
+            self::assertSame($before, $kept());
+            self::assertSame(['archived' => 3, 'protected' => 0], $undo->undo($this->user, $again['batch']));
+            $this->entityManager->flush();
+        }
+    }
+
+    /** Rapprochee d'une operation saisie apres l'annulation, la ligne ne cree pas de doublon. */
+    public function testALineOfAnUndoneImportCanMatchAnOperationEnteredSince(): void
+    {
+        $service = self::getContainer()->get(BankIncomingService::class);
+        $lines = [new BankIncomingLine($this->today->modify('-2 days'), -21, 'LIBRE')];
+        $batch = $service->apply($this->user, $this->account, $lines, [], 'releve.csv')['batch'];
+        $this->entityManager->flush();
+        self::getContainer()->get(BankImportUndoService::class)->undo($this->user, $batch);
+        $entered = $this->operation(-21, $this->today->modify('-3 days'), 'Saisie');
+
+        self::assertSame(1, $service->apply($this->user, $this->account, $lines, [], 'releve.csv')['matched']);
+        $this->entityManager->flush();
+        self::assertTrue($entered->isVerified());
+        self::assertSame(['duplicate'], array_column($service->plan($this->user, $this->account, $lines), 'action'));
+    }
+
     public function testSyncLinesKeepOnlyBookedOperationsWithTheirSign(): void
     {
         $sync = self::getContainer()->get(BankSyncService::class);
@@ -283,7 +368,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertNull($sync->line(['status' => 'PDNG', 'credit_debit_indicator' => 'DBIT', 'booking_date' => '2026-11-03', 'transaction_amount' => ['amount' => '5']]));
     }
 
-    // ---------------------------------------------------------------- Epargne
+    // Epargne.
 
     public function testSavingsEnteredAsExpensesBecomeTransfersWithoutChangingTheSavingsBalance(): void
     {
@@ -337,7 +422,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertSame(50.0, $events[count($events) - 1]['amount']);
     }
 
-    // ---------------------------------------------------------------- Usage a deux
+    // Usage a deux.
 
     public function testHouseholdContributionsAddPaidChargesTransfersAndIncomeOnJointAccounts(): void
     {
@@ -375,7 +460,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertSame(200.0, $overview['household']['expense']);
     }
 
-    // ---------------------------------------------------------------- Previsions et budgets
+    // Previsions et budgets.
 
     public function testTheScenarioAddsUsualSpendingAndHypothesesToTheKnownCommitments(): void
     {
@@ -421,7 +506,7 @@ final class BankFeaturesTest extends KernelTestCase
         self::assertSame(240.0, $suggestions['rows'][0]['suggested']);
     }
 
-    // ---------------------------------------------------------------- Outils
+    // Outils.
 
     private function account(string $name, string $type, float $balance, bool $persist = true): BankAccount
     {

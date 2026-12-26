@@ -30,7 +30,7 @@
         {{ ui.stat('Revenus', ui.eur(report.income), report.has_previous ? 'mois précédent : ' ~ ui.eur(report.previous_income) : null, 'text-emerald-700') }}
         {{ ui.stat('Dépenses', ui.eur(report.expense), report.has_previous ? 'mois précédent : ' ~ ui.eur(report.previous_expense) : null, 'text-rose-700') }}
         {{ ui.stat('Épargne dégagée', ui.eur(report.saved, true), 'revenus moins dépenses', report.saved < 0 ? 'text-rose-700' : 'text-emerald-700') }}
-        {{ ui.stat('Taux d\'épargne', report.saving_rate is not null ? report.saving_rate|number_format(1, ',', ' ') ~ ' %' : '—', report.average_expense is not null ? 'dépenses moyennes des ' ~ report.history_count ~ ' mois précédents : ' ~ ui.eur(report.average_expense) : null) }}
+        {{ ui.stat('Taux d\'épargne', report.saving_rate is not null ? report.saving_rate|decimal(1) ~ ' %' : '—', report.average_expense is not null ? 'dépenses moyennes des ' ~ report.history_count ~ ' mois précédents : ' ~ ui.eur(report.average_expense) : null) }}
     </div>
 
     <div class="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -47,7 +47,7 @@
                             <tr>
                                 <td class="whitespace-nowrap px-5 py-2 font-medium"><span class="inline-flex items-center gap-2">{{ include('bank/_category_icon.html.twig', {icon: row.icon, color: row.color, size: 'h-4 w-4'}) }} {{ row.label }}</span></td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums">{{ ui.eur(row.amount) }}</td>
-                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-500">{{ report.expense > 0 ? (row.amount / report.expense * 100)|number_format(1, ',', ' ') : '0' }} %</td>
+                                <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-500">{{ report.expense > 0 ? (row.amount / report.expense * 100)|decimal(1) : '0' }} %</td>
                                 <td class="whitespace-nowrap px-3 py-2 text-right">{{ report.has_previous ? _self.delta(row.delta) : _self.delta(null) }}</td>
                                 <td class="whitespace-nowrap px-5 py-2 text-right">{{ _self.delta(row.delta_average) }}</td>
                             </tr>
@@ -76,7 +76,7 @@
                 <ul class="divide-y divide-slate-100 text-sm">
                     {% for item in report.largest %}
                         <li class="flex items-baseline justify-between gap-3 px-5 py-2">
-                            <span class="min-w-0"><a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="block truncate font-medium hover:text-brand-700">{{ item.label }}</a><span class="text-xs text-slate-500">{{ item.transaction.date|date('d/m') }}{% if item.category %} · {{ item.category.name }}{% endif %}</span></span>
+                            <span class="min-w-0"><a href="{{ path('app_bank_transaction_edit', {publicId: item.transaction.publicId}) }}" class="tap-line block truncate font-medium hover:text-brand-700">{{ item.label }}</a><span class="text-xs text-slate-500">{{ item.transaction.date|date('d/m') }}{% if item.category %} · {{ item.category.name }}{% endif %}</span></span>
                             <span class="shrink-0 font-semibold tabular-nums text-rose-700">{{ ui.eur(-item.amount) }}</span>
                         </li>
                     {% else %}
@@ -90,7 +90,7 @@
     <section class="rounded-lg border border-slate-200 bg-white p-5">
         <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <h2 class="text-lg font-semibold">Besoins, envies, épargne</h2>
-            <a href="{{ path('app_bank_budget_split') }}" class="no-print text-sm font-medium text-brand-700 hover:text-brand-900">Classer mes catégories →</a>
+            <a href="{{ path('app_bank_budget_split') }}" class="tap no-print text-sm font-medium text-brand-700 hover:text-brand-900">Classer mes catégories →</a>
         </div>
         {% set split = split %}
         {% set colors = {need: 'bg-sky-700', want: 'bg-violet-500', saving: 'bg-emerald-600'} %}
@@ -100,9 +100,9 @@
                 <div>
                     <div class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                         <span class="font-medium">{{ family.label }}</span>
-                        <span class="tabular-nums text-slate-700"><span class="font-semibold">{{ ui.eur(family.amount) }}</span>{% if family.share is not null %} · {{ family.share|number_format(1, ',', ' ') }} % des revenus{% endif %} <span class="text-xs text-slate-500">(repère {{ family.target|number_format(0) }} %)</span></span>
+                        <span class="tabular-nums text-slate-700"><span class="font-semibold">{{ ui.eur(family.amount) }}</span>{% if family.share is not null %} · {{ family.share|decimal(1) }} % des revenus{% endif %} <span class="text-xs text-slate-500">(repère {{ family.target|number_format(0) }} %)</span></span>
                     </div>
-                    <div class="relative mt-1.5 h-3 rounded-full bg-slate-100" role="img" aria-label="{{ family.label }} : {{ share|number_format(1, ',', ' ') }} % des revenus, repère {{ family.target|number_format(0) }} %">
+                    <div class="relative mt-1.5 h-3 rounded-full bg-slate-100" role="img" aria-label="{{ family.label }} : {{ share|decimal(1) }} % des revenus, repère {{ family.target|number_format(0) }} %">
                         <div class="h-3 rounded-full {{ colors[key] }}" style="width: {{ min(share, 100) }}%"></div>
                         <div class="absolute -top-1 h-5 w-0.5 bg-slate-800" style="left: {{ family.target }}%"></div>
                     </div>

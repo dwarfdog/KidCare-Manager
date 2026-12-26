@@ -6,19 +6,25 @@ use App\Entity\Nanny;
 use App\Entity\User;
 use App\Repository\NannyAssignmentRepository;
 use App\Repository\NannyRepository;
+use App\Service\Course\Ai\CourseTidyBatch;
 use App\Service\Course\CourseAttachmentStorage;
+use App\Service\Course\CourseImageRestorer;
+use App\Service\Course\CoursePendingUploadStore;
+use App\Service\Course\Label\CourseLabelPhotoStore;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Suppression d'un compte et de toutes ses donnees.
  *
- * SQLite tourne sans controle des cles etrangeres (PRAGMA foreign_keys = 0): les « ON DELETE CASCADE »
- * et « SET NULL » declares dans le schema ne s'appliquent donc jamais d'eux-memes.
- * Le compte est efface en suivant le schema lui-meme (cascadeFrom): chaque table qui pointe vers
- * une ligne effacee est traitee selon sa regle (CASCADE: effacee a son tour, SET NULL: lien vide), comme le
- * ferait SQLite avec le controle actif. Une table ajoutee plus tard est donc couverte sans retoucher ce code.
- * Les fichiers des tickets (hors base) et les lots d'import bancaire en attente sont effaces aussi.
+ * SQLite tourne sans controle des cles etrangeres (PRAGMA foreign_keys = 0): les « ON DELETE CASCADE » et « SET NULL »
+ * declares dans le schema ne s'appliquent donc jamais d'eux-memes.
+ * Le compte est efface en suivant le schema lui-meme (cascadeFrom): chaque table qui pointe vers une ligne effacee est
+ * traitee selon sa regle (CASCADE: effacee a son tour, SET NULL: lien vide), comme le ferait SQLite avec le controle
+ * actif. Une table ajoutee plus tard est donc couverte sans retoucher ce code. Les fichiers des tickets, les photos
+ * d'etiquettes gardees (hors base), les envois de tickets en attente et les lots d'import bancaire en attente sont
+ * effaces aussi.
  */
 final class UserAccountManager
 {
@@ -37,6 +43,11 @@ final class UserAccountManager
         private readonly Connection $connection,
         private readonly CourseAttachmentStorage $attachmentStorage,
         private readonly BankIncomingStore $incomingStore,
+        private readonly CourseLabelPhotoStore $labelPhotos,
+        private readonly CoursePendingUploadStore $pendingUploads,
+        private readonly CourseTidyBatch $tidyBatch,
+        private readonly CourseImageRestorer $imageRestorer,
+        private readonly LoggerInterface $logger,
     ) {}
 
     public function deleteAccount(User $user): void
@@ -44,14 +55,18 @@ final class UserAccountManager
         $username = $user->getUserIdentifier();
         $userId = (int) $user->getId();
         $candidateNannies = [];
+        $this->stopTidy($user);
 
         // Fichiers des tickets: notes avant l'effacement des lignes, supprimes une fois la base enregistree.
-        $ticketFiles = [];
+        $ticketFiles = $attachments = [];
         foreach ($this->connection->fetchAllAssociative('SELECT public_id, content_hash FROM course_attachment WHERE user_id = ?', [$userId]) as $row) {
+            $attachments[] = (string) $row['public_id'];
             if ((string) $row['content_hash'] !== '') {
                 $ticketFiles[] = $this->attachmentStorage->path((string) $row['public_id'], (string) $row['content_hash']);
             }
         }
+
+        $labels = $this->connection->fetchFirstColumn('SELECT public_id FROM course_label_reading WHERE user_id = ?', [$userId]);
 
         $this->entityManager->wrapInTransaction(function () use ($user, $username, $userId, &$candidateNannies): void {
             foreach ($user->getNannyAssignments() as $assignment) {
@@ -86,6 +101,7 @@ final class UserAccountManager
 
             $this->activityLogger->record($user, 'account.delete', 'Compte utilisateur supprimé.', ['username' => $username]);
             $this->entityManager->flush();
+            $this->forgetIdentity($userId);
 
             // Tout le reste (Banque, Courses, notifications, documents, absences...): selon les regles du schema.
             $this->cascadeFrom('user', '= ?', [$userId], 0);
@@ -105,7 +121,59 @@ final class UserAccountManager
                 @unlink($path);
             }
         }
+        $this->imageRestorer->forget($attachments);
+        foreach ($labels as $label) {
+            $this->labelPhotos->forget((string) $label);
+        }
         $this->incomingStore->discardAllFor($userId);
+        $this->pendingUploads->discardAllFor($userId);
+    }
+
+    /**
+     * Le rangement du catalogue en attente chez Anthropic est arrete: son resultat, facture, ne pourrait etre rattache
+     * a aucun compte. Un arret impossible (service injoignable, rangement en train d'avancer) n'empeche pas la
+     * suppression.
+     */
+    private function stopTidy(User $user): void
+    {
+        try {
+            $run = $this->tidyBatch->open($user);
+            $kept = $run !== null ? $this->tidyBatch->cancel($run) : 0;
+            if ($kept > 0) {
+                $this->logger->warning('Suppression d\'un compte: une partie du rangement du catalogue n\'a pas pu etre arretee.', ['requests' => $kept]);
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->warning('Suppression d\'un compte: le rangement du catalogue en cours n\'a pas pu etre arrete.', ['exception' => $exception]);
+        }
+    }
+
+    /**
+     * Les journaux gardent les actions passees sans l'identifiant du compte ni les noms notes dans leurs details
+     * (nounou, semaine type...), comme le dit la page de confidentialite. Seule la ligne qui note la suppression le
+     * garde. Une table de journal ajoutee plus tard est couverte: le schema designe celles qui portent la colonne.
+     */
+    private function forgetIdentity(int $userId): void
+    {
+        $schemaManager = $this->connection->createSchemaManager();
+        foreach ($this->references()['user'] ?? [] as $reference) {
+            $columns = $schemaManager->listTableColumns($reference['child']);
+            if (!isset($columns['actor_identifier'])) {
+                continue;
+            }
+            $table = $this->connection->quoteIdentifier($reference['child']);
+            $rows = sprintf("%s = ? AND action <> 'account.delete'", $this->connection->quoteIdentifier($reference['column']));
+            $this->connection->executeStatement(sprintf('UPDATE %s SET actor_identifier = NULL WHERE %s', $table, $rows), [$userId]);
+            if (!isset($columns['context'])) {
+                continue;
+            }
+            foreach ($this->connection->fetchAllKeyValue(sprintf('SELECT id, context FROM %s WHERE %s', $table, $rows), [$userId]) as $id => $context) {
+                $details = json_decode((string) $context, true);
+                $kept = is_array($details) ? JournalContext::withoutNames($details) : [];
+                if ($kept !== $details) {
+                    $this->connection->executeStatement(sprintf('UPDATE %s SET context = ? WHERE id = ?', $table), [json_encode($kept, JSON_THROW_ON_ERROR), $id]);
+                }
+            }
+        }
     }
 
     /**
@@ -131,7 +199,7 @@ final class UserAccountManager
 
             if ($reference['onDelete'] === 'CASCADE') {
                 if ($reference['child'] === $table) {
-                    continue; // cascade d'une table sur elle-meme: les lignes concernees sont deja dans la selection
+                    continue; // Cascade d'une table sur elle-meme: les lignes concernees sont deja dans la selection.
                 }
                 $this->cascadeFrom($reference['child'], $childMatch, $params, $depth + 1);
                 $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE %s', $child, $childMatch), $params);

@@ -28,7 +28,7 @@ final class DatabaseBackupCommand extends Command
     public function __construct(
         private readonly Connection $connection,
         private readonly CourseAttachmentStorage $tickets,
-        #[Autowire('%kernel.project_dir%/var/backups')] private readonly string $defaultDirectory,
+        #[Autowire('%app.backup_dir%')] private readonly string $defaultDirectory,
     ) {
         parent::__construct();
     }

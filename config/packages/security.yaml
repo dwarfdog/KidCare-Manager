@@ -1,10 +1,10 @@
 security:
-    # https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
+    # Reference: https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
     password_hashers:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
-    # https://symfony.com/doc/current/security.html#loading-the-user-the-user-provider
+    # Reference: https://symfony.com/doc/current/security.html#loading-the-user-the-user-provider
     providers:
-        # used to reload user from session & other features (e.g. switch_user)
+        # Sert a recharger l'utilisateur depuis la session et a d'autres fonctions (switch_user par exemple).
         app_user_provider:
             entity:
                 class: App\Entity\User
@@ -30,15 +30,18 @@ security:
             login_throttling:
                 max_attempts: 5
                 interval: '15 minutes'
-            # Deconnexion protegee: le lien porte un jeton (logout_path() dans les gabarits), un lien pose sur un
-            # autre site ne peut pas deconnecter l'utilisateur.
+            # Deconnexion protegee: le lien porte un jeton (logout_path() dans les gabarits), un lien pose sur un autre
+            # site ne peut pas deconnecter l'utilisateur. Clear-Site-Data: le navigateur oublie aussi son propre cache
+            # (pages retrouvees par « Précédent », photos d'articles et logos); les autres navigateurs sont proteges par
+            # public/sw.js et templates/_pwa_head.html.twig.
             logout:
                 path: app_logout
                 target: app_home
                 enable_csrf: true
-            # Seconde etape (facultative, activee par chacun dans « Compte et securite »): apres un mot de passe juste, le
-            # code de l'application d'authentification ou un code de secours. Tant qu'il n'est pas donne, toutes
-            # les pages renvoient a l'ecran du code; le cookie « se souvenir de moi » n'est pose qu'apres lui.
+                clear_site_data: ['cache']
+            # Seconde etape (facultative, activee par compte dans « Compte et sécurité »): apres un mot de passe juste,
+            # le code de l'application d'authentification ou un code de secours. Tant qu'il n'est pas donne, toutes les
+            # pages renvoient a l'ecran du code; le cookie « se souvenir de moi » n'est pose qu'apres lui.
             two_factor:
                 auth_form_path: 2fa_login
                 check_path: 2fa_login_check
@@ -46,7 +49,7 @@ security:
                 authentication_required_handler: App\Security\SecondStepRequiredHandler
             remember_me:
                 secret: '%kernel.secret%'
-                lifetime: 604800 # 1 week in seconds
+                lifetime: 604800 # 1 semaine en secondes.
                 # Seulement si la case « Se souvenir de moi sur cet appareil » est cochee.
                 # Sans elle, la session s'arrete a la fermeture du navigateur.
                 always_remember_me: false
@@ -61,37 +64,31 @@ security:
                 samesite: lax
                 secure: '%app.cookie_secure%'
 
-            # activate different ways to authenticate
-            # https://symfony.com/doc/current/security.html#the-firewall
+            # Autres methodes d'authentification: https://symfony.com/doc/current/security.html#the-firewall
 
-            # https://symfony.com/doc/current/security/impersonating_user.html
-            # switch_user: true
+            # Changement d'identite (switch_user): https://symfony.com/doc/current/security/impersonating_user.html
 
-    # Easy way to control access for large sections of your site
-    # Note: Only the *first* access control that matches will be used
+    # Controle d'acces par sections du site. Seule la premiere regle qui correspond s'applique.
     access_control:
         # Panneau d'administration: comptes de la variable ADMIN_ACCOUNT seulement (App\Security\AdminAccounts), et
         # seulement apres le mot de passe (et le code) saisis dans cette session: le cookie « se souvenir de moi » ne
         # suffit pas. Sinon: renvoi a la connexion, puis retour a la page demandee.
         - { path: ^/admin, allow_if: "is_granted('ROLE_ADMIN') and is_granted('IS_AUTHENTICATED_FULLY')" }
         # Synchronisation bancaire: enregistrer ou supprimer la cle du prestataire et connecter une banque demandent
-        # aussi le mot de passe dans cette session. « reconnect » est le bouton « Confirmer mon identite » de l'ecran.
+        # aussi le mot de passe dans cette session. « reconnect » est le bouton « Confirmer mon identité » de l'ecran.
         - { path: ^/bank/sync/(credential|connect|reconnect)$, roles: IS_AUTHENTICATED_FULLY }
-        # Seconde etape: on peut toujours abandonner (deconnexion), et l'ecran du code n'existe qu'entre le
-        # mot de passe et le code.
+        # Seconde etape: l'abandon (deconnexion) reste toujours possible, et l'ecran du code n'existe qu'entre le mot de
+        # passe et le code.
         - { path: ^/logout, roles: PUBLIC_ACCESS }
         - { path: ^/2fa, roles: IS_AUTHENTICATED_2FA_IN_PROGRESS }
-        # - { path: ^/profile, roles: ROLE_USER }
 
 when@test:
     security:
         password_hashers:
-            # By default, password hashers are resource intensive and take time. This is
-            # important to generate secure password hashes. In tests however, secure hashes
-            # are not important, waste resources and increase test times. The following
-            # reduces the work factor to the lowest possible values.
+            # Le hachage des mots de passe est volontairement couteux en ressources et en temps, pour produire des
+            # empreintes sures. Les tests n'en ont pas besoin: le cout est reduit aux valeurs les plus basses possibles.
             Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface:
                 algorithm: auto
-                cost: 4 # Lowest possible value for bcrypt
-                time_cost: 3 # Lowest possible value for argon
-                memory_cost: 10 # Lowest possible value for argon
+                cost: 4 # Valeur minimale pour bcrypt.
+                time_cost: 3 # Valeur minimale pour argon.
+                memory_cost: 10 # Valeur minimale pour argon.

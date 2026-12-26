@@ -1,5 +1,6 @@
 /* stimulusFetch: 'lazy' */
 import { Controller } from '@hotwired/stimulus';
+import { EUROS } from '../lib/money-text';
 
 /*
  * Saisie d'une entree: propose de remplacer l'occurrence d'un revenu recurrent (salaire verse plus tot ou d'un autre
@@ -9,7 +10,7 @@ import { Controller } from '@hotwired/stimulus';
  */
 const PLANNED_WINDOW_DAYS = 10;
 const REAL_WINDOW_DAYS = 4;
-const money = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+const money = EUROS;
 
 export default class extends Controller {
     static targets = ['box', 'checkbox', 'text'];
@@ -25,7 +26,7 @@ export default class extends Controller {
         if (!this.hasBoxTarget) {
             return;
         }
-        // La case elle-meme: on retient seulement le choix pour cette occurrence.
+        // La case elle-meme: seul le choix pour cette occurrence est retenu.
         if (event && event.target === this.checkboxTarget) {
             if (this.current) {
                 if (this.checkboxTarget.checked) {

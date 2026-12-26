@@ -3,13 +3,16 @@
 // HEIC; le serveur recoit ainsi un JPEG leger, a l'endroit.
 // Aucune de ces fonctions ne touche a la page: elles se testent seules.
 
-// Cote le plus long de l'image envoyee (en pixels) et qualite du JPEG.
-export const SENT_MAX_SIDE = 2000;
+// Petit cote de l'image envoyee (en pixels: la largeur d'un ticket en hauteur) et qualite du JPEG. La hauteur seule n'est
+// jamais bornee: ramener un long ticket a une hauteur fixe retrecit aussi sa largeur, et ses lignes ne se lisent plus.
+export const SENT_SHORT_SIDE = 1500;
 export const SENT_QUALITY = 0.85;
 // Image de travail du recadrage: un peu plus grande que celle envoyee pour ne pas perdre de finesse en tournant.
-export const WORK_MAX_SIDE = 2400;
+export const WORK_SHORT_SIDE = 1800;
+// Pixels d'une image de ticket, au plus: la limite des canevas des telephones.
+export const RECEIPT_MAX_PIXELS = 16000000;
 
-/** Vrai quand le fichier est une image que l'on peut tenter de lire (le HEIC se tente aussi: Safari le sait). */
+/** Vrai quand le fichier est une image dont la lecture peut etre tentee (HEIC compris: Safari sait le lire). */
 export function isImageFile(file) {
     if (!file) return false;
     if ((file.type || '').startsWith('image/')) return true;
@@ -32,7 +35,7 @@ export async function decodeImage(file) {
         try {
             const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
             return { source: bitmap, width: bitmap.width, height: bitmap.height };
-        } catch (error) { /* repli sur la balise image, qui applique aussi l'orientation */ }
+        } catch (error) { /* Repli sur la balise image, qui applique aussi l'orientation. */ }
     }
     const url = URL.createObjectURL(file);
     try {
@@ -53,9 +56,27 @@ export function fitSize(width, height, max) {
     return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-/** Dessine l'image, reduite, sur un canevas a fond blanc (un JPEG n'a pas de transparence). */
+/** Dimensions reduites d'un ticket: petit cote et nombre de pixels bornes (jamais d'agrandissement). */
+export function receiptSize(width, height, shortSide = SENT_SHORT_SIDE) {
+    const scale = Math.min(1, shortSide / Math.min(width, height), Math.sqrt(RECEIPT_MAX_PIXELS / (width * height)));
+    return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
+}
+
+/**
+ * Vrai quand le ticket est si haut que le nombre de pixels retrecirait encore sa largeur: les montants s'y liraient moins
+ * bien, il est envoye tel quel.
+ */
+export function isTooTallToReduce(width, height) {
+    const size = receiptSize(width, height);
+    return Math.min(size.width, size.height) < 0.9 * Math.min(width, height, SENT_SHORT_SIDE);
+}
+
+/**
+ * Dessine l'image, reduite, sur un canevas a fond blanc (un JPEG n'a pas de transparence). max: le plus grand cote, ou
+ * les dimensions voulues.
+ */
 export function drawScaled(decoded, max) {
-    const size = fitSize(decoded.width, decoded.height, max);
+    const size = typeof max === 'number' ? fitSize(decoded.width, decoded.height, max) : max;
     const canvas = document.createElement('canvas');
     canvas.width = size.width;
     canvas.height = size.height;
@@ -68,8 +89,8 @@ export function drawScaled(decoded, max) {
 }
 
 /** Recopie un canevas (eventuellement transparent) sur fond blanc, reduit si besoin, puis le rend en JPEG. */
-export async function canvasToJpeg(canvas, max = SENT_MAX_SIDE, quality = SENT_QUALITY) {
-    const size = fitSize(canvas.width, canvas.height, max);
+export async function canvasToJpeg(canvas, max = receiptSize(canvas.width, canvas.height), quality = SENT_QUALITY) {
+    const size = typeof max === 'number' ? fitSize(canvas.width, canvas.height, max) : max;
     const flat = document.createElement('canvas');
     flat.width = size.width;
     flat.height = size.height;

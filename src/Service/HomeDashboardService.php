@@ -9,6 +9,7 @@ use App\Repository\BankTransactionRepository;
 use App\Repository\CareRepository;
 use App\Repository\MonthlyPaymentRepository;
 use App\Repository\NannyRepository;
+use App\Service\Course\CourseBudgetStatus;
 use App\Service\Course\CourseStatisticsService;
 
 final class HomeDashboardService
@@ -28,6 +29,7 @@ final class HomeDashboardService
         private readonly CourseStatisticsService $courseStatistics,
         private readonly ApplicationSettings $settings,
         private readonly KidCareOutlook $kidCare,
+        private readonly CourseBudgetStatus $courseBudget,
     ) {
     }
 
@@ -65,6 +67,7 @@ final class HomeDashboardService
             'kidcare' => $this->kidCare->home($user),
             'nannyCount' => count($this->nannyRepository->findAssignedToUser($user)),
             'courses' => $this->courseStatistics->dashboard($user),
+            'courseBudget' => $this->courseBudget->status($user),
             'currency' => $this->settings->currency(),
             'transactionManager' => $this->transactionManager,
             'accountManager' => $this->accountManager,

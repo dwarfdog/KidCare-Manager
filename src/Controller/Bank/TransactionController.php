@@ -5,6 +5,7 @@ namespace App\Controller\Bank;
 use App\Entity\BankAccount;
 use App\Entity\BankAnticipatedCharge;
 use App\Entity\BankTransaction;
+use App\Entity\BankTransactionSplit;
 use App\Entity\User;
 use App\Form\BankAttachmentType;
 use App\Form\BankTransactionType;
@@ -23,12 +24,16 @@ use App\Service\BankChoiceProvider;
 use App\Service\BankEntryAssistant;
 use App\Service\BankIncomeOccurrenceMatcher;
 use App\Service\BankLoanCalculator;
+use App\Service\BankOperationsWrite;
+use App\Service\BankReferenceCategories;
 use App\Service\BankRequestResolver;
 use App\Service\BankTransactionFinder;
 use App\Service\BankTransactionListRequest;
 use App\Service\BankTransactionManager;
 use App\Service\BankTransactionSplitManager;
 use App\Service\BankTransferManager;
+use App\Service\FrenchCount;
+use App\Service\RequestText;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\Form\FormError;
@@ -45,7 +50,6 @@ final class TransactionController extends AbstractController
 {
     use BankControllerTrait;
 
-    private const INTERNAL_TRANSFER_CATEGORY = 'Virement interne';
     private const RANGES = ['month' => 'Ce mois', 'last' => 'Mois dernier', '3m' => '3 mois', 'all' => 'Tout'];
     private const HISTORY_ACTIONS = [
         'bank.transaction.create' => 'Création',
@@ -76,6 +80,7 @@ final class TransactionController extends AbstractController
         private readonly BankAnticipatedChargeManager $anticipatedManager,
         private readonly BankAnticipatedChargeReader $anticipatedReader,
         private readonly BankIncomeOccurrenceMatcher $occurrenceMatcher,
+        private readonly BankReferenceCategories $referenceCategories,
     ) {
     }
 
@@ -136,6 +141,7 @@ final class TransactionController extends AbstractController
             'transactionTypes' => BankTransactionListRequest::TYPES,
             'transactionManager' => $this->transactionManager,
             'accountManager' => $this->accountManager,
+            'transferQuestion' => $this->referenceCategories->question($user, BankReferenceCategories::TRANSFER),
             'entryForm' => $this->entryForm($user, $this->entryDefaults($user, $request))->createView(),
             'suggestions' => $this->assistant->suggestions($user),
             'incomeOccurrences' => $this->occurrenceMatcher->formCandidates($user, new \DateTimeImmutable('today')),
@@ -143,6 +149,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transactions/new', name: 'transaction_new', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function transactionNew(Request $request): Response
     {
         $user = $this->currentUser();
@@ -162,7 +169,7 @@ final class TransactionController extends AbstractController
                         (float) $data['amount'],
                         $data['date'],
                         $data['label'],
-                        $this->categoryRepository->findOneByName($user, self::INTERNAL_TRANSFER_CATEGORY),
+                        $this->referenceCategories->retain($user, BankReferenceCategories::TRANSFER),
                         (string) ($data['status'] ?? BankTransaction::STATUS_REAL),
                     );
                 } elseif (($occurrence = $this->occurrenceToReplace($user, $request, $data)) !== null) {
@@ -182,7 +189,7 @@ final class TransactionController extends AbstractController
                 $this->entityManager->flush();
                 $this->addFlash('success', match (true) {
                     isset($replaced) => sprintf('Occurrence « %s » mise à jour : elle prend la date et le montant saisis%s.', $this->transactionManager->label($replaced), $replaced->isReal() ? '' : ' et reste prévue'),
-                    isset($charge) && $charge !== null => sprintf('Opération créée et rattachée à la charge anticipée « %s ».', $this->anticipatedReader->label($charge)),
+                    isset($charge) => sprintf('Opération créée et rattachée à la charge anticipée « %s ».', $this->anticipatedReader->label($charge)),
                     default => 'Opération créée.',
                 });
 
@@ -209,6 +216,8 @@ final class TransactionController extends AbstractController
 
         return $this->render('bank/transaction_form.html.twig', [
             'title' => 'Nouvelle opération',
+            'accountPreset' => RequestText::of($request->query->all()['account'] ?? null) !== '' || RequestText::of($request->query->all()['from'] ?? null) !== '',
+            'transferQuestion' => $this->referenceCategories->question($user, BankReferenceCategories::TRANSFER),
             'form' => $form,
             'back' => $back,
             'suggestions' => $this->assistant->suggestions($user),
@@ -236,6 +245,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transactions/{publicId}/edit', name: 'transaction_edit', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function transactionEdit(string $publicId, Request $request, BankAttachmentRepository $attachmentRepository, BankAttachmentManager $attachmentManager, BankTransactionSplitRepository $splitRepository, BankAuditLogRepository $auditLogs): Response
     {
         $user = $this->currentUser();
@@ -261,6 +271,7 @@ final class TransactionController extends AbstractController
         ], [
             'account_choices' => $this->choices->accounts($user, $sourceAccount),
             'category_choices' => $this->choices->categories($user, null, $transaction->getCategory()),
+            'keeps_initial_category' => true,
             'member_choices' => $this->choices->memberTokens($user),
             'allow_internal_transfer' => $isInternalTransfer,
             // La reservation d'une charge anticipee est cette charge: pas de choix a faire.
@@ -283,13 +294,13 @@ final class TransactionController extends AbstractController
                         (float) $data['amount'],
                         $data['date'],
                         $data['label'],
-                        $this->categoryRepository->findOneByName($user, self::INTERNAL_TRANSFER_CATEGORY),
+                        $this->referenceCategories->retain($user, BankReferenceCategories::TRANSFER),
                         (string) ($data['status'] ?? BankTransaction::STATUS_REAL),
                     );
                 } else {
                     if ($transaction->isAnticipatedReservation()) {
-                        // La reservation reste celle de sa charge: verifiee avant d'enregistrer (type, compte, date), pour
-                        // ne rien ecrire si le rattachement doit etre refuse.
+                        // La reservation reste celle de sa charge: verifiee avant d'enregistrer (type, compte, date),
+                        // pour ne rien ecrire si le rattachement doit etre refuse.
                         $charge = $transaction->getAnticipatedCharge();
                         if ($charge !== null) {
                             $date = $data['date'] instanceof \DateTimeInterface ? $data['date'] : $transaction->getDate();
@@ -350,6 +361,7 @@ final class TransactionController extends AbstractController
             'accountManager' => $this->accountManager,
             'form' => $form,
             'isInternalTransfer' => $isInternalTransfer,
+            'transferQuestion' => $isInternalTransfer ? $this->referenceCategories->question($user, BankReferenceCategories::TRANSFER) : null,
             'attachmentForm' => $this->createForm(BankAttachmentType::class),
             'attachments' => $attachmentRepository->findActiveForTransaction($transaction),
             'attachmentManager' => $attachmentManager,
@@ -359,6 +371,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transactions/{publicId}/archive', name: 'transaction_archive', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function transactionArchive(string $publicId, Request $request): Response
     {
         $this->requireCsrf($request, 'bank_transaction_archive_' . $publicId);
@@ -391,6 +404,7 @@ final class TransactionController extends AbstractController
      * sans rechargement, avec possibilite d'annuler) ou par un formulaire classique.
      */
     #[Route('/transactions/{publicId}/verification', name: 'transaction_verification', requirements: ['publicId' => '[0-9A-Z]{26}'], methods: ['POST'])]
+    #[BankOperationsWrite]
     public function transactionVerification(string $publicId, Request $request, BankTransactionListRequest $listRequest): Response
     {
         $this->requireCsrf($request, 'bank_transaction_verify_' . $publicId);
@@ -433,11 +447,12 @@ final class TransactionController extends AbstractController
 
     /** Action sur plusieurs operations cochees dans une liste: verifier, categoriser ou attribuer. */
     #[Route('/transactions/batch', name: 'transaction_batch', methods: ['POST'])]
+    #[BankOperationsWrite]
     public function transactionBatch(Request $request): Response
     {
         $this->requireCsrf($request, 'bank_transaction_batch');
         $user = $this->currentUser();
-        $ids = array_values(array_filter(array_map('strval', $request->request->all('ids')), static fn (string $id): bool => preg_match('/^[0-9A-Z]{26}$/', $id) === 1));
+        $ids = array_values(array_filter(RequestText::all($request->request->all('ids')), static fn (string $id): bool => preg_match('/^[0-9A-Z]{26}$/', $id) === 1));
         $transactions = $this->transactionRepository->findByPublicIds($user, array_slice($ids, 0, 500));
         $action = (string) $request->request->get('batch_action');
 
@@ -445,7 +460,7 @@ final class TransactionController extends AbstractController
             $this->addFlash('error', 'Cochez au moins une opération.');
         } elseif ($action === 'verify') {
             $count = $this->transactionManager->verifyMany($user, $transactions);
-            $this->addFlash('success', sprintf('%d opération(s) vérifiée(s).', $count));
+            $this->addFlash('success', FrenchCount::format('%d opération(s) vérifiée(s).', $count));
         } elseif ($action === 'categorize') {
             $token = (string) $request->request->get('category', '');
             $category = $token === 'none' ? null : $this->categoryRepository->findOneForUserByPublicId($user, $token);
@@ -453,7 +468,7 @@ final class TransactionController extends AbstractController
                 $this->addFlash('error', 'Choisissez la catégorie à appliquer.');
             } else {
                 $count = $this->transactionManager->categorizeMany($user, $transactions, $category);
-                $this->addFlash('success', sprintf('%d opération(s) rangée(s) dans « %s ».', $count, $category?->getName() ?? 'Sans catégorie'));
+                $this->addFlash('success', FrenchCount::format('%d opération(s) rangée(s) dans « %s ».', $count, $category?->getName() ?? 'Sans catégorie'));
             }
         } elseif ($action === 'assign') {
             $token = (string) $request->request->get('member', '');
@@ -462,7 +477,7 @@ final class TransactionController extends AbstractController
             } else {
                 $member = $this->choices->memberFromToken($user, $token);
                 $count = $this->transactionManager->assignMany($user, $transactions, $member);
-                $this->addFlash('success', sprintf('%d opération(s) attribuée(s) à %s.', $count, $member?->getName() ?? 'le foyer'));
+                $this->addFlash('success', FrenchCount::format('%d opération(s) attribuée(s) à %s.', $count, $member?->getName() ?? 'le foyer'));
             }
         } else {
             $this->addFlash('error', 'Choisissez l\'action à appliquer.');
@@ -479,6 +494,7 @@ final class TransactionController extends AbstractController
 
     /** Categorisation en serie: les operations sans categorie, avec la categorie suggeree par l'historique. */
     #[Route('/transactions/categorize', name: 'transactions_categorize', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function categorize(Request $request, BankTransactionListRequest $listRequest): Response
     {
         $user = $this->currentUser();
@@ -490,7 +506,7 @@ final class TransactionController extends AbstractController
 
         if ($request->isMethod('POST')) {
             $this->requireCsrf($request, 'bank_transactions_categorize');
-            $chosen = array_filter(array_map('strval', $request->request->all('categories')));
+            $chosen = array_filter(RequestText::all($request->request->all('categories')));
             $count = 0;
             foreach ($pending as $transaction) {
                 $category = isset($chosen[$transaction->getPublicId()]) ? $this->categoryRepository->findOneForUserByPublicId($user, $chosen[$transaction->getPublicId()]) : null;
@@ -499,7 +515,7 @@ final class TransactionController extends AbstractController
                 }
             }
             $this->entityManager->flush();
-            $this->addFlash($count > 0 ? 'success' : 'warning', $count > 0 ? sprintf('%d opération(s) catégorisée(s).', $count) : 'Aucune catégorie choisie.');
+            $this->addFlash($count > 0 ? 'success' : 'warning', $count > 0 ? FrenchCount::format('%d opération(s) catégorisée(s).', $count) : 'Aucune catégorie choisie.');
 
             return $this->redirectToRoute('app_bank_transactions_categorize');
         }
@@ -523,6 +539,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transfers/new', name: 'transfer_new', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function transferNew(Request $request): Response
     {
         $user = $this->currentUser();
@@ -540,7 +557,7 @@ final class TransactionController extends AbstractController
             $data = $form->getData();
 
             try {
-                [$source] = $this->transferManager->create($user, $data['source'], $data['target'], (float) $data['amount'], $data['date'], $data['label'], $this->categoryRepository->findOneByName($user, self::INTERNAL_TRANSFER_CATEGORY));
+                [$source] = $this->transferManager->create($user, $data['source'], $data['target'], (float) $data['amount'], $data['date'], $data['label'], $this->referenceCategories->retain($user, BankReferenceCategories::TRANSFER));
                 $this->entityManager->flush();
                 $this->addFlash('success', 'Virement interne créé.');
 
@@ -552,6 +569,7 @@ final class TransactionController extends AbstractController
 
         return $this->render('bank/form.html.twig', [
             'title' => 'Nouveau virement interne',
+            'transferQuestion' => $this->referenceCategories->question($user, BankReferenceCategories::TRANSFER),
             'form' => $form,
             'cancel' => $this->generateUrl('app_bank_accounts'),
             'hint' => $last !== null ? 'Les comptes et le libellé reprennent votre dernier virement.' : null,
@@ -641,6 +659,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transactions/{publicId}/attachments', name: 'attachment_add', methods: ['POST'])]
+    #[BankOperationsWrite(required: false)]
     public function attachmentAdd(string $publicId, Request $request, BankAttachmentManager $attachmentManager): Response
     {
         $user = $this->currentUser();
@@ -694,6 +713,7 @@ final class TransactionController extends AbstractController
     }
 
     #[Route('/transactions/{publicId}/split', name: 'transaction_split', methods: ['GET', 'POST'])]
+    #[BankOperationsWrite]
     public function split(string $publicId, Request $request, BankTransactionSplitRepository $splitRepository, BankTransactionSplitManager $splitManager): Response
     {
         $user = $this->currentUser();
@@ -704,9 +724,11 @@ final class TransactionController extends AbstractController
             return $this->redirectToRoute('app_bank_transaction_edit', ['publicId' => $publicId]);
         }
 
+        $typed = null;
         if ($request->isMethod('POST')) {
             $this->requireCsrf($request, 'bank_split_' . $publicId);
             try {
+                $splitManager->assertDirection($user, $transaction, $request->request->all('lines'));
                 $splitManager->replace($user, $transaction, $request->request->all('lines'));
                 $this->entityManager->flush();
                 $this->addFlash('success', 'Ventilation enregistrée. Les analyses utilisent désormais ses lignes.');
@@ -714,19 +736,36 @@ final class TransactionController extends AbstractController
                 return $this->redirectToRoute('app_bank_transaction_edit', ['publicId' => $publicId]);
             } catch (\InvalidArgumentException|\DomainException $exception) {
                 $this->addFlash('error', $exception->getMessage());
+                $typed = array_values(array_filter($request->request->all('lines'), 'is_array'));
             }
         }
 
+        // Chaque ligne propose les categories du sens de l'operation, et celle qu'elle porte deja.
+        $types = BankChoiceProvider::categoryTypes($transaction->getType(), $transaction->getNature());
+        $splits = $splitRepository->findForTransaction($transaction);
+        $kept = [];
+        foreach ($splits as $split) {
+            if ($split->getCategory() !== null) {
+                $kept[$split->getCategory()->getPublicId()] = $split->getCategory();
+            }
+        }
+        // Les lignes affichees: celles qui viennent d'etre refusees, telles que saisies, sinon celles enregistrees.
+        $lines = $typed !== null
+            ? array_map(static fn (array $row): array => array_map(static fn (string $field): string => is_scalar($row[$field] ?? null) ? (string) $row[$field] : '', ['label' => 'label', 'category' => 'category', 'amount' => 'amount']), $typed)
+            : array_map(static fn (BankTransactionSplit $split): array => ['label' => $splitManager->label($split), 'category' => (string) $split->getCategory()?->getPublicId(), 'amount' => (string) abs($split->getAmount())], $splits);
+
         return $this->render('bank/split.html.twig', [
             'transaction' => $transaction,
-            'splits' => $splitRepository->findForTransaction($transaction),
-            'splitManager' => $splitManager,
+            'splits' => $splits,
+            'lines' => $lines,
+            'lineCategoryGroups' => array_map(fn (array $line): array => $this->choices->groupedCategories($user, $types, $kept[$line['category']] ?? null), $lines),
             'transactionManager' => $this->transactionManager,
-            'categoryGroups' => $this->choices->groupedCategories($user),
+            'categoryGroups' => $this->choices->groupedCategories($user, $types),
         ]);
     }
 
     #[Route('/transactions/{publicId}/unsplit', name: 'transaction_unsplit', methods: ['POST'])]
+    #[BankOperationsWrite]
     public function unsplit(string $publicId, Request $request, BankTransactionSplitManager $splitManager): Response
     {
         $this->requireCsrf($request, 'bank_unsplit_' . $publicId);

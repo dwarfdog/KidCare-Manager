@@ -5,7 +5,7 @@
 
 {% block body %}
 {% include 'courses/_tabs.html.twig' %}
-{% embed 'components/_page_header.html.twig' with {title: 'Familles et sous-catégories', subtitle: 'Une famille range les produits dans le catalogue et rattache leurs dépenses à une catégorie de la Banque. Ses sous-catégories ne servent qu\'à trouver plus vite un produit : la Banque ne les voit pas.', subcategoryCount: subcategories|length} %}
+{% embed 'components/_page_header.html.twig' with {title: 'Familles et sous-catégories', subtitle: 'Une famille range les types de produit dans le catalogue et rattache leurs dépenses à une catégorie de la Banque. Ses sous-catégories ne servent qu\'à trouver plus vite un type de produit : la Banque ne les voit pas.', subcategoryCount: subcategories|length} %}
     {% block actions %}
         {% if subcategories|length == 0 %}
             <form method="post" action="{{ path('app_courses_subcategory_seed') }}">
@@ -16,6 +16,61 @@
         <a href="{{ path('app_courses_category_new') }}" class="btn btn-primary"><i class="fa-solid fa-plus" aria-hidden="true"></i> Nouvelle famille</a>
     {% endblock %}
 {% endembed %}
+{% if bankQuestion %}
+    <section id="categorie-par-defaut" class="card mb-4 scroll-mt-28 border-amber-200 p-5 text-sm">
+        <h2 class="text-base font-semibold">Quelle catégorie de la Banque prendre par défaut ?</h2>
+        <p class="mt-1 text-slate-600">{{ bankQuestion.reason|slice(0, 1)|upper ~ bankQuestion.reason|slice(1) }}. Elle reçoit le montant d'un ticket qu'aucune famille ne range. Rien n'est créé ni rattaché sans votre choix, et les opérations déjà écrites dans la Banque ne changent pas.</p>
+        {% if bankQuestion.families|length %}
+            <p class="mt-2 text-slate-600">{{ bankQuestion.families|length > 1 ? 'Familles encore rattachées' : 'Famille encore rattachée' }} à cette catégorie archivée : <strong class="font-semibold text-slate-900">{% for family in bankQuestion.families %}{{ family.name }}{{ loop.last ? '' : ', ' }}{% endfor %}</strong>.</p>
+        {% endif %}
+        {% if bankCategories|length %}
+            <form method="post" action="{{ path('app_courses_bank_default') }}" class="mt-3 space-y-3">
+                <input type="hidden" name="_token" value="{{ csrf_token('courses_bank_default') }}">
+                <label class="field-label block max-w-md" for="bank-default">Catégorie de dépense de la Banque
+                    <select id="bank-default" name="bankCategory" required class="field mt-1 min-h-[2.75rem] w-full">
+                        <option value="">À choisir</option>
+                        {% for bank in bankCategories %}<option value="{{ bank.publicId }}">{{ bank.name }}</option>{% endfor %}
+                    </select>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                    {% if bankQuestion.families|length %}
+                        <button type="submit" name="families" value="1" class="btn btn-primary min-h-[2.75rem] max-w-full whitespace-normal text-left">La prendre par défaut et y rattacher {{ bankQuestion.families|length > 1 ? 'ces ' ~ bankQuestion.families|length ~ ' familles' : 'cette famille' }}</button>
+                    {% endif %}
+                    <button type="submit" class="btn {{ bankQuestion.families|length ? 'btn-secondary' : 'btn-primary' }} min-h-[2.75rem] max-w-full whitespace-normal text-left">La prendre par défaut{{ bankQuestion.families|length ? ', sans toucher aux familles' }}</button>
+                </div>
+            </form>
+        {% else %}
+            <p class="mt-2">Aucune catégorie de dépense n'est en service dans la Banque : <a href="{{ path('app_bank_categories') }}" class="font-semibold underline">créez-en une dans la Banque</a>, puis revenez ici.</p>
+        {% endif %}
+    </section>
+{% endif %}
+{% if pendingFamilies|length %}
+    <section id="familles-a-rattacher" class="card mb-4 scroll-mt-28 border-amber-200 p-5 text-sm">
+        <h2 class="text-base font-semibold">Quelle catégorie de la Banque pour {{ pendingFamilies|length > 1 ? 'ces familles' : 'cette famille' }} ?</h2>
+        <p class="mt-1 text-slate-600">Rien n'est créé dans la Banque sans votre choix, et les opérations déjà écrites dans la Banque ne changent pas.</p>
+        <ul class="mt-3 divide-y divide-slate-100">
+            {% for row in pendingFamilies %}
+                <li class="py-3">
+                    <p><strong class="font-semibold">« {{ row.family }} »</strong>{{ row.new ? ', famille à ajouter' : ', rattachée à une catégorie archivée' }} : {{ row.reason }}.</p>
+                    {% if bankCategories|length %}
+                        <form method="post" action="{{ path('app_courses_bank_family') }}" class="mt-2 flex flex-wrap items-end gap-2">
+                            <input type="hidden" name="_token" value="{{ csrf_token('courses_bank_family') }}">
+                            <input type="hidden" name="family" value="{{ row.family }}">
+                            <label class="field-label block w-full max-w-md" for="bank-family-{{ loop.index }}">Catégorie de dépense de la Banque pour « {{ row.family }} »
+                                <select id="bank-family-{{ loop.index }}" name="bankCategory" required class="field mt-1 min-h-[2.75rem] w-full">
+                                    <option value="">À choisir</option>
+                                    {% for bank in bankCategories %}<option value="{{ bank.publicId }}">{{ bank.name }}</option>{% endfor %}
+                                </select>
+                            </label>
+                            <button type="submit" class="btn btn-primary min-h-[2.75rem] max-w-full whitespace-normal text-left">{{ row.new ? 'Ajouter cette famille' : 'Rattacher cette famille' }}</button>
+                        </form>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+        {% if not bankCategories|length %}<p class="mt-2">Aucune catégorie de dépense n'est en service dans la Banque : <a href="{{ path('app_bank_categories') }}" class="font-semibold underline">créez-en une dans la Banque</a>, puis revenez ici.</p>{% endif %}
+    </section>
+{% endif %}
 <div class="card">
     <div class="divide-y divide-slate-100">
         {% for category in categories %}
@@ -26,7 +81,7 @@
                         <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full" style="background-color: {{ category.color }}22; color: {{ category.color }};"><i class="fa-solid fa-{{ category.icon }}" aria-hidden="true"></i></span>
                         <div>
                             <span class="text-base font-semibold">{{ category.name }}</span>
-                            <span class="ml-2 text-xs text-slate-500">{{ counts[category.id].total|default(0) }} produit{{ counts[category.id].total|default(0) > 1 ? 's' : '' }} · Banque : {{ category.parentCategory.name }}</span>
+                            <span class="ml-2 text-xs text-slate-500">{% set types = counts[category.id].types|default(0) %}{% set untyped = counts[category.id].untyped|default(0) %}{{ types }} type{{ types > 1 ? 's' : '' }} de produit{% if untyped > 0 %} et {{ untyped }} article{{ untyped > 1 ? 's' : '' }} sans type{% endif %} · Banque : {{ category.parentCategory.name }}</span>
                         </div>
                     </div>
                     <div class="flex flex-wrap items-center gap-1">
@@ -41,17 +96,17 @@
                 {% if subs|length %}
                     <ul class="mt-3 flex flex-wrap gap-2 sm:pl-12">
                         {% for sub in subs %}
-                            <li x-data="{ edit: false }" class="rounded-full border border-slate-200 bg-slate-50 text-xs">
+                            <li x-data="{ edit: false }" :class="edit ? 'max-sm:rounded-lg' : ''" class="rounded-full border border-slate-200 bg-slate-50 text-xs">
                                 <span x-show="!edit" class="inline-flex items-center gap-1.5 py-1 pl-3 pr-1.5">
                                     <span class="font-medium text-slate-700">{{ sub.name }}</span>
-                                    <span class="text-slate-500">{{ counts[category.id].subs[sub.publicId]|default(0) }}</span>
-                                    <button type="button" @click="edit = true" class="rounded-full px-1.5 py-0.5 text-slate-500 hover:bg-slate-200" aria-label="Renommer ou retirer {{ sub.name }}"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></button>
+                                    <span class="text-slate-500" title="Types de produit et articles sans type rangés ici">{{ counts[category.id].subs[sub.publicId]|default(0) }}</span>
+                                    <button type="button" @click="edit = true" class="rounded-full px-1.5 py-0.5 text-slate-500 hover:bg-slate-200 max-sm:-my-1 max-sm:-mr-1.5" aria-label="Renommer ou retirer {{ sub.name }}"><i class="fa-solid fa-pen text-xs" aria-hidden="true"></i></button>
                                 </span>
-                                <form x-show="edit" x-cloak method="post" action="{{ path('app_courses_subcategory_edit', {publicId: sub.publicId}) }}" class="inline-flex items-center gap-1 px-1.5 py-1">
+                                <form x-show="edit" x-cloak method="post" action="{{ path('app_courses_subcategory_edit', {publicId: sub.publicId}) }}" class="inline-flex items-center gap-1 px-1.5 py-1 max-sm:flex-wrap">
                                     <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
                                     <input type="text" name="name" value="{{ sub.name }}" maxlength="120" aria-label="Nom de la sous-catégorie" class="field w-44 px-2 py-1 text-xs">
                                     <button type="submit" class="btn btn-primary btn-sm" aria-label="Enregistrer le nom">Enregistrer</button>
-                                    <button type="submit" name="archive" value="1" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-200 hover:text-rose-700" title="Retirer cette sous-catégorie : ses produits restent dans la famille">Retirer</button>
+                                    <button type="submit" name="archive" value="1" class="rounded px-2 py-1 text-slate-600 hover:bg-slate-200 hover:text-rose-700" title="Retirer cette sous-catégorie : ses types de produit restent dans la famille">Retirer</button>
                                     <button type="button" @click="edit = false" class="rounded px-1.5 py-1 text-slate-500 hover:bg-slate-200" aria-label="Annuler"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
                                 </form>
                             </li>
@@ -60,8 +115,8 @@
                 {% endif %}
                 <form x-show="adding" x-cloak method="post" action="{{ path('app_courses_subcategory_add', {publicId: category.publicId}) }}" class="mt-3 flex flex-wrap items-center gap-2 sm:pl-12">
                     <input type="hidden" name="_token" value="{{ csrf_token('courses_shop') }}">
-                    <label class="sr-only" for="sub-{{ category.publicId }}">Nouvelle sous-catégorie de {{ category.name }}</label>
-                    <input id="sub-{{ category.publicId }}" type="text" name="name" maxlength="120" placeholder="Nouvelle sous-catégorie" class="field w-64 px-2.5 py-1.5">
+                    <label class="sr-only" for="sub-{{ category.publicId }}">Nouvelle sous-catégorie {{ course_of(category.name) }}</label>
+                    <input id="sub-{{ category.publicId }}" type="text" name="name" maxlength="120" placeholder="Nouvelle sous-catégorie" class="field w-64 max-w-full px-2.5 py-1.5">
                     <button type="submit" class="btn btn-primary btn-sm">Ajouter</button>
                 </form>
             </div>

@@ -14,9 +14,9 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
 /**
- * Telephone perdu et plus de codes de secours: retire la seconde etape de connexion d'un compte, depuis le
- * serveur. Le compte se connecte de nouveau avec son seul mot de passe et peut la reactiver dans « Compte et securite ».
- * Le meme geste existe dans le panneau d'administration.
+ * Telephone perdu et plus de codes de secours: retire la seconde etape de connexion d'un compte, depuis le serveur. Le
+ * compte se connecte de nouveau avec son seul mot de passe et peut la reactiver dans « Compte et sécurité ». Le meme
+ * geste existe dans le panneau d'administration.
  */
 #[AsCommand(name: 'app:user:2fa-reset', description: 'Retire la seconde étape de connexion d\'un compte (téléphone perdu).')]
 final class UserSecondStepResetCommand extends Command

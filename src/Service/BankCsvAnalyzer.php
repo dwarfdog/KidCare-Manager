@@ -12,6 +12,11 @@ use App\Model\BankIncomingLine;
 final class BankCsvAnalyzer
 {
     public const MAX_SIZE = 5_000_000;
+    /**
+     * Nombre de cases au plus: un fichier de cette taille fait de cases vides ne tiendrait pas dans la memoire permise
+     * a PHP.
+     */
+    private const MAX_CELLS = 500_000;
     public const DATE_FORMATS = [
         'd/m/Y' => 'jj/mm/aaaa',
         'd/m/y' => 'jj/mm/aa',
@@ -154,10 +159,7 @@ final class BankCsvAnalyzer
     /** Lit un nombre ecrit a la francaise ou a l'anglaise ("1 234,56", "-12.5", "(12,30)", "+7"). */
     public static function number(string $raw): ?float
     {
-        $value = str_replace(["\u{00A0}", "\u{202F}", ' ', '€', 'EUR', '"'], '', trim($raw));
-        if ($value === '') {
-            return null;
-        }
+        $value = trim(str_replace(["\u{00A0}", "\u{202F}", '€', 'EUR', '"'], [' ', ' ', '', '', ''], $raw));
         $negative = false;
         if (preg_match('/^\((.+)\)$/', $value, $matches) === 1) {
             $negative = true;
@@ -167,19 +169,12 @@ final class BankCsvAnalyzer
             $negative = true;
             $value = substr($value, 0, -1);
         }
-        $lastComma = strrpos($value, ',');
-        $lastDot = strrpos($value, '.');
-        if ($lastComma !== false && $lastDot !== false) {
-            // Le dernier des deux signes est la virgule decimale; l'autre separe les milliers.
-            $value = $lastComma > $lastDot ? str_replace(['.', ','], ['', '.'], $value) : str_replace(',', '', $value);
-        } elseif ($lastComma !== false) {
-            $value = str_replace(',', '.', $value);
-        }
-        if (preg_match('/^[+-]?\d+(\.\d+)?$/', $value) !== 1) {
+        $number = FrenchNumber::parse($value);
+        if ($number === null) {
             return null;
         }
 
-        return $negative ? -abs((float) $value) : (float) $value;
+        return $negative ? -abs($number) : $number;
     }
 
     private function toUtf8(string $content): string
@@ -214,6 +209,9 @@ final class BankCsvAnalyzer
     /** @return list<list<string>> */
     private function rows(string $content, string $delimiter, ?int $limit = null): array
     {
+        if (substr_count($content, $delimiter) + substr_count($content, "\n") > self::MAX_CELLS) {
+            throw new \InvalidArgumentException('Ce fichier contient trop de lignes ou de colonnes pour être lu : exportez une période plus courte.');
+        }
         $stream = fopen('php://temp', 'r+');
         if ($stream === false) {
             throw new \RuntimeException('Lecture du fichier impossible.');
@@ -287,7 +285,8 @@ final class BankCsvAnalyzer
             foreach (array_keys(self::DATE_FORMATS) as $format) {
                 $parsed = count(array_filter($values, fn (string $value): bool => $this->parseDate($value, $format) !== null));
                 $score = $parsed / count($values);
-                // A egalite, la colonne "date d'operation" passe avant une "date de valeur", et la premiere colonne avant les suivantes.
+                // A egalite, la colonne "date d'operation" passe avant une "date de valeur", et la premiere colonne
+                // avant les suivantes.
                 if (preg_match('/valeur|value/iu', $columns[$column]) === 1) {
                     $score -= 0.05;
                 }

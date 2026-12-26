@@ -18,7 +18,7 @@
         {% block actions %}
             <div class="flex gap-1 rounded-md border border-slate-300 bg-white p-1 text-sm" role="group" aria-label="Durée de la projection">
                 {% for option in [6, 12, 18, 24] %}
-                    <a href="{{ path('app_bank_forecast', keep|merge({months: option})) }}" aria-current="{{ months == option ? 'true' : 'false' }}" class="inline-flex min-h-[36px] items-center rounded px-3 font-medium {{ months == option ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ option }} mois</a>
+                    <a href="{{ path('app_bank_forecast', keep|merge({months: option})) }}" aria-current="{{ months == option ? 'true' : 'false' }}" class="tap-box inline-flex min-h-[36px] items-center rounded px-3 font-medium {{ months == option ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}">{{ option }} mois</a>
                 {% endfor %}
             </div>
         {% endblock %}
@@ -72,7 +72,8 @@
         </section>
     {% endif %}
 
-    <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    {# Deux par rangee sur telephone; un montant trop grand pour une demi-largeur prend la rangee entiere. #}
+    <div class="flex flex-wrap gap-4 lg:grid lg:grid-cols-4 [&>*]:grow [&>*]:basis-[calc(50%-0.5rem)]">
         {{ ui.stat('Solde aujourd\'hui', ui.eur(projection.start), 'comptes courants', projection.start < 0 ? 'text-rose-700' : '') }}
         {{ ui.stat('Dans ' ~ months ~ ' mois, scénario', ui.eur(projection.scenario_end), 'avec dépenses courantes' ~ (active_hypotheses > 0 ? ' et ' ~ active_hypotheses ~ ' hypothèse' ~ (active_hypotheses > 1 ? 's' : '') : ''), projection.scenario_end < 0 ? 'text-rose-700' : '') }}
         {{ ui.stat('Dans ' ~ months ~ ' mois, engagements seuls', ui.eur(projection.end), 'opérations prévues, récurrences, mensualités. Sans courses, essence ni loisirs : trop optimiste pris seul.', projection.end < 0 ? 'text-rose-700' : '') }}
@@ -88,7 +89,7 @@
     <section class="rounded-lg border border-slate-200 bg-white p-5">
         <h2 class="text-lg font-semibold">Solde en fin de mois</h2>
         <div class="mt-3 h-72" data-controller="bank-graph" data-bank-graph-config-value="{{ {type: 'line', labels: labels, datasets: [{label: 'Scénario (avec dépenses courantes et hypothèses)', data: rows|map(row => row.scenario_balance), color: '#334155'}, {label: 'Engagements connus seuls (pointillé)', data: rows|map(row => row.end_balance), color: '#257de0', dashed: true}]}|json_encode|e('html_attr') }}">
-            <canvas data-bank-graph-target="canvas" role="img" aria-label="Solde des comptes courants en fin de mois sur {{ months }} mois : {{ projection.scenario_end|number_format(0, ',', ' ') }} € dans le scénario, {{ projection.end|number_format(0, ',', ' ') }} € avec les engagements seuls"></canvas>
+            <canvas data-bank-graph-target="canvas" role="img" aria-label="Solde des comptes courants en fin de mois sur {{ months }} mois : {{ projection.scenario_end|money(0) }} dans le scénario, {{ projection.end|money(0) }} avec les engagements seuls"></canvas>
         </div>
         <p class="mt-2 text-xs text-slate-600">En pointillé, vos engagements connus seuls : cette courbe ignore les courses, l'essence et les loisirs, elle est trop optimiste prise seule.</p>
     </section>
@@ -112,19 +113,19 @@
                 <p class="mt-2 text-xs text-slate-600">Montant saisi : la part nounou de la moyenne ({{ ui.eur(average.nanny) }} par mois) n'est pas retirée des mois qui ont un versement de nounou attendu.</p>
             {% endif %}
             {% if average.months > 0 and average.funding > 0 %}
-                <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Sur ces mois, {{ ui.eur(average.funding) }} par mois d'entrées venaient d'emprunts reçus ou de retraits d'épargne. Si cela ne doit pas se reproduire, baisse le montant des entrées ci-dessous. Un gros achat financé par un prêt fausse les deux moyennes : marque l'achat et le prêt reçu comme « exceptionnels » sur leur fiche pour les en écarter.</p>
+                <p class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900"><i class="fa-solid fa-circle-info" aria-hidden="true"></i> Sur ces mois, {{ ui.eur(average.funding) }} par mois d'entrées venaient d'emprunts reçus ou de retraits d'épargne. Si cela ne doit pas se reproduire, baissez le montant des entrées ci-dessous. Un gros achat financé par un prêt fausse les deux moyennes : marquez l'achat et le prêt reçu comme « exceptionnels » sur leur fiche pour les en écarter.</p>
             {% endif %}
             <form method="get" class="mt-3 grid grid-cols-2 gap-3">
                 <input type="hidden" name="months" value="{{ months }}">
                 <label class="text-xs font-medium text-slate-600">Dépenses courantes par mois (€)
-                    <input type="text" inputmode="decimal" name="spending" value="{{ spending|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
+                    <input type="text" inputmode="decimal" name="spending" value="{{ refused.spending ?? spending|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
                 </label>
                 <label class="text-xs font-medium text-slate-600">Entrées non récurrentes par mois (€)
-                    <input type="text" inputmode="decimal" name="income" value="{{ income|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
+                    <input type="text" inputmode="decimal" name="income" value="{{ refused.income ?? income|number_format(2, ',', '') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm tabular-nums">
                 </label>
                 <div class="col-span-2 flex flex-wrap items-center gap-3">
                     <button class="btn btn-secondary">Recalculer</button>
-                    {% if customized %}<a href="{{ path('app_bank_forecast', {months: months}) }}" class="text-sm font-medium text-brand-700 underline">Revenir à la moyenne ({{ ui.eur(average.expense) }} et {{ ui.eur(average.income) }})</a>{% endif %}
+                    {% if customized %}<a href="{{ path('app_bank_forecast', {months: months}) }}" class="tap-box text-sm font-medium text-brand-700 underline">Revenir à la moyenne ({{ ui.eur(average.expense) }} et {{ ui.eur(average.income) }})</a>{% endif %}
                 </div>
             </form>
         </section>
@@ -154,17 +155,17 @@
                     <li class="py-2 text-slate-500">Aucune hypothèse.</li>
                 {% endfor %}
             </ul>
-            <form method="post" action="{{ path('app_bank_hypothesis_add') }}" class="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-4" x-data="{ monthly: false }">
+            <form method="post" action="{{ path('app_bank_hypothesis_add') }}" class="mt-3 grid grid-cols-2 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-4" x-data="{ monthly: {{ typed.monthly is defined ? 'true' : 'false' }} }">
                 <input type="hidden" name="_token" value="{{ csrf_token('bank_hypothesis') }}">
                 {% for name, value in keep %}<input type="hidden" name="keep_{{ name }}" value="{{ value }}">{% endfor %}
-                <label class="col-span-2 text-xs font-medium text-slate-600">Nom<input type="text" name="label" required maxlength="120" placeholder="Nouvelle chaudière" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="col-span-2 text-xs font-medium text-slate-600">Nom<input type="text" name="label" value="{{ typed.label ?? '' }}" required maxlength="120" placeholder="Nouvelle chaudière" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
                 <label class="text-xs font-medium text-slate-600">Sens
-                    <select name="direction" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="expense">Dépense</option><option value="income">Entrée</option></select>
+                    <select name="direction" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"><option value="expense">Dépense</option><option value="income" {{ typed.direction|default('') == 'income' ? 'selected' }}>Entrée</option></select>
                 </label>
-                <label class="text-xs font-medium text-slate-600">Montant (€)<input type="text" inputmode="decimal" name="amount" required class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
-                <label class="text-xs font-medium text-slate-600">Date<input type="date" name="date" required min="{{ today|date_modify('+1 day')|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
-                <label class="flex items-end gap-2 pb-1.5 text-sm text-slate-700"><input type="checkbox" name="monthly" value="1" x-model="monthly" class="h-4 w-4 rounded border-slate-300"> Chaque mois</label>
-                <label class="text-xs font-medium text-slate-600" x-show="monthly" x-cloak>Jusqu'au (facultatif)<input type="date" name="until" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="text-xs font-medium text-slate-600">Montant (€)<input type="text" inputmode="text" name="amount" value="{{ typed.amount ?? '' }}" required class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="text-xs font-medium text-slate-600">Date<input type="date" name="date" value="{{ typed.date ?? '' }}" required min="{{ today|date_modify('+1 day')|date('Y-m-d') }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
+                <label class="flex items-end gap-2 pb-1.5 text-sm text-slate-700"><input type="checkbox" name="monthly" value="1" {{ typed.monthly is defined ? 'checked' }} x-model="monthly" class="h-4 w-4 rounded border-slate-300"> Chaque mois</label>
+                <label class="text-xs font-medium text-slate-600" x-show="monthly" x-cloak>Jusqu'au (facultatif)<input type="date" name="until" value="{{ typed.until ?? '' }}" class="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"></label>
                 <div class="col-span-2 flex items-end sm:col-span-1"><button class="btn btn-primary btn-sm">Ajouter</button></div>
             </form>
         </section>
@@ -179,7 +180,7 @@
                 <tbody class="divide-y divide-slate-100">
                     {% for row in rows %}
                         <tr id="mois-{{ row.month|date('Y-m') }}" class="scroll-mt-32 {{ row.scenario_low < 0 ? 'bg-rose-50/60' : '' }}">
-                            <td class="whitespace-nowrap px-5 py-2 font-medium capitalize"><a href="{{ path('app_bank_calendar', {month: row.month|date('Y-m')}) }}" class="hover:text-brand-700">{{ row.month|format_date('none', 'MMMM yyyy', locale='fr') }}</a>{% if row.partial %} <span class="text-xs font-normal normal-case text-slate-600">(reste du mois)</span>{% endif %}</td>
+                            <td class="whitespace-nowrap px-5 py-2 font-medium capitalize"><a href="{{ path('app_bank_calendar', {month: row.month|date('Y-m')}) }}" class="tap-line hover:text-brand-700">{{ row.month|format_date('none', 'MMMM yyyy', locale='fr') }}</a>{% if row.partial %} <span class="text-xs font-normal normal-case text-slate-600">(reste du mois)</span>{% endif %}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-emerald-700">{{ ui.eur(row.income) }}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-rose-700">{{ ui.eur(row.expense) }}</td>
                             <td class="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">{{ ui.eur(row.loans|abs) }}</td>

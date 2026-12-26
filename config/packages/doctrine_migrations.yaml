@@ -1,6 +1,6 @@
 doctrine_migrations:
     migrations_paths:
-        # namespace is arbitrary but should be different from App\Migrations
-        # as migrations classes should NOT be autoloaded
+        # L'espace de noms est libre, mais doit etre different de App\Migrations: les classes de migration ne doivent
+        # pas etre chargees automatiquement.
         'DoctrineMigrations': '%kernel.project_dir%/migrations'
     enable_profiler: false

@@ -1,15 +1,48 @@
 /* Styles propres a l'espace Courses, clair puis sombre (html[data-theme="dark"]). */
 
+/* Densite: dans les ecrans des Courses, les marges du haut et du bas et les ecarts entre rangees sont d'environ un
+   tiers plus fins que l'echelle commune (--sp-N, app.css). C'est le seul reglage: aucun gabarit ne porte de valeur a
+   lui, les largeurs, les polices et l'impression ne changent pas. Pour desserrer ou resserrer, changer ces valeurs. */
+@media screen {
+    body[data-space="courses"] .app-main {
+        --v-2: .3125rem;
+        --v-2h: .3125rem;
+        --v-3: .3125rem;
+        --v-3h: .4375rem;
+        --v-4: .4375rem;
+        --v-5: .5rem;
+        --v-6: .5625rem;
+        --v-7: .6875rem;
+        --v-8: .8125rem;
+        --v-10: 1rem;
+        --v-12: 1.125rem;
+    }
+    /* Ce qui se touche ou se remplit garde sa hauteur. */
+    body[data-space="courses"] .app-main :is(a, button, summary, label, input, select, textarea, [role="button"], [role="option"], [role="menuitem"]) {
+        --v-2: initial; --v-2h: initial; --v-3: initial; --v-3h: initial; --v-4: initial; --v-5: initial;
+        --v-6: initial; --v-7: initial; --v-8: initial; --v-10: initial; --v-12: initial;
+    }
+}
+
 /* Initiales d'une enseigne sans logo: le cadre reste clair en sombre, le texte doit rester lisible dessus. */
 html[data-theme="dark"] .course-logo,
 html[data-theme="dark"] .course-logo-initials { color: #334155; }
 html[data-theme="dark"] .course-logo > span { color: #334155; }
 
-/* Relecture d'un ticket: une ligne tient sur deux rangees quand la zone des lignes est assez large (requete de conteneur),
-   sur deux colonnes sinon. --rl-n: largeur en colonnes etroites (2 colonnes), --rl-w: en colonnes larges (12). */
+/* Relecture d'un ticket: une ligne tient sur deux rangees quand la zone des lignes est assez large (requete de
+   conteneur), sur deux colonnes sinon. --rl-n: largeur en colonnes etroites (2 colonnes), --rl-w: en colonnes larges
+   (12). */
 .review-lines { container-type: inline-size; }
 .review-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.375rem 0.75rem; }
 .review-line > .rl { grid-column: span var(--rl-n, 2); min-width: 0; }
+/* Une ligne reconnue est repliee sur une rangee (libelle, article, quantite, paye, « Modifier »): ses champs restent
+   dans le formulaire, seul l'affichage change. Ouverte, c'est la rangee de resume qui disparait. */
+.review-line[data-review-folded] { padding-right: 0.625rem; }
+.review-line[data-review-folded] > :not([data-review-summary]):not(legend) { display: none !important; }
+.review-line:not([data-review-folded]) > [data-review-summary] { display: none; }
+.review-line:not([data-review-todo]) > [data-review-todo-note] { display: none; }
+/* La ligne ou mene « lignes à traiter » se voit un instant. */
+.review-line[data-review-shown] { box-shadow: 0 0 0 2px rgb(99 102 241 / 0.6); }
 @container (min-width: 44rem) {
     .review-line { grid-template-columns: repeat(12, minmax(0, 1fr)); }
     .review-line > .rl { grid-column: span var(--rl-w, 2); }
@@ -20,5 +53,87 @@ html[data-theme="dark"] .course-logo > span { color: #334155; }
 html[data-theme="dark"] .course-anchors { background: rgba(11, 18, 32, .95); }
 /* « Articles à compléter »: la case de saisie prend un fond sous md, aucun au-dessus. */
 .course-fill-cell { background: #f8fafc; }
-@media (min-width: 768px) { .course-fill-cell { background: transparent !important; } }
+@media (min-width: 80em) { .course-fill-cell { background: transparent !important; } }
 html[data-theme="dark"] .course-fill-cell { background: rgba(255, 255, 255, .04); }
+
+/* Dernier produit touche, au retour dans une liste (assets/lib/return_state.js): surligne un instant. */
+.just-touched { outline: 3px solid #0f766e; outline-offset: -1px; animation: just-touched 3.5s ease-out; }
+@keyframes just-touched { 0%, 60% { background-color: #ccfbf1; } 100% { background-color: transparent; } }
+html[data-theme="dark"] .just-touched { outline-color: #5eead4; animation-name: just-touched-dark; }
+@keyframes just-touched-dark { 0%, 60% { background-color: rgba(45, 212, 191, .28); } 100% { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .just-touched { animation: none; } }
+/* Une ligne ou une tuile ramenee a l'ecran ne se glisse pas sous les barres collantes. */
+[data-row-key] { scroll-margin-block: 9rem; }
+
+/* Ticket confirme sur telephone: chaque ligne du tableau devient une fiche et chaque cellule dit son intitule
+   (data-th): aucune colonne n'oblige a faire defiler de cote. .is-block: l'intitule au-dessus (libelle, contenu de
+   l'achat);
+   .is-empty: cellule sans valeur pour cette ligne, non montree. */
+@media not all and (min-width: 40em) {
+    .receipt-lines, .receipt-lines > tbody, .receipt-lines > tbody > tr, .receipt-lines > tbody > tr > td { display: block; }
+    .receipt-lines > thead { display: none; }
+    .receipt-lines > tbody > tr { padding: 0.75rem 1rem; }
+    .receipt-lines > tbody > tr > td { padding: 0.25rem 0; }
+    .receipt-lines > tbody > tr > td[data-th] { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; padding: 0.125rem 0; text-align: right; }
+    .receipt-lines > tbody > tr > td[data-th]::before { content: attr(data-th); flex-shrink: 0; font-size: 0.75rem; font-weight: 400; color: inherit; opacity: 0.75; text-align: left; }
+    .receipt-lines > tbody > tr > td[data-th].is-block { display: block; padding: 0.25rem 0; text-align: left; }
+    .receipt-lines > tbody > tr > td[data-th].is-block::before { display: block; }
+    .receipt-lines > tbody > tr > td[data-th].is-empty { display: none; }
+}
+
+/* Filtre par famille, le meme sur tous les ecrans de Courses: onglets soulignes sur une rangee a partir de 640 px,
+   liste deroulante de 44 px en dessous. La page n'ecrit que ceci, family_tabs_controller.js fait la rangee:
+
+   <div class="family-tabs" data-controller="family-tabs" data-family-tabs-panel-value="ID_DE_LA_LISTE">
+       <label class="family-select"><span>Famille :</span>
+           <select data-family-tabs-target="select" (x-model, @change ou data-action de l'ecran)>
+               <option value="">Tout</option>
+               <option value="12" data-icon="bottle-water" data-name="Boissons" data-count="31">Boissons (31)</option>
+           </select>
+       </label>
+   </div>
+   <div id="ID_DE_LA_LISTE" role="tabpanel">...</div>
+
+   Ordre: « Tout », les filtres speciaux (« Mes habituels »...), les familles de A a Z, « Autres », « Sans famille ».
+   data-icon, data-name et data-count sont facultatifs; sans data-name, l'onglet reprend le texte de l'option. Option
+   « hidden »: ni onglet ni choix. Avec Alpine: options par <template x-for>, « @change="pick($event.target.value)" »
+   sur le <select>, et sur le <div> « :data-family-tabs-current-value="family" », qui suit l'etat (valeurs en texte,
+   jamais null). */
+.family-tabs { position: relative; min-width: 0; }
+.family-select { position: relative; display: flex; align-items: center; min-height: 2.75rem; border: 1px solid #cbd5e1; border-radius: 0.375rem; background: #ffffff; font-size: 0.875rem; color: #334155; }
+.family-select > span { flex-shrink: 0; padding-left: 0.75rem; }
+.family-select > select { flex: 1; min-width: 0; min-height: 2.75rem; margin-left: -4.75rem; padding: 0 2.25rem 0 5rem; border: 0; border-radius: inherit; background: transparent; appearance: none; font-weight: 600; color: #0f172a; text-overflow: ellipsis; cursor: pointer; }
+.family-select > span { width: 4.75rem; }
+.family-select > select:focus { outline: none; box-shadow: none; }
+.family-select:focus-within { border-color: #5e55e3; box-shadow: 0 0 0 1px #5e55e3; }
+.family-select::after { content: ''; position: absolute; right: 1rem; top: 50%; width: 0.5rem; height: 0.5rem; margin-top: -0.375rem; border: solid #475569; border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.family-tabs-row { position: relative; display: none; }
+.family-tabs-list { position: relative; display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid #e2e8f0; }
+.family-tabs-list::-webkit-scrollbar { display: none; }
+.family-tab { flex-shrink: 0; min-height: 2.75rem; padding: 0 0.75rem; border-bottom: 2px solid transparent; font-size: 0.875rem; font-weight: 500; white-space: nowrap; color: #475569; }
+.family-tab > i, .family-tab-count { font-size: 0.75rem; }
+.family-tab:hover { color: #0f172a; border-bottom-color: #cbd5e1; }
+.family-tab[aria-selected="true"] { color: #4f44c9; border-bottom-color: #4f44c9; font-weight: 600; }
+.family-tab:focus-visible { outline: 2px solid #5e55e3; outline-offset: -2px; border-radius: 0.25rem; }
+/* La rangee deborde: fondu et chevron du cote ou il reste des familles. */
+.family-tabs-more { position: absolute; top: 0; bottom: 1px; z-index: 1; width: 3rem; color: #334155; font-size: 0.75rem; }
+.family-tabs-more[hidden] { display: none; }
+.family-tabs-more.is-before { left: 0; padding-right: 1.25rem; background: linear-gradient(to right, #ffffff 55%, rgba(255, 255, 255, 0)); }
+.family-tabs-more.is-after { right: 0; padding-left: 1.25rem; background: linear-gradient(to left, #ffffff 55%, rgba(255, 255, 255, 0)); }
+@media (min-width: 40em) {
+    .family-tabs.is-ready > .family-select { display: none; }
+    .family-tabs.is-ready > .family-tabs-row { display: block; }
+}
+html[data-theme="dark"] .family-select { border-color: #34435f; background: #131c2e; color: #cbd5e1; }
+html[data-theme="dark"] .family-select > select { color: #f1f5f9; background: transparent; }
+html[data-theme="dark"] .family-select > select > option { background: #131c2e; }
+html[data-theme="dark"] .family-select::after { border-color: #a9b6c9; }
+html[data-theme="dark"] .family-select:focus-within { border-color: #928cf8; box-shadow: 0 0 0 1px #928cf8; }
+html[data-theme="dark"] .family-tabs-list { border-bottom-color: #263450; }
+html[data-theme="dark"] .family-tab { color: #a9b6c9; }
+html[data-theme="dark"] .family-tab:hover { color: #f1f5f9; border-bottom-color: #34435f; }
+html[data-theme="dark"] .family-tab[aria-selected="true"] { color: #b6b2fc; border-bottom-color: #928cf8; }
+html[data-theme="dark"] .family-tab:focus-visible { outline-color: #928cf8; }
+html[data-theme="dark"] .family-tabs-more { color: #cbd5e1; }
+html[data-theme="dark"] .family-tabs-more.is-before { background: linear-gradient(to right, #131c2e 55%, rgba(19, 28, 46, 0)); }
+html[data-theme="dark"] .family-tabs-more.is-after { background: linear-gradient(to left, #131c2e 55%, rgba(19, 28, 46, 0)); }

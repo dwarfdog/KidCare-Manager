@@ -23,6 +23,7 @@ class ProfileType extends AbstractType
         $builder
             ->add('username', TextType::class, [
                 'label' => 'Identifiant',
+                'empty_data' => '',
                 'constraints' => [new NotBlank(['message' => 'Veuillez choisir un identifiant'])],
             ])
             ->add('email', EmailType::class, [

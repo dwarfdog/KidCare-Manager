@@ -1,0 +1,41 @@
+{# « À racheter bientôt » (assets/alpine/shop/rebuy.js, App\Service\Course\CourseRebuy), dans le composant Alpine
+   courseShop. #}
+{% embed 'courses/_prepare_panel.html.twig' with {
+    id: 'rebuy',
+    title: 'À racheter bientôt',
+    icon: 'fa-clock-rotate-left',
+    rows: 'rebuyRows',
+    help: 'Types de produit achetés au moins 3 jours différents sur les 12 derniers mois. Le rythme est l\'écart du milieu entre deux jours d\'achat (autant d\'écarts plus courts que plus longs). Un type est proposé quand 80 % de ce rythme est passé depuis le dernier achat, et ne l\'est plus au-delà de 3 fois ce rythme. Ce qui est déjà à prendre dans la liste n\'y est pas, ni ce qui a été coché depuis 7 jours au plus dans une liste ni terminée ni archivée. Après 7 jours, ou une fois la liste terminée ou archivée, seuls les tickets confirmés comptent.',
+} only %}
+    {% block notes %}
+        <template x-for="note in rebuyNotes" :key="note"><p class="px-4 pt-2 text-sm text-slate-600" x-text="note"></p></template>
+    {% endblock %}
+    {% block row %}
+        <div class="sm:flex sm:items-center sm:gap-4 lg:max-2xl:block">
+            <div class="flex min-w-0 flex-1 items-start gap-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-50">
+                    <template x-if="row.image"><img :src="row.image" alt="" loading="lazy" referrerpolicy="no-referrer" class="h-full w-full object-contain"></template>
+                    <template x-if="!row.image"><i class="fa-solid fa-basket-shopping text-slate-300" aria-hidden="true"></i></template>
+                </span>
+                <div class="min-w-0 text-sm">
+                    <a :href="cardUrl(row.key)" :data-card-url="cardUrl(row.key)" class="tap font-semibold text-slate-900 hover:underline" x-text="row.name"></a>
+                    <p class="text-slate-600" x-text="row.facts"></p>
+                    <p class="text-slate-600" x-text="row.habit"></p>
+                </div>
+            </div>
+            <div class="mt-2 flex flex-wrap items-center gap-2 sm:mt-0 sm:shrink-0 sm:flex-nowrap lg:max-2xl:mt-2 lg:max-2xl:flex-wrap">
+                <div class="flex items-center rounded-md border border-slate-300" role="group" :aria-label="'Quantité à ajouter : ' + row.name">
+                    <button type="button" @click="rebuyStep(row, -1)" :disabled="row.quantity <= step(row)" class="h-11 w-11 rounded-l-md text-base font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40 sm:h-9 sm:w-9" :aria-label="'Diminuer la quantité ' + de(row.name)">−</button>
+                    <input type="text" inputmode="decimal" autocomplete="off" :value="rebuyText(row)" @change="rebuyType(row, $event.target)" class="h-11 w-14 border-x border-slate-300 bg-white px-1 text-center text-sm tabular-nums sm:h-9" :aria-label="'Quantité ' + de(row.name) + ', en ' + row.unitWord">
+                    <button type="button" @click="rebuyStep(row, 1)" class="h-11 w-11 rounded-r-md text-base font-bold text-slate-700 hover:bg-slate-100 sm:h-9 sm:w-9" :aria-label="'Augmenter la quantité ' + de(row.name)">+</button>
+                </div>
+                <span class="text-sm text-slate-600 sm:w-16" x-text="row.unitWord"></span>
+                <button type="button" @click="rebuyAdd(row)" :disabled="busy || rebuySaving" :aria-label="'Ajouter ' + row.name + ' à la liste'" class="btn min-h-[2.75rem] border border-brand-700 text-brand-700 hover:bg-brand-50 sm:min-h-0"><i class="fa-solid fa-plus text-xs" aria-hidden="true"></i> Ajouter</button>
+                <button type="button" @click="rebuyHide(row)" :disabled="busy || rebuySaving" :aria-label="'Ne plus proposer ' + row.name" class="btn btn-ghost min-h-[2.75rem] sm:min-h-0">Ne plus proposer</button>
+            </div>
+        </div>
+    {% endblock %}
+    {% block actions %}
+        <button type="button" @click="rebuyAddAll()" :disabled="busy || rebuySaving" class="btn btn-primary min-h-[2.75rem]" x-text="'Tout ajouter (' + rebuyRows.length + ')'"></button>
+    {% endblock %}
+{% endembed %}

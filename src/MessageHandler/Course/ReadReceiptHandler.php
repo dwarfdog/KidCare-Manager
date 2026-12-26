@@ -15,7 +15,7 @@ use Symfony\Component\Messenger\Attribute\AsMessageHandler;
  * Lit un ticket en attente. Un verrou par ticket garantit qu'il n'est lu qu'une fois, meme si deux
  * ouvriers tournent ou si l'utilisateur appuie sur « Lire maintenant » au meme moment. Une erreur
  * inattendue remonte: la file reessaie (voir config/packages/messenger.yaml), puis le ticket passe au statut
- * « Echec de l'analyse » (App\EventSubscriber\CourseQueueSubscriber).
+ * « Échec de l'analyse » (App\EventSubscriber\CourseQueueSubscriber).
  */
 #[AsMessageHandler]
 final class ReadReceiptHandler
